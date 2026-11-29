@@ -1357,3 +1357,11 @@ test_trailing_comment_stays_after_its_item :: proc(t: ^testing.T) {
         opts,
     )
 }
+
+// A `\` continuation is kept, the operator first on the next line; the rest of the chain stays on its line.
+@(test)
+test_line_continuation_keeps_break :: proc(t: ^testing.T) {
+    expect_keeps(t, "package p\nf :: proc() {\n\tok := a && b \\\n\t\t&& c && d\n}\n", "ok := a && b \\\n\t\t&& c && d\n")
+    expect_keeps(t, "package p\nf :: proc() {\n\tok := a && \\\n\tb\n}\n", "ok := a \\\n\t\t&& b\n")
+    expect_keeps(t, "package p\nf :: proc() {\n\tok := a && b // x \\\n\tok = c\n}\n", "ok := a && b // x \\\n")
+}

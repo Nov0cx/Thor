@@ -101,7 +101,9 @@ test_reparse_paths :: proc(t: ^testing.T) {
         old, new: string,
         want:     Reparse_Kind,
     }
-    BODY :: "package p\n\nf :: proc() {\n\tabc := \"ab\" // note\n\tswitch abc {\n\tcase \"x\":\n\t}\n\t#partial switch x {}\n}\n"
+    BODY     :: "package p\n\nf :: proc() {\n\tabc := \"ab\" // note\n\tswitch abc {\n\tcase \"x\":\n\t}\n\t#partial switch x {}\n}\n"
+    SWITCHES :: "package p\n\nf :: proc(v: union{int, f32}) {\n\tswitch x in v {\n\tcase int:\n\t\t_ = x\n\t}\n}\n"
+    FOREIGN  :: "package p\n\nforeign import lib \"system:c\"\n\nforeign lib {\n\ta :: proc() ---\n}\n"
     cases := []Case{
         {"same text", BODY, BODY, .Unchanged},
         {"inside an identifier", BODY, swap(BODY, "abc :=", "aXbc :="), .Token},
@@ -115,6 +117,11 @@ test_reparse_paths :: proc(t: ^testing.T) {
         {"signature", BODY, swap(BODY, "proc()", "proc(a: int)"), .Full},
         {"open comment", BODY, swap(BODY, "// note", "/* note"), .Full},
         {"top level", BODY, strings.concatenate({BODY, "g :: 1\n"}, context.temp_allocator), .Full},
+        {"case body", BODY, swap(BODY, "\tcase \"x\":\n", "\tcase \"x\":\n\t\ty := 1\n"), .Block},
+        {"type switch case", SWITCHES, swap(SWITCHES, "case int:\n", "case int:\n\tcase f32:\n"), .Block},
+        {"stray statement in a switch", SWITCHES, swap(SWITCHES, "case int:\n", "case int:\n\tz := 3\n"), .Block},
+        {"foreign proc", FOREIGN, swap(FOREIGN, "\ta :: proc() ---\n", "\ta :: proc() ---\n\tb :: proc(x: i32) ---\n"), .Block},
+        {"foreign statement", FOREIGN, swap(FOREIGN, "\ta :: proc() ---\n", "\ta :: proc() ---\n\tfor {}\n"), .Block},
     }
     for c in cases {
         old, err := parse(c.old)

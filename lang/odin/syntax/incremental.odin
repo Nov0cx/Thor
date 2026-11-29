@@ -177,9 +177,14 @@ patch_token :: proc(old: ^Parse, src: string, edit: Text_Edit_Span, path: []Spin
 @(private = "file")
 reparse_block :: proc(old: ^Parse, src: string, edit: Text_Edit_Span, path: []Spine_Step, start: u32, allocator: mem.Allocator) -> (result: Parse, ok: bool) {
     step := path[len(path) - 1]
+    body := Block_Body.Stmts
     #partial switch step.node.kind {
-    case .Switch_Stmt, .Type_Switch_Stmt, .Foreign_Block:
-        return
+    case .Switch_Stmt:
+        body = .Switch
+    case .Type_Switch_Stmt:
+        body = .Type_Switch
+    case .Foreign_Block:
+        body = .Foreign
     }
     block, _ := element_node(green_children(step.node)[step.index])
     kids     := green_children(block)
@@ -236,7 +241,7 @@ reparse_block :: proc(old: ^Parse, src: string, edit: Text_Edit_Span, path: []Sp
     p: Parser
     parser_init(&p, src[:new_end], toks, tree, len(toks) * NODE_BYTES_PER_TOKEN + splice_bytes(path))
     defer parser_destroy(&p)
-    elem, parsed  := parse_block_only(&p, in_proc)
+    elem, parsed  := parse_block_only(&p, in_proc, body)
     node, is_node := element_node(elem)
     if !parsed ||
         !is_node ||

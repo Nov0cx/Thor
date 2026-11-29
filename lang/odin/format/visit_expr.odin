@@ -252,29 +252,58 @@ binary_parts :: proc(pr: ^Printer, n: Node) -> (lhs, rhs: Node, op: syn.Token_Ki
 
 // A run of one operator (`a && b && c`) as a group: on one line when it fits
 // character_width, else broken after each operator with the operands one indent
-// in. A newline after an operator ends no statement in Odin.
+// in. A newline after an operator ends no statement in Odin. A `\` continuation
+// in the source is kept, the operator first on the next line; the runs between
+// such breaks are groups of their own.
 @(private)
 print_binary_chain :: proc(pr: ^Printer, out: ^[dynamic]Doc, e: Node) {
     first, right, op, op_text := binary_parts(pr, e)
     rights                    := make([dynamic]Node, context.temp_allocator)
+    continued                 := make([dynamic]bool, context.temp_allocator)
     append(&rights, right)
+    append(&continued, line_continued(pr.src, first.end, right.start))
+    any_continued := continued[0]
     for first.kind == .Binary_Expr {
         inner_left, inner_right, inner_op, _ := binary_parts(pr, first)
         if inner_op != op {
             break
         }
         append(&rights, inner_right)
+        append(&continued, line_continued(pr.src, inner_left.end, inner_right.start))
+        any_continued ||= continued[len(continued) - 1]
         first = inner_left
     }
     head: [dynamic]Doc
     print_expr(pr, &head, first)
     body: [dynamic]Doc
-    #reverse for r in rights {
-        append(&body, text(" "))
-        append(&body, text(op_text))
-        append(&body, line())
-        print_expr(pr, &body, r)
+    if !any_continued {
+        #reverse for r in rights {
+            append(&body, text(" "))
+            append(&body, text(op_text))
+            append(&body, line())
+            print_expr(pr, &body, r)
+        }
+        append(&head, indent(body[:]))
+        append(out, group(head[:]))
+        return
     }
+    run: [dynamic]Doc
+    #reverse for r, i in rights {
+        if continued[i] {
+            append(&body, group(run[:]))
+            append(&body, text(" \\"))
+            append(&body, hard_line(0))
+            run = {}
+            append(&run, text(op_text))
+            append(&run, text(" "))
+        } else {
+            append(&run, text(" "))
+            append(&run, text(op_text))
+            append(&run, line())
+        }
+        print_expr(pr, &run, r)
+    }
+    append(&body, group(run[:]))
     append(&head, indent(body[:]))
     append(out, group(head[:]))
 }

@@ -205,3 +205,37 @@ colon_split :: proc(pr: ^Printer) -> (in_cell, after_cell: string) {
     }
     return ":", " "
 }
+
+// Reports whether the trivia in src[from:to] holds a `\` line continuation outside a comment.
+@(private)
+line_continued :: proc(src: string, from, to: int) -> bool {
+    end := min(to, len(src))
+    for i := max(from, 0); i < end; i += 1 {
+        switch {
+        case src[i] == '\\':
+            return true
+        case src[i] == '/' && i + 1 < end && src[i + 1] == '/':
+            for i < end && src[i] != '\n' {
+                i += 1
+            }
+        case src[i] == '/' && i + 1 < end && src[i + 1] == '*':
+            depth := 0
+            for i + 1 < end {
+                if src[i] == '/' && src[i + 1] == '*' {
+                    depth += 1
+                    i += 2
+                } else if src[i] == '*' && src[i + 1] == '/' {
+                    depth -= 1
+                    i += 1
+                    if depth == 0 {
+                        break
+                    }
+                    i += 1
+                } else {
+                    i += 1
+                }
+            }
+        }
+    }
+    return false
+}

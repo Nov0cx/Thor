@@ -501,23 +501,7 @@ parse_foreign_decl :: proc(p: ^Parser, start: int) -> Syntax_Kind {
             parse_ident(p)
         }
         skip_newline_for_literal(p)
-        open(p, .Block)
-        if expect(p, .Open_Brace) {
-            for at(p) != .Close_Brace && at(p) != .EOF {
-                before := progress(p)
-                #partial switch kind := parse_stmt(p); kind {
-                case .None, .Error, .When_Stmt, .Value_Decl:
-                case:
-                    error_at(p, p.prev_end, p.prev_end, .Not_Allowed)
-                }
-                if progress(p) == before {
-                    error_here(p, .Expected_Decl)
-                    bump_error(p)
-                }
-            }
-            expect(p, .Close_Brace)
-        }
-        close(p)
+        parse_foreign_body(p)
         finish_stmt(p, cp, .Foreign_Block)
         return .Foreign_Block
 
@@ -546,6 +530,28 @@ parse_foreign_decl :: proc(p: ^Parser, start: int) -> Syntax_Kind {
     return .Error
 }
 
+// The `{ declarations }` of a foreign block.
+@(private)
+parse_foreign_body :: proc(p: ^Parser) {
+    open(p, .Block)
+    if expect(p, .Open_Brace) {
+        for at(p) != .Close_Brace && at(p) != .EOF {
+            before := progress(p)
+            #partial switch kind := parse_stmt(p); kind {
+            case .None, .Error, .When_Stmt, .Value_Decl:
+            case:
+                error_at(p, p.prev_end, p.prev_end, .Not_Allowed)
+            }
+            if progress(p) == before {
+                error_here(p, .Expected_Decl)
+                bump_error(p)
+            }
+        }
+        expect(p, .Close_Brace)
+    }
+    close(p)
+}
+
 // `{ statements }`. A missing '{' parses no statements, so one typo cannot take the file.
 // A body parses the same in any context but `in_proc`, which lets `reparse` parse one alone.
 @(private)
@@ -565,14 +571,30 @@ parse_body :: proc(p: ^Parser, start := -1) -> Syntax_Kind {
     return .Block
 }
 
+// What the braces `parse_block_only` parses hold.
+@(private)
+Block_Body :: enum u8 {
+    Stmts,
+    Switch,
+    Type_Switch,
+    Foreign,
+}
+
 // Parses the tokens as one body alone, for `reparse`; false when they are not one whole body.
 // Leaves the builder empty.
 @(private)
-parse_block_only :: proc(p: ^Parser, in_proc: bool) -> (block: Green_Element, ok: bool) {
+parse_block_only :: proc(p: ^Parser, in_proc: bool, body: Block_Body = .Stmts) -> (block: Green_Element, ok: bool) {
     p.in_proc = 1 if in_proc else 0
     // An open frame, as in parse_file, so the nodes inside the body go to their parents.
     builder_start_node(&p.b, .Root)
-    parse_body(p)
+    switch body {
+    case .Stmts:
+        parse_body(p)
+    case .Switch, .Type_Switch:
+        parse_switch_body(p, body == .Type_Switch)
+    case .Foreign:
+        parse_foreign_body(p)
+    }
     ok = p.alloc_err == nil && len(p.b.stack) == 1 && len(p.b.children) == 1
     if ok {
         block = p.b.children[0]
@@ -868,6 +890,15 @@ parse_switch_stmt :: proc(p: ^Parser, start := -1) -> Syntax_Kind {
         p.expr_level = prev_level
     }
     skip_newline(p)
+    parse_switch_body(p, is_type)
+    kind := Syntax_Kind.Type_Switch_Stmt if is_type else .Switch_Stmt
+    finish_stmt(p, cp, kind)
+    return kind
+}
+
+// The `{ case clauses }` of a switch.
+@(private)
+parse_switch_body :: proc(p: ^Parser, is_type: bool) {
     bcp := mark(p)
     if expect(p, .Open_Brace) {
         for at(p) != .Close_Brace && at(p) != .EOF {
@@ -885,9 +916,6 @@ parse_switch_stmt :: proc(p: ^Parser, start := -1) -> Syntax_Kind {
         expect(p, .Close_Brace)
     }
     finish_stmt(p, bcp, .Block)
-    kind := Syntax_Kind.Type_Switch_Stmt if is_type else .Switch_Stmt
-    finish_stmt(p, cp, kind)
-    return kind
 }
 
 @(private)
