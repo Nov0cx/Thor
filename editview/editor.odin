@@ -237,6 +237,7 @@ Editor :: struct {
     hover_probe_time:       f64,
     hover_probe_offset:     int,
     hover_mod_down:         bool,
+    hover_last_mouse:       ui.Vec2, // the pointer at the last hover tick
     // The hover popup, set by editor_show_hover. hover_text is owned; a zero
     // hover_accent keeps the default border.
     hover_active:           bool,
@@ -420,17 +421,24 @@ editor_request_completion :: proc(editor: ^Editor) -> bool {
         editor_dismiss_completion(editor)
         return true
     }
-    // A full list from the owner narrows here; only a partial one asks again.
+    // A full list from the owner narrows here; a partial one narrows too, so the
+    // rows on screen match the typed prefix until the new result lands, and asks again.
     if editor.completion_active && !editor.completion_choice {
         prefix := txt[start:caret]
+        full   := editor.completion_full
         switch editor_narrow_completion(editor, txt, start, prefix) {
         case .Kept:
-            editor_hold_completion(editor, txt, start, prefix, true)
-            return true
+            editor_hold_completion(editor, txt, start, prefix, full)
+            if full {
+                return true
+            }
         case .Empty:
             editor_dismiss_completion(editor)
-            return true
+            if full {
+                return true
+            }
         case .Rescan:
+            editor_dismiss_completion(editor)
         }
     }
     editor.on_completion(editor.completion_data, editor, editor.state, caret)
@@ -1901,14 +1909,16 @@ editor_update_completion :: proc(editor: ^Editor) {
         return
     }
 
-    switch editor_narrow_completion(editor, txt, start, prefix) {
-    case .Kept:
-        editor_hold_completion(editor, txt, start, prefix, true)
-        return
-    case .Empty:
-        editor_dismiss_completion(editor)
-        return
-    case .Rescan:
+    if editor.completion_full {
+        switch editor_narrow_completion(editor, txt, start, prefix) {
+        case .Kept:
+            editor_hold_completion(editor, txt, start, prefix, true)
+            return
+        case .Empty:
+            editor_dismiss_completion(editor)
+            return
+        case .Rescan:
+        }
     }
 
     for row in editor.completion_rows {
@@ -1978,11 +1988,11 @@ Narrow_Result :: enum {
 }
 
 // Drops the candidates that no longer match the longer prefix, and moves each
-// named range by the typed characters. Exact only for a full list.
+// named range by the typed characters. `.Empty` is final only for a full list.
 @(private = "file")
 editor_narrow_completion :: proc(editor: ^Editor, txt: string, start: int, prefix: string) -> Narrow_Result {
     grown := len(prefix) - len(editor.completion_word)
-    if !editor.completion_active || !editor.completion_full || grown <= 0 {
+    if !editor.completion_active || grown <= 0 {
         return .Rescan
     }
     if editor.completion_start != start || editor.completion_rev + 1 != editor.state.revision {
@@ -2578,10 +2588,15 @@ editor_handle_hover :: proc(
     mod: bool,
     now: f64,
 ) {
+    pointer_moved := mouse != editor.hover_last_mouse
+    editor.hover_last_mouse = mouse
     // Runs before the dwell bookkeeping — over the popup there is no text to
-    // describe, and moving inside it must not restart the dwell.
+    // describe, and moving inside it must not restart the dwell. A resting pointer
+    // selects nothing, so the keys keep the selection.
     if row := editor_completion_row_at(editor, mouse); row >= 0 {
-        editor.completion_selected = row
+        if pointer_moved {
+            editor.completion_selected = row
+        }
         return
     }
     toggled := mod != editor.hover_mod_down

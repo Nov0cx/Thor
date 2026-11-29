@@ -1339,6 +1339,9 @@ align_at_char :: proc(state: ^State, target: rune) {
     edits := make([dynamic]Line_Edit, context.temp_allocator)
     for t in targets {
         spaces := strings.repeat(" ", align_col - t.content_col, context.temp_allocator)
+        if txt[t.ws_start:t.char_pos] == spaces {
+            continue
+        }
         append(&edits, Line_Edit{pos = t.ws_start, remove = t.char_pos - t.ws_start, insert = spaces})
     }
     apply_line_edits(state, txt, edits[:])

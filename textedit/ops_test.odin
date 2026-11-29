@@ -328,6 +328,11 @@ test_align_at_char :: proc(t: ^testing.T) {
     align_at_char(&state, '=')
     testing.expect_value(t, text(&state), "a   = 1\nbb  = 2\nccc = 3")
 
+    // A block already aligned is not edited.
+    revision := state.revision
+    align_at_char(&state, '=')
+    testing.expect_value(t, state.revision, revision)
+
     // One undo entry restores the original block.
     undo(&state)
     testing.expect_value(t, text(&state), content)

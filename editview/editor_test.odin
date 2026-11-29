@@ -1747,3 +1747,68 @@ test_keymap_two_step_chord :: proc(t: ^testing.T) {
     action, _ = keymap_lookup(.End, {.Ctrl}, .M, {.Ctrl})
     testing.expect_value(t, action, Action.None)
 }
+
+// A partial list narrows as the word grows while the owner is asked again, so an
+// accept before the result lands takes the current prefix and range.
+@(test)
+test_semantic_completion_partial_list_tracks_prefix :: proc(t: ^testing.T) {
+    state: textedit.State
+    textedit.init(&state)
+    defer textedit.destroy(&state)
+
+    editor: Editor
+    defer delete(editor.visual_rows)
+    defer delete(editor.completion_rows)
+    defer editor_test_free_completions(&editor)
+
+    asked := 0
+    editor_test_completion_setup(&editor, &state, "al\n")
+    editor_set_on_completion(&editor, editor_test_count_completion, &asked)
+    editor_set_completion_semantic(&editor, true)
+
+    editor_set_completions(
+        &editor,
+        []Completion_Item{{text = "alpha", owner_id = 1, start = -1, end = -1}, {text = "alto", owner_id = 1, start = -1, end = -1}},
+    )
+    editor_text(&editor, 'p', {})
+    testing.expect_value(t, asked, 1)
+    if testing.expect_value(t, len(editor.completion_rows), 1) {
+        testing.expect_value(t, editor.completion_rows[0].text, "alpha")
+    }
+    editor_key(&editor, {key = .Tab})
+    testing.expect_value(t, textedit.text(&state), "alpha\n")
+
+    editor_test_completion_setup(&editor, &state, "al\n")
+    editor_set_completions(&editor, []Completion_Item{{text = "ALPHA", filter = "alpha", owner_id = 1, start = 0, end = 2}})
+    editor_text(&editor, 'p', {})
+    editor_key(&editor, {key = .Tab})
+    testing.expect_value(t, textedit.text(&state), "ALPHA\n")
+}
+
+// A pointer resting over the popup does not take the selection back from the keys.
+@(test)
+test_completion_resting_pointer_keeps_key_selection :: proc(t: ^testing.T) {
+    state: textedit.State
+    textedit.init(&state)
+    defer textedit.destroy(&state)
+
+    editor: Editor
+    defer delete(editor.visual_rows)
+    defer delete(editor.completion_rows)
+    defer editor_test_free_completions(&editor)
+
+    editor_test_completion_setup(&editor, &state, "al\n")
+    editor_set_completions(&editor, []Completion_Item{{text = "alpha"}, {text = "alphabet"}, {text = "alpine"}})
+    box, lh, _, ok := editor_completion_rects(&editor)
+    testing.expect(t, ok, "an active popup has a box")
+    point := ui.Vec2{box.x + 4, box.y + 2 + lh * 1.5}
+
+    editor_hover(&editor, point, {}, 0)
+    testing.expect_value(t, editor.completion_selected, 1)
+    editor_key(&editor, {key = .Down})
+    testing.expect_value(t, editor.completion_selected, 2)
+    editor_hover(&editor, point, {}, 0.016)
+    testing.expect_value(t, editor.completion_selected, 2)
+    editor_hover(&editor, point + {0, 1}, {}, 0.032)
+    testing.expect_value(t, editor.completion_selected, 1)
+}
