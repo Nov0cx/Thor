@@ -10,6 +10,7 @@ import "core:thread"
 import "core:time"
 import "core:unicode/utf8"
 
+import "../atomicfile"
 import "../editview"
 import "../font"
 import "../lang/lsp"
@@ -1146,7 +1147,7 @@ thor_collect_files :: proc(dir: string, files: ^[dynamic]string, depth: int, lim
     defer os.file_info_slice_delete(infos, context.allocator)
 
     for info in infos {
-        if info.name == ".git" {
+        if info.name == ".git" || atomicfile.is_temp_name(info.name) {
             continue
         }
         if info.type == .Directory {

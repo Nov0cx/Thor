@@ -3,6 +3,7 @@ package thor
 import "core:strings"
 import "core:time"
 
+import "../atomicfile"
 import "../lang"
 import "../prof"
 import "../watch"
@@ -82,7 +83,7 @@ thor_shutdown_watcher :: proc(thor: ^Thor) {
 @(private = "file")
 thor_watch_explorer :: proc(data: rawptr, change: watch.Change) {
     thor := cast(^Thor)data
-    if thor_git_lock_path(change.path, thor.workspace_dir) {
+    if thor_git_lock_path(change.path, thor.workspace_dir) || thor_atomic_temp_path(change.path) {
         return
     }
     root := thor_same_path(change.path, thor.workspace_dir)
@@ -126,6 +127,12 @@ thor_git_lock_path :: proc(path, workspace: string) -> bool {
     return true
 }
 
+// True for the temp file a save writes beside its target. Either separator.
+thor_atomic_temp_path :: proc(path: string) -> bool {
+    base := path[strings.last_index_any(path, "/\\") + 1:]
+    return atomicfile.is_temp_name(base)
+}
+
 // One path byte compare: `\` equals `/`, and Windows folds ASCII case.
 @(private = "file")
 thor_path_byte_equal :: proc(a, b: u8) -> bool {
@@ -163,7 +170,7 @@ thor_watch_content :: proc(data: rawptr, change: watch.Change) {
 @(private = "file")
 thor_watch_lang :: proc(data: rawptr, change: watch.Change) {
     thor := cast(^Thor)data
-    if thor_same_path(change.path, thor.workspace_dir) {
+    if thor_same_path(change.path, thor.workspace_dir) || thor_atomic_temp_path(change.path) {
         return
     }
     kind: lang.File_Change_Kind

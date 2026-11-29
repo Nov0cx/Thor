@@ -63,9 +63,30 @@ parent_dir :: proc(path: string) -> string {
 }
 
 @(private)
+TEMP_SUFFIX :: ".tmp"
+
+// True when `name`, a base name, is a temp file `write` makes: `.<target>.<digits>.tmp`.
+is_temp_name :: proc(name: string) -> bool {
+    if len(name) < len(".a.0" + TEMP_SUFFIX) || name[0] != '.' || !strings.has_suffix(name, TEMP_SUFFIX) {
+        return false
+    }
+    rest := name[1:len(name) - len(TEMP_SUFFIX)]
+    dot  := strings.last_index_byte(rest, '.')
+    if dot <= 0 || dot == len(rest) - 1 {
+        return false
+    }
+    for c in rest[dot + 1:] {
+        if c < '0' || c > '9' {
+            return false
+        }
+    }
+    return true
+}
+
+@(private)
 write_replace :: proc(target: string, data: []byte, durable: bool) -> os.Error {
     _, base       := os.split_path(target)
-    pattern       := strings.concatenate({".", base, ".*.tmp"}, context.temp_allocator)
+    pattern       := strings.concatenate({".", base, ".*", TEMP_SUFFIX}, context.temp_allocator)
     f, create_err := os.create_temp_file(parent_dir(target), pattern)
     if create_err != nil {
         return create_err

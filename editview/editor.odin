@@ -420,6 +420,19 @@ editor_request_completion :: proc(editor: ^Editor) -> bool {
         editor_dismiss_completion(editor)
         return true
     }
+    // A full list from the owner narrows here; only a partial one asks again.
+    if editor.completion_active && !editor.completion_choice {
+        prefix := txt[start:caret]
+        switch editor_narrow_completion(editor, txt, start, prefix) {
+        case .Kept:
+            editor_hold_completion(editor, txt, start, prefix, true)
+            return true
+        case .Empty:
+            editor_dismiss_completion(editor)
+            return true
+        case .Rescan:
+        }
+    }
     editor.on_completion(editor.completion_data, editor, editor.state, caret)
     return true
 }
@@ -2026,13 +2039,12 @@ editor_accept_completion :: proc(editor: ^Editor) {
     delta := 0
     if snippet {
         delta = editor_insert_snippet(editor, text, start, end)
-    } else {
-        editor_end_snippet(editor)
-        if start != end || text != "" {
-            if textedit.replace_range(editor.state, start, end - start, text) == .None {
-                delta = len(text) - (end - start)
-            }
+    } else if start != end || text != "" {
+        if textedit.replace_range(editor.state, start, end - start, text) == .None {
+            delta = len(text) - (end - start)
         }
+        // A live session takes the word into its stop, or ends when it left the snippet.
+        editor_snippet_sync(editor)
     }
     if owner_id != 0 && editor.on_completion_accept != nil {
         editor.on_completion_accept(editor.completion_accept_data, editor, editor.state, owner_id, start, delta)
@@ -2041,10 +2053,20 @@ editor_accept_completion :: proc(editor: ^Editor) {
 }
 
 // Replaces [start, end) with the parsed template and opens a session on its
-// stops, the caret landing on the first. Returns the byte length change.
+// stops, the caret landing on the first. Inside the active stop of a live
+// session it nests in that session. Returns the byte length change.
 @(private = "file")
 editor_insert_snippet :: proc(editor: ^Editor, template: string, start, end: int) -> int {
-    editor_end_snippet(editor)
+    editor_snippet_sync(editor)
+    nest_at := -1 // offset of `start` in the active stop; -1 opens a new session
+    if editor.snippet_active && len(editor.snippet_stops) > 0 {
+        if active := editor.snippet_stops[editor.snippet_at]; start >= active.start && end <= active.end {
+            nest_at = start - active.start
+        }
+    }
+    if nest_at < 0 {
+        editor_end_snippet(editor)
+    }
     txt  := textedit.text(editor.state)
     vars := editor.snippet_vars
     vars.line = 1
@@ -2091,6 +2113,14 @@ editor_insert_snippet :: proc(editor: ^Editor, template: string, start, end: int
         return 0
     }
     delta := len(snip.text) - (end - start)
+    if nest_at >= 0 {
+        // Moves the outer stops over the edit and writes its mirrors.
+        editor_snippet_sync(editor)
+        if editor.snippet_active {
+            editor_snippet_nest(editor, &snip, nest_at)
+            return delta
+        }
+    }
     if len(snip.stops) == 0 {
         textedit.set_single_cursor(editor.state, start + len(snip.text))
         snippet.destroy(&snip)
@@ -2109,6 +2139,60 @@ editor_insert_snippet :: proc(editor: ^Editor, template: string, start, end: int
     editor.snippet_hi = start + len(snip.text)
     editor_snippet_goto(editor, 0)
     return delta
+}
+
+// Adds the stops of `inner`, inserted `at` bytes into the active stop, to the
+// live session after the active stop. Takes `inner`. Its `$0` is dropped: the
+// outer session goes on past it.
+@(private = "file")
+editor_snippet_nest :: proc(editor: ^Editor, inner: ^snippet.Snippet, at: int) {
+    outer  := &editor.snippet_snip
+    active := editor.snippet_stops[editor.snippet_at]
+    base   := active.start + at
+    top    := 0
+    for stop in editor.snippet_stops {
+        top = max(top, stop.index)
+    }
+    exit   := base + len(inner.text)
+    exited := false
+    nested := make([dynamic]snippet.Stop, 0, len(inner.stops), context.temp_allocator)
+    for stop in inner.stops {
+        moved := stop
+        moved.start += base
+        moved.end += base
+        if stop.index == 0 {
+            if !exited {
+                exit, exited = moved.start, true
+            }
+            continue
+        }
+        // Indices above the outer ones, so no mirror crosses the two snippets.
+        moved.index += top
+        if moved.transform > 0 {
+            moved.transform += len(outer.transforms)
+        }
+        moved.choice_first += len(outer.choices)
+        moved.depth += active.depth + 1
+        append(&nested, moved)
+    }
+    append(&outer.transforms, ..inner.transforms[:])
+    append(&outer.choices, ..inner.choices[:])
+    delete(inner.transforms)
+    delete(inner.choices)
+    delete(inner.stops)
+    delete(inner.text)
+    inner^ = {}
+
+    if len(nested) == 0 {
+        textedit.set_single_cursor(editor.state, exit)
+        return
+    }
+    after := editor.snippet_at + 1
+    for after < len(editor.snippet_stops) && editor.snippet_stops[after].index == active.index {
+        after += 1
+    }
+    inject_at(&editor.snippet_stops, after, ..nested[:])
+    editor_snippet_goto(editor, after)
 }
 
 // Fills the CURRENT_* variables from the local clock, UTC when the zone of the

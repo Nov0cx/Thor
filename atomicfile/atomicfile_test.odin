@@ -42,6 +42,31 @@ no_temp_left :: proc(t: ^testing.T, dir: string) {
 }
 
 @(test)
+test_temp_name :: proc(t: ^testing.T) {
+    dir, ok := scratch(t, "temp_name")
+    if !ok {
+        return
+    }
+    defer os.remove_all(dir)
+
+    f, err := os.create_temp_file(dir, ".main.odin.*" + TEMP_SUFFIX)
+    if !testing.expectf(t, err == nil, "could not make a temp file: %v", err) {
+        return
+    }
+    _, made := os.split_path(os.name(f))
+    made = strings.clone(made, context.temp_allocator)
+    if cerr := os.close(f); cerr != nil {
+        testing.expectf(t, false, "could not close %q: %v", made, cerr)
+    }
+    testing.expectf(t, is_temp_name(made), "%q is the name write makes", made)
+
+    testing.expect(t, is_temp_name(".a.0.tmp"))
+    for name in ([]string{".env.tmp", "a.1.tmp", ".x.12a.tmp", "foo.odin", "..1.tmp", ".x..tmp", ".tmp", ".1.tmp"}) {
+        testing.expectf(t, !is_temp_name(name), "%q is not a temp name", name)
+    }
+}
+
+@(test)
 test_write_replaces_and_creates :: proc(t: ^testing.T) {
     dir, ok := scratch(t, "replace")
     if !ok {

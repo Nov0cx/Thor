@@ -1352,6 +1352,145 @@ editor_test_count_completion :: proc(data: rawptr, editor: ^Editor, state: ^text
     return true
 }
 
+// Types `word` over the active stop and accepts `item` there.
+@(private = "file")
+editor_test_accept_in_stop :: proc(editor: ^Editor, word: string, item: Completion_Item) {
+    for r in word {
+        editor_text(editor, r, {})
+    }
+    editor_set_completions(editor, []Completion_Item{item})
+    editor_key(editor, {key = .Tab})
+}
+
+// A snippet accepted inside a stop nests: Tab walks its stops, then the outer ones.
+@(test)
+test_snippet_nests_in_active_stop :: proc(t: ^testing.T) {
+    state: textedit.State
+    textedit.init(&state)
+    defer textedit.destroy(&state)
+
+    editor: Editor
+    defer delete(editor.visual_rows)
+    defer delete(editor.completion_rows)
+    defer editor_test_free_snippet(&editor)
+    defer editor_test_free_completions(&editor)
+
+    editor_test_accept_snippet(&editor, &state, "fn\n", "fn(${1:a}, ${2:b})$0")
+    editor_test_accept_in_stop(&editor, "go", {text = "go", owner_id = 1, insert = "go(${1:x}, ${2:y})$0", snippet = true, start = -1, end = -1})
+
+    testing.expect_value(t, textedit.text(&state), "fn(go(x, y), b)\n")
+    testing.expect(t, editor.snippet_active, "the outer session stays")
+    testing.expect_value(t, textedit.primary_cursor(&state).anchor, 6)
+    testing.expect_value(t, textedit.primary_cursor(&state).caret, 7)
+
+    editor_key(&editor, {key = .Tab})
+    testing.expect_value(t, textedit.primary_cursor(&state).anchor, 9)
+    testing.expect_value(t, textedit.primary_cursor(&state).caret, 10)
+
+    editor_key(&editor, {key = .Tab})
+    testing.expect(t, editor.snippet_active, "the outer stops follow the inner ones")
+    testing.expect_value(t, textedit.primary_cursor(&state).anchor, 13)
+    testing.expect_value(t, textedit.primary_cursor(&state).caret, 14)
+
+    editor_key(&editor, {key = .Tab})
+    testing.expect(t, !editor.snippet_active, "the outer $0 ends the session")
+    testing.expect_value(t, textedit.primary_cursor(&state).caret, 15)
+}
+
+// The choices of a nested snippet are its own, after the outer ones.
+@(test)
+test_snippet_nested_choices :: proc(t: ^testing.T) {
+    state: textedit.State
+    textedit.init(&state)
+    defer textedit.destroy(&state)
+
+    editor: Editor
+    defer delete(editor.visual_rows)
+    defer delete(editor.completion_rows)
+    defer editor_test_free_snippet(&editor)
+    defer editor_test_free_completions(&editor)
+
+    editor_test_accept_snippet(&editor, &state, "fn\n", "fn(${1:a}, ${2|m,n|})$0")
+    editor_test_accept_in_stop(&editor, "go", {text = "go", owner_id = 1, insert = "go(${1|p,q|})$0", snippet = true, start = -1, end = -1})
+
+    testing.expect_value(t, textedit.text(&state), "fn(go(p), m)\n")
+    testing.expect(t, editor.completion_choice, "the inner choice stop opens its list")
+    if testing.expect_value(t, len(editor.completion_rows), 2) {
+        testing.expect_value(t, editor.completion_rows[0].text, "p")
+        testing.expect_value(t, editor.completion_rows[1].text, "q")
+    }
+
+    editor.completion_selected = 1
+    editor_key(&editor, {key = .Tab})
+    testing.expect_value(t, textedit.text(&state), "fn(go(q), m)\n")
+
+    editor_key(&editor, {key = .Tab})
+    testing.expect(t, editor.completion_choice, "the outer choice stop opens its list")
+    if testing.expect_value(t, len(editor.completion_rows), 2) {
+        testing.expect_value(t, editor.completion_rows[0].text, "m")
+    }
+}
+
+// A plain word accepted inside a stop keeps the session.
+@(test)
+test_completion_in_stop_keeps_session :: proc(t: ^testing.T) {
+    state: textedit.State
+    textedit.init(&state)
+    defer textedit.destroy(&state)
+
+    editor: Editor
+    defer delete(editor.visual_rows)
+    defer delete(editor.completion_rows)
+    defer editor_test_free_snippet(&editor)
+    defer editor_test_free_completions(&editor)
+
+    editor_test_accept_snippet(&editor, &state, "fn\n", "fn(${1:a}, ${2:b})$0")
+    editor_test_accept_in_stop(&editor, "go", {text = "gopher", owner_id = 1, start = -1, end = -1})
+
+    testing.expect_value(t, textedit.text(&state), "fn(gopher, b)\n")
+    testing.expect(t, editor.snippet_active, "the word lands in the stop")
+    editor_key(&editor, {key = .Tab})
+    testing.expect_value(t, textedit.primary_cursor(&state).anchor, 11)
+    testing.expect_value(t, textedit.primary_cursor(&state).caret, 12)
+}
+
+// A complete list from the owner narrows as the word grows; a partial one asks again.
+@(test)
+test_semantic_completion_narrows_complete_list :: proc(t: ^testing.T) {
+    state: textedit.State
+    textedit.init(&state)
+    defer textedit.destroy(&state)
+
+    editor: Editor
+    defer delete(editor.visual_rows)
+    defer delete(editor.completion_rows)
+    defer editor_test_free_completions(&editor)
+
+    asked := 0
+    editor_test_completion_setup(&editor, &state, "al\n")
+    editor_set_on_completion(&editor, editor_test_count_completion, &asked)
+    editor_set_completion_semantic(&editor, true)
+    items := []Completion_Item{{text = "alpha", owner_id = 1, start = -1, end = -1}, {text = "alpine", owner_id = 1, start = -1, end = -1}}
+
+    editor_set_completions(&editor, items, complete = true)
+    editor_text(&editor, 'p', {})
+    testing.expect_value(t, asked, 0)
+    testing.expect_value(t, len(editor.completion_rows), 2)
+    editor_text(&editor, 'h', {})
+    testing.expect_value(t, asked, 0)
+    if testing.expect_value(t, len(editor.completion_rows), 1) {
+        testing.expect_value(t, editor.completion_rows[0].text, "alpha")
+    }
+    editor_text(&editor, 'z', {})
+    testing.expect_value(t, asked, 0)
+    testing.expect(t, !editor.completion_active, "no candidate is left")
+
+    editor_test_completion_setup(&editor, &state, "al\n")
+    editor_set_completions(&editor, items)
+    editor_text(&editor, 'p', {})
+    testing.expect_value(t, asked, 1)
+}
+
 // `x.(` and `x->` ask the owner for candidates at once; a call paren and a lone `>` do not.
 @(test)
 test_completion_triggers_after_assertion_and_arrow :: proc(t: ^testing.T) {

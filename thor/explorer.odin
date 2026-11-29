@@ -7,6 +7,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 
+import "../atomicfile"
 import "../prof"
 import ui "../vendor/loom/loom"
 
@@ -198,7 +199,7 @@ explorer_load_children :: proc(node: ^Explorer_Node) {
     }
 
     for info in infos {
-        if info.name == ".git" {
+        if info.name == ".git" || atomicfile.is_temp_name(info.name) {
             continue
         }
         child := new(Explorer_Node)
