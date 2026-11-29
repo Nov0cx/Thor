@@ -14,27 +14,29 @@ import "core:strings"
 // were sent, which is what turns a server's (line, character) into a byte offset
 // without reading the file again.
 Document :: struct {
-    uri:                string,     // owned
-    path:               string,     // owned
-    text:               string,     // owned; LF-collapsed, exactly as sent
-    lines:              Line_Index, // owned; indexes `text`
-    version:            i64,
+    uri:                  string,     // owned
+    path:                 string,     // owned
+    text:                 string,     // owned; LF-collapsed, exactly as sent
+    lines:                Line_Index, // owned; indexes `text`
+    version:              i64,
     // The editor revision `text` came from. Monotonic per file, so a document
     // event that carries an older one is already in the server's copy.
-    revision:           u64,
-    open:               bool,                       // didOpen was sent and didClose was not
+    revision:             u64,
+    open:                 bool,                       // didOpen was sent and didClose was not
     // The last full semanticTokens reply, kept so the next request can ask for
     // a delta instead of the whole list; nil/"" until the first fetch, or after
     // a delta the cache disagreed with (see server_clear_semantic).
-    semantic_data:      []i64,                      // owned; the flat, delta-encoded token array
-    semantic_result_id: string,                     // owned
+    semantic_data:        []i64,                      // owned; the flat, delta-encoded token array
+    semantic_result_id:   string,                     // owned
     // The last publish/pull diagnostics for this document, kept verbatim so a
     // codeAction request can replay the ones overlapping its range back to the
     // server — a server (basedpyright, notably) that gates a fix like "add missing
     // import" on seeing its own diagnostic in the request otherwise never
     // offers it.
-    diagnostics:        [dynamic]Cached_Diagnostic, // owned
-    allocator:          runtime.Allocator,
+    diagnostics:          [dynamic]Cached_Diagnostic, // owned
+    // The resultId of the last full pull report; sent back as previousResultId.
+    diagnostic_result_id: string,                     // owned
+    allocator:            runtime.Allocator,
 }
 
 // One diagnostic as last reported for this document.
@@ -71,6 +73,7 @@ document_destroy :: proc(doc: ^Document) {
     delete(doc.text, doc.allocator)
     delete(doc.semantic_data, doc.allocator)
     delete(doc.semantic_result_id, doc.allocator)
+    delete(doc.diagnostic_result_id, doc.allocator)
     for d in doc.diagnostics {
         delete(d.json, doc.allocator)
     }
@@ -131,8 +134,21 @@ did_change_incremental_params :: proc(doc: ^Document, start_line, start_char, en
     return string(out[:])
 }
 
-// {"textDocument":{"uri":...}} — the params of didSave and didClose. No text is
-// sent with a save: the server has the buffer already.
+// The params of didSave: the URI, and the text when the server set includeText.
+did_save_params :: proc(doc: ^Document, include_text: bool, allocator := context.allocator) -> string {
+    if !include_text {
+        return did_identify_params(doc, allocator)
+    }
+    out := make([dynamic]u8, allocator)
+    append(&out, `{"textDocument":{"uri":`)
+    write_quoted(&out, doc.uri)
+    append(&out, `},"text":`)
+    write_quoted(&out, doc.text)
+    append(&out, `}`)
+    return string(out[:])
+}
+
+// {"textDocument":{"uri":...}} — the params of didClose, and of didSave with no text.
 did_identify_params :: proc(doc: ^Document, allocator := context.allocator) -> string {
     out := make([dynamic]u8, allocator)
     append(&out, `{"textDocument":{"uri":`)
@@ -144,13 +160,17 @@ did_identify_params :: proc(doc: ^Document, allocator := context.allocator) -> s
 // The `file:` URI of a path. The drive letter's colon is left as it is: a colon
 // is legal in the path of an absolute URI, and it keeps a log line readable. The
 // reader accepts the percent-encoded spelling other clients emit.
+// A UNC path (`//host/share`) names its host as the authority.
 uri_from_path :: proc(path: string, allocator := context.allocator) -> string {
-    out := make([dynamic]u8, 0, len(path) + 16, allocator)
+    out  := make([dynamic]u8, 0, len(path) + 16, allocator)
+    from := 0
     append(&out, "file://")
-    if !strings.has_prefix(path, "/") && !strings.has_prefix(path, "\\") {
+    if len(path) >= 2 && uri_separator(path[0]) && uri_separator(path[1]) {
+        from = 2
+    } else if len(path) == 0 || !uri_separator(path[0]) {
         append(&out, "/")
     }
-    for index in 0 ..< len(path) {
+    for index in from ..< len(path) {
         char := path[index]
         switch {
         case char == '\\':
@@ -166,29 +186,41 @@ uri_from_path :: proc(path: string, allocator := context.allocator) -> string {
     return string(out[:])
 }
 
-// The path a `file:` URI names, or ok=false when it names something else. A
-// remote authority is refused rather than read as a local file.
+@(private = "file")
+uri_separator :: #force_inline proc(c: u8) -> bool {
+    return c == '/' || c == '\\'
+}
+
+// The path a `file:` URI names, or ok=false when it names something else. A host
+// other than `localhost` is a UNC share: `file://srv/share/a.c` is `//srv/share/a.c`.
 uri_to_path :: proc(uri: string, allocator := context.allocator) -> (string, bool) {
     if !strings.has_prefix(uri, "file://") {
         return "", false
     }
     rest := uri[len("file://"):]
+    unc  := false
     if !strings.has_prefix(rest, "/") {
         at := strings.index_byte(rest, '/')
-        if at < 0 || rest[:at] != "localhost" {
+        if at <= 0 {
             return "", false
         }
-        rest = rest[at:]
+        unc = !strings.equal_fold(rest[:at], "localhost")
+        if !unc {
+            rest = rest[at:]
+        }
     }
     if at := strings.index_any(rest, "?#"); at >= 0 {
         rest = rest[:at]
     }
-    if drive_prefixed(rest) {
+    if !unc && drive_prefixed(rest) {
         // "/C:/src" carries a separator the URI needs and the file system does not.
         rest = rest[1:]
     }
 
-    out := make([dynamic]u8, 0, len(rest), allocator)
+    out := make([dynamic]u8, 0, len(rest) + 2, allocator)
+    if unc {
+        append(&out, "//")
+    }
     for index := 0; index < len(rest); {
         if index + 2 < len(rest) && rest[index] == '%' {
             high, hok := hex_value(rest[index + 1])

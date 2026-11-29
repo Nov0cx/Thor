@@ -114,6 +114,7 @@ test_capabilities_sync_options :: proc(t: ^testing.T) {
     testing.expect(t, both.open_close)
     testing.expect(t, both.changes)
     testing.expect(t, both.saves)
+    testing.expect(t, !both.save_text)
     testing.expect(t, !both.sync_incremental)
 
     incremental := decode(`{"capabilities": {"textDocumentSync": {"openClose": true, "change": 2, "save": true}}}`)
@@ -123,6 +124,7 @@ test_capabilities_sync_options :: proc(t: ^testing.T) {
     testing.expect(t, save_options.open_close)
     testing.expect(t, !save_options.changes)
     testing.expect(t, save_options.saves)
+    testing.expect(t, save_options.save_text)
 
     quiet := decode(`{"capabilities": {"textDocumentSync": {"openClose": true, "change": 0, "save": false}}}`)
     testing.expect(t, quiet.open_close)
@@ -274,4 +276,15 @@ test_capabilities_prepare_and_resolve_options :: proc(t: ^testing.T) {
     absent := decode(`{"capabilities": {}}`)
     testing.expect(t, !absent.prepare_rename)
     testing.expect(t, !absent.resolve_actions)
+}
+
+// The legend's tokenModifiers name the bit each modifier takes.
+@(test)
+test_capabilities_token_modifiers :: proc(t: ^testing.T) {
+    caps := decode(
+        `{"capabilities": {"semanticTokensProvider": {"full": true, "legend": {"tokenTypes": ["variable"], "tokenModifiers": ["declaration", "deprecated", "readonly"]}}}}`,
+    )
+    testing.expect_value(t, caps.token_modifiers[0], lang.Token_Modifiers{})
+    testing.expect_value(t, caps.token_modifiers[1], lang.Token_Modifiers{.Deprecated})
+    testing.expect_value(t, caps.token_modifiers[2], lang.Token_Modifiers{.Constant})
 }

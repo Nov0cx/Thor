@@ -64,23 +64,25 @@ Token_Legend_Entry :: struct {
 // One immutable answer per question the client asks of a server.
 Capabilities :: struct {
     kinds:            bit_set[lang.Request_Kind],
-    encoding:         Encoding,             // how the server counts characters
-    open_close:       bool,                 // it wants didOpen and didClose
-    changes:          bool,                 // it wants didChange
-    sync_incremental: bool,                 // didChange may send a range instead of the whole buffer
-    saves:            bool,                 // it wants didSave
-    prepare_rename:   bool,                 // renameProvider.prepareProvider
-    resolve_actions:  bool,                 // codeActionProvider.resolveProvider
-    resolve_items:    bool,                 // completionProvider.resolveProvider
-    resolve_lenses:   bool,                 // codeLensProvider.resolveProvider
-    resolve_links:    bool,                 // documentLinkProvider.resolveProvider
-    token_legend:     []Token_Legend_Entry, // owned; indexed by the server's tokenTypes
-    token_delta:      bool,                 // semanticTokensProvider.full.delta: the /full/delta method may be asked for
-    token_full:       bool,                 // semanticTokensProvider.full
-    token_range:      bool,                 // semanticTokensProvider.range: the /range method may be asked for
-    on_type_triggers: []string,             // owned; documentOnTypeFormattingProvider's trigger characters
-    item_triggers:    []string,             // owned; completionProvider's trigger characters
-    allocator:        runtime.Allocator,    // what built token_legend
+    encoding:         Encoding,                 // how the server counts characters
+    open_close:       bool,                     // it wants didOpen and didClose
+    changes:          bool,                     // it wants didChange
+    sync_incremental: bool,                     // didChange may send a range instead of the whole buffer
+    saves:            bool,                     // it wants didSave
+    save_text:        bool,                     // SaveOptions.includeText: didSave carries the buffer
+    prepare_rename:   bool,                     // renameProvider.prepareProvider
+    resolve_actions:  bool,                     // codeActionProvider.resolveProvider
+    resolve_items:    bool,                     // completionProvider.resolveProvider
+    resolve_lenses:   bool,                     // codeLensProvider.resolveProvider
+    resolve_links:    bool,                     // documentLinkProvider.resolveProvider
+    token_legend:     []Token_Legend_Entry,     // owned; indexed by the server's tokenTypes
+    token_modifiers:  [32]lang.Token_Modifiers, // indexed by the bit of the server's tokenModifiers
+    token_delta:      bool,                     // semanticTokensProvider.full.delta: the /full/delta method may be asked for
+    token_full:       bool,                     // semanticTokensProvider.full
+    token_range:      bool,                     // semanticTokensProvider.range: the /range method may be asked for
+    on_type_triggers: []string,                 // owned; documentOnTypeFormattingProvider's trigger characters
+    item_triggers:    []string,                 // owned; completionProvider's trigger characters
+    allocator:        runtime.Allocator,        // what built token_legend
 }
 
 // Reads the `initialize` result. A reply that is not an object leaves a server
@@ -222,6 +224,17 @@ decode_legend :: proc(caps: ^Capabilities, value: json.Value) {
     if !lok {
         return
     }
+    if modifiers, mok := legend["tokenModifiers"].(json.Array); mok {
+        for entry, bit in modifiers[:min(len(modifiers), len(caps.token_modifiers))] {
+            name, _ := entry.(json.String)
+            switch string(name) {
+            case "deprecated":
+                caps.token_modifiers[bit] = {.Deprecated}
+            case "readonly":
+                caps.token_modifiers[bit] = {.Constant}
+            }
+        }
+    }
     names, nok := legend["tokenTypes"].(json.Array)
     if !nok || len(names) == 0 {
         return
@@ -314,13 +327,15 @@ decode_sync :: proc(caps: ^Capabilities, value: json.Value) {
         caps.changes = kind != 0
         caps.sync_incremental = kind == 2
     }
-    // `save` is a boolean or a SaveOptions object; either way its presence is the
-    // answer, since Thor sends no text with didSave.
+    // `save` is a boolean or a SaveOptions object, whose includeText asks for the text.
     if save, sok := options["save"]; sok {
         if flag, fok := save.(json.Boolean); fok {
             caps.saves = bool(flag)
-        } else if _, sobj := save.(json.Object); sobj {
+        } else if object, sobj := save.(json.Object); sobj {
             caps.saves = true
+            if include, iok := object["includeText"].(json.Boolean); iok {
+                caps.save_text = bool(include)
+            }
         }
     }
 }

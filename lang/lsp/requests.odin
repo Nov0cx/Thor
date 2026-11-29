@@ -223,7 +223,12 @@ request_params :: proc(ask: ^Ask) -> string {
     append(&out, `}`)
 
     #partial switch ask.req.kind {
-    case .Document_Symbols, .Diagnostics, .Format, .Code_Lens, .Folding_Range, .Document_Link:
+    case .Document_Symbols, .Format, .Code_Lens, .Folding_Range, .Document_Link:
+    case .Diagnostics:
+        if id := server_diagnostic_result_id(ask.server, ask.req.path, context.temp_allocator); id != "" {
+            append(&out, `,"previousResultId":`)
+            write_quoted(&out, id)
+        }
     case .Selection_Range:
         line, character := position_from_offset(&ask.lines, ask.req.offset)
         append(&out, `,"positions":[{"line":`)

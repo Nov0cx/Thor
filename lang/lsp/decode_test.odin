@@ -1374,18 +1374,58 @@ test_decode_pull_diagnostics_related :: proc(t: ^testing.T) {
     testing.expect_value(t, len(res.related[0].report.items), 1)
 }
 
-// An "unchanged" report carries no items, so it answers nothing rather than
-// retiring the diagnostics that are drawn.
+// An "unchanged" report for the cached resultId replays the cached items; one
+// for an id this client does not hold answers nothing.
 @(test)
 test_decode_pull_diagnostics_unchanged :: proc(t: ^testing.T) {
     s := held_server()
     defer held_destroy(s)
     req := request_for(.Diagnostics, SOURCE, 0)
 
-    res := decode_reply(s, &req, `{"kind":"unchanged","resultId":"7"}`)
+    unheld := decode_reply(s, &req, `{"kind":"unchanged","resultId":"7"}`)
+    defer result_release(&unheld)
+    testing.expect(t, !unheld.ok, "an unchanged report with no cache must find nothing")
+
+    held_document(s, FILE, SOURCE, 1)
+    full := decode_reply(
+        s,
+        &req,
+        `{"kind":"full","resultId":"7","items":[` +
+            `{"range":{"start":{"line":1,"character":6},"end":{"line":1,"character":11}},"severity":2,"message":"unused"}]}`,
+    )
+    result_release(&full)
+    testing.expect_value(t, server_diagnostic_result_id(s, FILE, context.temp_allocator), "7")
+
+    same := decode_reply(s, &req, `{"kind":"unchanged","resultId":"7"}`)
+    defer result_release(&same)
+    testing.expect(t, same.ok, "an unchanged report replays the cache")
+    if testing.expect_value(t, len(same.report.items), 1) {
+        testing.expect_value(t, same.report.items[0].line, 2)
+        testing.expect_value(t, same.report.items[0].message, "unused")
+    }
+
+    other := decode_reply(s, &req, `{"kind":"unchanged","resultId":"8"}`)
+    defer result_release(&other)
+    testing.expect(t, !other.ok, "an unknown resultId must find nothing")
+}
+
+// The modifier bits of a token map through the legend's tokenModifiers.
+@(test)
+test_decode_semantic_token_modifiers :: proc(t: ^testing.T) {
+    s := held_server()
+    defer held_destroy(s)
+    held_legend(s, {"variable", "function"})
+    s.caps.token_modifiers[1] = {.Deprecated}
+    s.caps.token_modifiers[2] = {.Constant}
+    req := request_for(.Semantic_Tokens, SOURCE)
+
+    res := decode_reply(s, &req, `{"data":[0,0,5,0,6, 0,6,4,1,1]}`)
     defer result_release(&res)
-    testing.expect(t, !res.ok, "an unchanged report must find nothing")
-    testing.expect_value(t, len(res.report.items), 0)
+    if !testing.expect_value(t, len(res.tokens), 2) {
+        return
+    }
+    testing.expect_value(t, res.tokens[0].modifiers, lang.Token_Modifiers{.Deprecated, .Constant})
+    testing.expect_value(t, res.tokens[1].modifiers, lang.Token_Modifiers{})
 }
 
 // workspace/symbol answers the flat shape, in files the request never named.

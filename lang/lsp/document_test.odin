@@ -21,6 +21,8 @@ test_uri_from_path :: proc(t: ^testing.T) {
         {"/tmp/héllo.c", "file:///tmp/h%C3%A9llo.c"},
         {"/tmp/a#b?c", "file:///tmp/a%23b%3Fc"},
         {"/tmp/100%.c", "file:///tmp/100%25.c"},
+        {"//srv/share/a.c", "file://srv/share/a.c"},
+        {"\\\\srv\\share\\a.c", "file://srv/share/a.c"},
     }
     for entry in cases {
         got := uri_from_path(entry.path)
@@ -45,6 +47,9 @@ test_uri_to_path :: proc(t: ^testing.T) {
         {"file:///tmp/my%20file.c", "/tmp/my file.c"},
         {"file:///tmp/h%C3%A9llo.c", "/tmp/héllo.c"},
         {"file://localhost/home/x", "/home/x"},
+        {"file://srv/share/a.c", "//srv/share/a.c"},
+        {"file:////srv/share/a.c", "//srv/share/a.c"},
+        {"file://srv/c%24/a.c", "//srv/c$/a.c"},
         {"file:///tmp/x.c?v=1", "/tmp/x.c"},
         {"file:///tmp/x.c#L10", "/tmp/x.c"},
         // A '%' that begins no escape is a '%'.
@@ -62,7 +67,7 @@ test_uri_to_path :: proc(t: ^testing.T) {
 // A URI that names no local file is refused rather than read as one.
 @(test)
 test_uri_to_path_refuses :: proc(t: ^testing.T) {
-    cases := []string{"http://example.com/x.c", "untitled:Untitled-1", "", "file:", "file://remote-host/share/x.c"}
+    cases := []string{"http://example.com/x.c", "untitled:Untitled-1", "", "file:", "file://", "file://host"}
     for uri in cases {
         path, ok := uri_to_path(uri)
         defer delete(path)
@@ -74,7 +79,15 @@ test_uri_to_path_refuses :: proc(t: ^testing.T) {
 // keyed the document on.
 @(test)
 test_uri_round_trip :: proc(t: ^testing.T) {
-    paths := []string{"/home/user/main.c", "C:/src/main.c", "/tmp/my file.c", "/tmp/héllo世界.c", "/tmp/a#b?c&d.c", "C:/Users/tester/AppData/Local/Temp/x.c"}
+    paths := []string{
+        "/home/user/main.c",
+        "C:/src/main.c",
+        "/tmp/my file.c",
+        "/tmp/héllo世界.c",
+        "/tmp/a#b?c&d.c",
+        "C:/Users/tester/AppData/Local/Temp/x.c",
+        "//srv/share/my file.c",
+    }
     for path in paths {
         uri := uri_from_path(path)
         defer delete(uri)
@@ -277,4 +290,19 @@ test_did_identify_params :: proc(t: ^testing.T) {
     params := did_identify_params(&doc)
     defer delete(params)
     testing.expect_value(t, params, `{"textDocument":{"uri":"file:///src/main.c"}}`)
+}
+
+// didSave carries the text only when the server asked for it.
+@(test)
+test_did_save_params :: proc(t: ^testing.T) {
+    doc: Document
+    document_init(&doc, "/tmp/a.c", "int x;", .Utf16)
+    defer document_destroy(&doc)
+
+    bare := did_save_params(&doc, false)
+    defer delete(bare)
+    testing.expect_value(t, bare, `{"textDocument":{"uri":"file:///tmp/a.c"}}`)
+    full := did_save_params(&doc, true)
+    defer delete(full)
+    testing.expect_value(t, full, `{"textDocument":{"uri":"file:///tmp/a.c"},"text":"int x;"}`)
 }

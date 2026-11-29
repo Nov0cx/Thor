@@ -970,7 +970,7 @@ server_apply :: proc(s: ^Server, notice: Doc_Notice) {
         if !found || !doc.open || !s.caps.saves {
             return
         }
-        params := did_identify_params(doc, s.allocator)
+        params := did_save_params(doc, s.caps.save_text, s.allocator)
         conn_notify(s.conn, "textDocument/didSave", params)
         delete(params, s.allocator)
     case .Closed:
@@ -1079,6 +1079,17 @@ server_semantic_result_id :: proc(s: ^Server, path: string, allocator := context
         return ""
     }
     return strings.clone(doc.semantic_result_id, allocator)
+}
+
+// The document's cached resultId of its last full pull diagnostics report, or "".
+@(private)
+server_diagnostic_result_id :: proc(s: ^Server, path: string, allocator := context.allocator) -> string {
+    sync.guard(&s.docs_mutex)
+    doc, found := server_find(s, path)
+    if !found || doc.diagnostic_result_id == "" {
+        return ""
+    }
+    return strings.clone(doc.diagnostic_result_id, allocator)
 }
 
 // The document's cached flat token array, cloned under docs_mutex — what a
@@ -1441,7 +1452,7 @@ CLIENT_CAPABILITIES :: `{` +
     `"documentLink":{"dynamicRegistration":false,"tooltipSupport":false},` +
     `"linkedEditingRange":{"dynamicRegistration":false},` +
     `"semanticTokens":{"dynamicRegistration":false,"requests":{"full":{"delta":true},"range":true},"formats":["relative"],` +
-    `"tokenModifiers":[],` +
+    `"tokenModifiers":["declaration","definition","readonly","static","deprecated","abstract","async","modification","documentation","defaultLibrary"],` +
     `"tokenTypes":["namespace","type","class","enum","interface","struct","typeParameter","parameter",` +
     `"variable","property","enumMember","event","function","method","macro","keyword","modifier",` +
     `"comment","string","number","regexp","operator"]}}}`

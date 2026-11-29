@@ -543,9 +543,9 @@ decode_resolve_completion :: proc(ask: ^Ask, value: json.Value, res: ^lang.Resul
     res.ok = true
 }
 
-// `RelatedFullDocumentDiagnosticReport`. An "unchanged" report is refused: no
-// `previousResultId` is ever sent, so a server has nothing to compare against and
-// the reply carries no items to read. Each full entry of `relatedDocuments` for a
+// `RelatedFullDocumentDiagnosticReport` or `RelatedUnchangedDocumentDiagnosticReport`.
+// A full report caches its items and resultId; an unchanged one for the cached
+// resultId replays the cached items. Each full entry of `relatedDocuments` for a
 // document the server holds becomes a related report at that document's revision.
 @(private)
 decode_pull_diagnostics :: proc(ask: ^Ask, value: json.Value, res: ^lang.Result) {
@@ -553,7 +553,13 @@ decode_pull_diagnostics :: proc(ask: ^Ask, value: json.Value, res: ^lang.Result)
     if !is_object {
         return
     }
-    if kind, has_kind := object["kind"].(json.String); has_kind && kind != "full" {
+    result_id, _ := object["resultId"].(json.String)
+    kind, _      := object["kind"].(json.String)
+    if kind == "unchanged" {
+        decode_unchanged_diagnostics(ask, string(result_id), res)
+        return
+    }
+    if kind != "" && kind != "full" {
         return
     }
     items, is_array := object["items"].(json.Array)
@@ -576,6 +582,8 @@ decode_pull_diagnostics :: proc(ask: ^Ask, value: json.Value, res: ^lang.Result)
     sync.guard(&ask.server.docs_mutex)
     if doc, held := server_find(ask.server, ask.req.path); held {
         document_replace_diagnostics(doc, items)
+        delete(doc.diagnostic_result_id, doc.allocator)
+        doc.diagnostic_result_id = strings.clone(string(result_id), doc.allocator)
     }
     related, has_related := object["relatedDocuments"].(json.Object)
     if !has_related {
@@ -584,6 +592,29 @@ decode_pull_diagnostics :: proc(ask: ^Ask, value: json.Value, res: ^lang.Result)
     for uri, entry in related {
         decode_related_report(ask.server, uri, entry, res)
     }
+}
+
+// An "unchanged" pull report: the cached items again, read against the request's text.
+// A resultId that is not the cached one names a report this client no longer has.
+@(private = "file")
+decode_unchanged_diagnostics :: proc(ask: ^Ask, result_id: string, res: ^lang.Result) {
+    sync.guard(&ask.server.docs_mutex)
+    doc, held := server_find(ask.server, ask.req.path)
+    if !held || result_id == "" || doc.diagnostic_result_id != result_id {
+        return
+    }
+    res.report.scope = strings.clone(ask.req.path)
+    res.report.items = make([dynamic]lang.Diagnostic)
+    for cached in doc.diagnostics {
+        item, err := json.parse_string(cached.json, allocator = context.temp_allocator)
+        if err != nil {
+            continue
+        }
+        if diagnostic, decoded := decode_one_diagnostic(&ask.lines, ask.req.path, item); decoded {
+            append(&res.report.items, diagnostic)
+        }
+    }
+    res.ok = true
 }
 
 // One `relatedDocuments` entry. A document the server does not hold has no line index to place the items with, so it is skipped.
@@ -850,7 +881,13 @@ decode_semantic_tokens :: proc(ask: ^Ask, value: json.Value, res: ^lang.Result) 
         if len(res.tokens) > 0 && start < res.tokens[len(res.tokens) - 1].end {
             continue
         }
-        append(&res.tokens, lang.Semantic_Token{start = start, end = end, kind = legend[entry].kind})
+        modifiers: lang.Token_Modifiers
+        for bits, bit := u64(max(data[index + 4], 0)), 0; bits != 0 && bit < len(ask.server.caps.token_modifiers); bit += 1 {
+            if bits & (1 << uint(bit)) != 0 {
+                modifiers += ask.server.caps.token_modifiers[bit]
+            }
+        }
+        append(&res.tokens, lang.Semantic_Token{start = start, end = end, kind = legend[entry].kind, modifiers = modifiers})
     }
     res.ok = len(res.tokens) > 0
 }
