@@ -24,17 +24,17 @@ NODE_MT :: "thor.ts.node"
 // Parser driving thor.ts, kept apart from the highlighter's so a plugin cannot
 // disturb the language it has loaded mid-parse.
 Ts_State :: struct {
-    parser:  ts.Parser,
-    lang_id: string, // grammar currently set on the parser; borrowed
+    parser:   ts.Parser,
+    language: ts.Language, // the grammar set on the parser
     // Resident trees for the plugin parses, so a plugin re-parsing a buffer it
     // is watching pays for the edit and not the file. Apart from the
     // highlighter's cache, which holds only eight buffers — a plugin must not be
     // able to evict the ones the editor is coloring.
-    trees:   treecache.Cache,
+    trees:    treecache.Cache,
     // Queries tree:query compiled, keyed by (grammar, source); keys are owned.
     // Apart from the highlighter's cache so a plugin can neither grow it without
     // bound nor share a query set_highlights may delete.
-    queries: map[Ts_Query_Key]ts.Query,
+    queries:  map[Ts_Query_Key]ts.Query,
 }
 
 // Cache key for a plugin query. Both strings are the caller's for a lookup and
@@ -195,9 +195,9 @@ api_ts_parse :: proc "c"(L: ^lua.State) -> c.int {
         return 2
     }
 
-    if m.ts_state.lang_id != lang_id {
+    if m.ts_state.language != lang {
         ts.parser_set_language(m.ts_state.parser, lang)
-        m.ts_state.lang_id = lang_id
+        m.ts_state.language = lang
     }
     tree := treecache.for_source(&m.ts_state.trees, m.ts_state.parser, plugin_tree_key(index, lang_id), lang_id, source)
     if tree == nil {
@@ -247,9 +247,9 @@ api_ts_parse_active :: proc "c"(L: ^lua.State) -> c.int {
         lua.pushstring(L, strings.clone_to_cstring(strings.concatenate({"unknown grammar: ", lang_id}, context.temp_allocator), context.temp_allocator))
         return 2
     }
-    if m.ts_state.lang_id != lang_id {
+    if m.ts_state.language != lang {
         ts.parser_set_language(m.ts_state.parser, lang)
-        m.ts_state.lang_id = lang_id
+        m.ts_state.language = lang
     }
 
     source, _ := m.read_proc(m.host, path) // host-owned; taken over by Ts_Tree below, or freed on failure
