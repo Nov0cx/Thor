@@ -48,7 +48,8 @@ there, since the flag alone also reaches the third-party bindings under `vendor/
 `deps` is reproducible: each `GRAMMARS` row pins its grammar to a commit, the HarfBuzz archive is
 checked against `HARFBUZZ_SHA256`, and every built library has a stamp that names what it was built
 from, so a changed pin, version or flag builds that library again. Move a pin with
-`git ls-remote <url> HEAD`.
+`git ls-remote <url> HEAD`. `ODIN_VERSION` (`build.odin`) is the Odin release tag every workflow
+installs; move it with the toolchain a change needs.
 
 A push of a `v*` tag runs `.github/workflows/release.yml`: it runs the tests, then runs them again
 with the release flags (`test -release`: no bounds checks, no asserts), builds `-release` on

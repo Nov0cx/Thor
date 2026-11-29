@@ -585,12 +585,15 @@ Thor advertises only what it can consume, so servers do not send shapes it drops
 - `definition.linkSupport`, `publishDiagnostics.versionSupport`, `rename.prepareSupport`.
 - Semantic tokens: `requests.full` with delta, and `requests.range`. Thor asks for `full/delta`
   when the server advertises it, and `range` for a request that names a span or a server with no
-  `full` (then over the whole buffer). A range reply is never cached as a delta base.
+  `full` (then over the whole buffer). A range reply is never cached as a delta base. The client
+  names the standard `tokenModifiers`; a server's `deprecated` and `readonly` bits become
+  `Token_Modifiers` `.Deprecated` and `.Constant`, the others are dropped.
 - `workspaceEdit.resourceOperations`: create, rename, delete.
 - `workDoneProgress`, `workspace.configuration`, `workspaceFolders`.
 
 `textDocumentSync` is full text, or incremental when the server advertises it
-(`treecache.source_edit` computes the covering span). A server is started by the first document
+(`treecache.source_edit` computes the covering span). `didSave` carries the text when the server's
+`SaveOptions.includeText` asks for it. A server is started by the first document
 event for a key it claims, never at init. While a server is `.Starting`, `supports` answers true for
 everything it is configured for, so the first requests are not swallowed.
 
@@ -609,7 +612,7 @@ everything it is configured for, so the first requests are not swallowed.
 | `Resolve_Completion` | `completionItem/resolve` | Sent when the user picks a candidate. Reads back `additionalTextEdits` and `command`. |
 | `Package_Doc` | `textDocument/hover` | Keeps the reply as Markdown. |
 | `Rename` | `textDocument/rename` (+ `prepareRename`) | The backend reconstructs `old_text` itself. Sorted ascending. |
-| `Diagnostics` | push `publishDiagnostics`; pull `textDocument/diagnostic` | A push for an unopened file, or for superseded text, is dropped. A pull report's `relatedDocuments` apply for documents the server holds, each at its own revision. |
+| `Diagnostics` | push `publishDiagnostics`; pull `textDocument/diagnostic` | A push for an unopened file, or for superseded text, is dropped. A pull sends the document's last `resultId` as `previousResultId`; an `unchanged` report for that id replays the cached items. A pull report's `relatedDocuments` apply for documents the server holds, each at its own revision. |
 | `Code_Actions` | `textDocument/codeAction` (+ `codeAction/resolve`) | Range is `[offset, end)`. The request replays cached diagnostics. A command-only action is kept and runs through `Execute_Command`. |
 | `Execute_Command` | `workspace/executeCommand` | The server's changes return through `workspace/applyEdit`. |
 | `Semantic_Tokens` | `.../full`, `.../full/delta` or `.../range` | Legend names map to `lang.Token_Kind`. `keyword`, `string`, `comment`, `number`, `operator` are dropped. `Unresolved` is never emitted. |
@@ -644,6 +647,8 @@ a byte offset over LF-collapsed source.
   from disk with CRLF. Convert in three steps: read the file **raw**, resolve `(line, character)` to
   a raw byte offset, then subtract the `\r\n` pairs before it (`lf_offset`). A lone `\r` is not
   collapsed and is not counted.
+- A UNC path `//host/share/a.c` is `file://host/share/a.c`; a URI with a host other than
+  `localhost` reads back as that UNC path (`file:////host/share` too).
 - UTF-16: a rune costs 1 unit below `0x10000` and 2 at or above. A `character` inside a surrogate
   pair snaps to the rune start. Never return an offset that splits a UTF-8 sequence.
 - `position_test.odin` is table-driven for both encodings: multi-byte and astral characters, clamping

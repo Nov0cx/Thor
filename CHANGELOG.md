@@ -3,6 +3,12 @@
 - The explorer and quick open no longer show the temporary file a save or an autosave writes.
 - A snippet accepted inside a snippet placeholder nests: tab walks its stops, then the rest of the outer snippet. A word accepted there keeps the snippet going.
 - Completion from a language backend that lists every match narrows while you type instead of asking again.
+- Completion from a language backend that lists part of the matches narrows while the new list loads, so tab before it lands inserts the right word.
+- A mouse pointer that rests over the completion list no longer takes the selection from the arrow keys.
+- Align on a character leaves an aligned block unchanged: no undo entry, no modified mark.
+- Terminal: a program that asks for the current text style (DECRQSS) gets the real style back.
+- Language servers: deprecated and read-only tokens carry their modifiers, `didSave` sends the text when the server asks, pulled diagnostics reuse the last report, and UNC paths (`\\host\share`) work.
+- The formatter keeps a `\` line continuation in a chain of operators.
 
 # 2026.11.8
 
