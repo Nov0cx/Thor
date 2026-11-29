@@ -819,6 +819,62 @@ percent_decode :: proc(text: string, allocator := context.allocator) -> string {
     return strings.to_string(builder)
 }
 
+// The SGR arguments that set `pen` from the default, `0` first. Temp allocator.
+@(private = "file")
+sgr_report :: proc(pen: Pen) -> string {
+    b := strings.builder_make(context.temp_allocator)
+    strings.write_byte(&b, '0')
+    ATTR_CODES :: [Attr]int{
+        .Bold = 1,
+        .Dim = 2,
+        .Italic = 3,
+        .Blink = 5,
+        .Fast_Blink = 6,
+        .Reverse = 7,
+        .Hidden = 8,
+        .Strike = 9,
+        .Overline = 53,
+        .Protected = 0,
+    }
+    codes := ATTR_CODES
+    for attr in pen.attrs {
+        if codes[attr] != 0 {
+            fmt.sbprintf(&b, ";%d", codes[attr])
+        }
+    }
+    switch pen.underline {
+    case .None:
+    case .Single:
+        strings.write_string(&b, ";4")
+    case .Double, .Curly, .Dotted, .Dashed:
+        fmt.sbprintf(&b, ";4:%d", int(pen.underline))
+    }
+    sgr_report_color(&b, pen.fg, 30, 90, 38)
+    sgr_report_color(&b, pen.bg, 40, 100, 48)
+    sgr_report_color(&b, pen.ul, -1, -1, 58)
+    return strings.to_string(b)
+}
+
+// Writes one colour: `base + n` for the first 8 entries, `bright + n - 8` for the next 8, else `extended;5;n` or `extended;2;r;g;b`.
+@(private = "file")
+sgr_report_color :: proc(b: ^strings.Builder, c: Color, base, bright, extended: int) {
+    switch c.kind {
+    case .Default:
+    case .Indexed:
+        n := int(c.v[0])
+        switch {
+        case base >= 0 && n < 8:
+            fmt.sbprintf(b, ";%d", base + n)
+        case bright >= 0 && n < 16:
+            fmt.sbprintf(b, ";%d", bright + n - 8)
+        case:
+            fmt.sbprintf(b, ";%d;5;%d", extended, n)
+        }
+    case .RGB:
+        fmt.sbprintf(b, ";%d;2;%d;%d;%d", extended, c.v[0], c.v[1], c.v[2])
+    }
+}
+
 // Only DECRQSS is answered: a program asks how a setting stands and gets it
 // back. Everything else, sixel included, is read and dropped.
 @(private)
@@ -828,7 +884,7 @@ dcs_dispatch :: proc(t: ^Term, payload: string) {
     }
     switch payload {
     case "m": // SGR
-        reply(t, "\x1bP1$r0m\x1b\\")
+        reply(t, fmt.tprintf("\x1bP1$r%sm\x1b\\", sgr_report(t.cur.pen)))
     case "r": // DECSTBM
         reply(t, fmt.tprintf("\x1bP1$r%d;%dr\x1b\\", t.top + 1, t.bottom + 1))
     case " q": // DECSCUSR

@@ -295,6 +295,24 @@ test_device_reports :: proc(h: ^testing.T) {
     testing.expect_value(h, string(term_take_reply(t)), "\x1b[?25;2$y")
 }
 
+// DECRQSS for SGR answers the pen as it stands.
+@(test)
+test_decrqss_sgr :: proc(h: ^testing.T) {
+    t := term_make(10, 4)
+    defer term_destroy(t)
+
+    feed(t, "\x1bP$qm\x1b\\")
+    testing.expect_value(h, string(term_take_reply(t)), "\x1bP1$r0m\x1b\\")
+    term_clear_reply(t)
+
+    feed(t, "\x1b[1;3;4:3;38;2;1;2;3;41;58;5;200m\x1bP$qm\x1b\\")
+    testing.expect_value(h, string(term_take_reply(t)), "\x1bP1$r0;1;3;4:3;38;2;1;2;3;41;58;5;200m\x1b\\")
+    term_clear_reply(t)
+
+    feed(t, "\x1b[0;4;95;100m\x1bP$qm\x1b\\")
+    testing.expect_value(h, string(term_take_reply(t)), "\x1bP1$r0;4;95;100m\x1b\\")
+}
+
 @(test)
 test_osc_title_and_command_end :: proc(h: ^testing.T) {
     t := term_make(8, 2)
