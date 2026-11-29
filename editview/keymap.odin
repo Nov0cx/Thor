@@ -135,15 +135,18 @@ ACTIONS := [Action]Action_Info{
     .Recenter = {"recenter", {.J, {.Ctrl, .Shift}}, false},
 }
 
+// The keymap is per thread: the editor binds and reads it on the main thread, and
+// each test thread rebinds its own copy.
+
 // The chord of each action. A key of .None is an action with no chord.
-@(private = "file")
+@(private = "file", thread_local)
 g_keymap: [Action]Chord
 
 // The first press of each action's two-step chord. A key of .None is a one-step chord.
-@(private = "file")
+@(private = "file", thread_local)
 g_keymap_lead: [Action]Chord
 
-@(private = "file")
+@(private = "file", thread_local)
 g_keymap_ready: bool
 
 // The keybinds.json name of an action.
