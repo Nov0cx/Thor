@@ -1,3 +1,9 @@
+# 2026.11.9
+
+- The explorer and quick open no longer show the temporary file a save or an autosave writes.
+- A snippet accepted inside a snippet placeholder nests: tab walks its stops, then the rest of the outer snippet. A word accepted there keeps the snippet going.
+- Completion from a language backend that lists every match narrows while you type instead of asking again.
+
 # 2026.11.8
 
 - The terminal rewraps its lines and its history when the panel gets wider or narrower.
