@@ -35,6 +35,9 @@ EXE_EXT :: ".exe" when ODIN_OS == .Windows else ""
 LIB_EXT :: ".lib" when ODIN_OS == .Windows else ".a"
 EXE     :: "thor" + EXE_EXT
 
+// The Odin release tag every workflow installs. Move it with the toolchain a change needs.
+ODIN_VERSION :: "dev-2026-11a"
+
 HARFBUZZ_VERSION :: "12.1.0"
 // The SHA-256 of harfbuzz-<version>.tar.xz. Change it together with the version.
 HARFBUZZ_SHA256  :: "e5c81b7f6e0b102dfb000cfa424538b8e896ab78a2f4b8a5ec8cae62ab43369e"
@@ -66,7 +69,7 @@ STAMP :: "thor.stamp"
 // third-party bindings under vendor/, which this repository cannot correct.
 // Add a package here when it is new.
 VET_PACKAGES :: "main,thor,atomicfile,lockfree,editview,font,input,lang,lsp,luaconf,odin,odinfmt,odinsema,odinsyntax,syntaxgen,markdown,msvc,piecetable," +
-    "platform,plugin,prof,render,search,setting,shell,snippet,syntax,textedit,theme,treecache," +
+    "platform,plugin,prof,profreport,render,search,setting,shell,snippet,syntax,textedit,theme,treecache," +
     "update,vt,watch"
 
 ICON_FILE    :: "assets/branding/thor.ico"
@@ -194,18 +197,25 @@ stage_resources :: proc() -> bool {
     return true
 }
 
-// Examines the types of every package and makes no binary. Each package is
-// reachable from main, so one check covers them all. Test files are not part of
-// a check; the test command covers those.
+// Examines the types of every package and makes no binary: main reaches each
+// package of the editor, and the tools are checked apart. Test files are not
+// part of a check; the test command covers those.
 check_all :: proc() -> bool {
     if !raylib_stays_in_platform() {
         return false
     }
-    args := make([dynamic]string, context.temp_allocator)
-    append(&args, "odin", "check", "main")
-    append_common_flags(&args)
-    return exec(args[:])
+    ok := true
+    for root in CHECK_ROOTS {
+        args := make([dynamic]string, context.temp_allocator)
+        append(&args, "odin", "check", root)
+        append_common_flags(&args)
+        ok = exec(args[:]) && ok
+    }
+    return ok
 }
+
+// The programs `check` examines. Each package of the editor is reachable from main.
+CHECK_ROOTS :: []string{"main", "tools/profreport"}
 
 // Directories the raylib import check skips: the third-party code, the build
 // output, and the one package that may import raylib.

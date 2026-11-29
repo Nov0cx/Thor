@@ -46,9 +46,21 @@ jobs:
           find vendor/odin-harfbuzz -name '*.odin' -print0 | xargs -0 perl -0pi -e \
             's/(else when ODIN_OS == \.Linux\s*\{\s*foreign import (\w+) "system:harfbuzz"\s*\})/$1 else when ODIN_OS == .Darwin \{ foreign import $2 "system:harfbuzz" \}/g'
 
+      # build.odin pins the Odin release.
+      - name: Read the Odin pin
+        id: odin_pin
+        shell: bash
+        run: |
+          tag="$(sed -n 's/^ODIN_VERSION :: "\(.*\)"\r\{0,1\}$/\1/p' build.odin)"
+          if [ -z "$tag" ]; then
+            echo "build.odin names no ODIN_VERSION" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
       - uses: laytan/setup-odin@v2
         with:
-          release: latest
+          release: ${{ steps.odin_pin.outputs.tag }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
       # The key holds build.odin, which pins each grammar to a commit, so a new

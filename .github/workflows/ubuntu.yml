@@ -49,15 +49,14 @@ jobs:
         run: git config --global --add safe.directory '*'
 
       # The prebuilt Linux Odin can need a newer glibc than 2.31, so Odin is
-      # built here from the newest release tag.
+      # built here from the release tag build.odin pins.
       - name: Build Odin
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag=$(curl -sL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/odin-lang/Odin/releases/latest \
-            | grep -oE '"tag_name": *"[^"]*"' | cut -d'"' -f4)
+          tag="$(sed -n 's/^ODIN_VERSION :: "\(.*\)"\r\{0,1\}$/\1/p' build.odin)"
           if [ -z "$tag" ]; then
-            echo "No Odin release tag found" >&2
+            echo "build.odin names no ODIN_VERSION" >&2
             exit 1
           fi
           git clone --depth 1 --branch "$tag" https://github.com/odin-lang/Odin.git /opt/odin
