@@ -171,8 +171,11 @@ jobs:
     steps:
       # The oldest glibc the Linux build supports is 2.31, so it builds on Ubuntu
       # 20.04. A binary links against the glibc of the machine that built it.
+      # archive.ubuntu.com times out from the runners; the Azure mirror is next to them.
       - name: Install dependencies
         run: |
+          sed -i -E 's#http://(archive|security)\.ubuntu\.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\n' > /etc/apt/apt.conf.d/80-retries
           apt-get update
           apt-get install -y --no-install-recommends \
             build-essential git git-lfs curl ca-certificates gnupg lsb-release \
