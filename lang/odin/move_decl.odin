@@ -250,6 +250,14 @@ move_decl_edits :: proc(rc: ^Request_Context, m: ^odinsema.Scope_Map, text: stri
     if mv.cross && view != nil && view.scope != nil && item.name in view.scope.names {
         return nil, nil, fmt.tprintf("package %s already declares '%s'", mv.dest_pkg, item.name)
     }
+    src_tags  := build_tags(rc.live.tree.tags)
+    dest_tags := src_tags
+    if exists {
+        dest_tags = build_tags(dest_tree.tags)
+    }
+    if !same_build(rc.req.path, src_tags, dest, dest_tags) {
+        return nil, nil, fmt.tprintf("%s is built for other targets than this file", filepath.base(dest))
+    }
 
     // The names the moved text reads: the imports it needs, and what it uses of its own package.
     src_view       := request_package(rc, src_dir)
@@ -396,6 +404,9 @@ move_decl_edits :: proc(rc: ^Request_Context, m: ^odinsema.Scope_Map, text: stri
         append(&mv.edits, File_Edit{mv.dest_path, dest_src, len(dest_src), len(dest_src), strings.concatenate({sep, moved, "\n"}, allocator)})
     } else {
         sb := strings.builder_make(context.temp_allocator)
+        for tag in dest_tags {
+            fmt.sbprintf(&sb, "%s\n", tag)
+        }
         fmt.sbprintf(&sb, "package %s\n", mv.dest_pkg)
         if len(lines) > 0 {
             strings.write_byte(&sb, '\n')
@@ -410,6 +421,48 @@ move_decl_edits :: proc(rc: ^Request_Context, m: ^odinsema.Scope_Map, text: stri
         ops[0] = lang.Resource_Op{kind = .Create, path = dest}
     }
     return mv.edits[:], ops, ""
+}
+
+// The `#+build` tags of `tags`, in temp memory.
+@(private = "file")
+build_tags :: proc(tags: []string) -> []string {
+    out := make([dynamic]string, context.temp_allocator)
+    for tag in tags {
+        if strings.has_prefix(tag, "#+build") {
+            append(&out, tag)
+        }
+    }
+    return out[:]
+}
+
+// True when the files `a` and `b`, with the build tags `a_tags` and `b_tags`, are in the same builds.
+@(private = "file")
+same_build :: proc(a: string, a_tags: []string, b: string, b_tags: []string) -> bool {
+    for os in odinsema.Target_OS {
+        for arch in odinsema.Target_Arch {
+            if os == .Unknown || arch == .Unknown {
+                continue
+            }
+            target := odinsema.Target{os = os, arch = arch, tests = true}
+            if odinsema.file_in_build(a, a_tags, target) != odinsema.file_in_build(b, b_tags, target) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// The uses of `alias` as a package qualifier in `src`.
+@(private = "file")
+qualifier_count :: proc(src, alias: string) -> int {
+    toks  := odinsyntax.lex_all(src, context.temp_allocator)
+    count := 0
+    for tok, i in toks {
+        if tok.kind == .Ident && i + 1 < len(toks) && toks[i + 1].kind == .Period && src[tok.offset:tok.offset + tok.len] == alias {
+            count += 1
+        }
+    }
+    return count
 }
 
 // `text`, which starts at `base` in the buffer, with the ranges of `drop` removed.
@@ -557,6 +610,8 @@ visit_move_file :: proc(data: rawptr, f: Ref_File) -> bool {
     source       := ""
     alias        := ""
     needs_import := false
+    insert_at    := -1                                           // the edit that inserts the import of the destination
+    rewritten    := make(map[string]int, context.temp_allocator) // the qualifiers rewritten, by alias
     for offset in f.hits {
         if in_buffer && offset >= mv.moved_start && offset < mv.moved_end {
             continue
@@ -610,7 +665,11 @@ visit_move_file :: proc(data: rawptr, f: Ref_File) -> bool {
             if line != "" {
                 at, insert := import_insert_in(f.source, f.tree, line)
                 move_edit(mv, f, &source, at, at, insert)
+                insert_at = len(mv.edits) - 1
             }
+        }
+        if qualified && dir_key != mv.src_dir_key {
+            rewritten[f.source[op_start:op_end]] += 1
         }
         switch {
         case dir_key == mv.dest_dir_key:
@@ -621,6 +680,28 @@ visit_move_file :: proc(data: rawptr, f: Ref_File) -> bool {
             text = alias
         }
         move_edit(mv, f, &source, start, end, text)
+    }
+    if len(rewritten) == 0 {
+        return true
+    }
+    imports := odinsema.db_imports(&rc.snap, odinsema.db_file_id(&rc.snap, f.path))
+    for name, n in rewritten {
+        imp, ok := import_of(imports, name)
+        if !ok || imp.item < 0 || imp.item >= len(f.tree.items) || qualifier_count(f.source, name) != n {
+            continue
+        }
+        it := f.tree.items[imp.item]
+        if insert_at >= 0 {
+            ins := &mv.edits[insert_at]
+            d   := line_deletion(f.source, it.start, it.end)
+            if d.start <= ins.start && ins.start < d.end {
+                ins.start, ins.end = d.start, d.end
+                ins.text = strings.concatenate({strings.trim_left(ins.text, "\n"), "\n"}, mv.allocator)
+                continue
+            }
+        }
+        d := import_deletion(f.source, it.start, it.end)
+        move_edit(mv, f, &source, d.start, d.end, "")
     }
     return true
 }

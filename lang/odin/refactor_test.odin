@@ -566,9 +566,43 @@ user :: proc() -> int {
     testing.expect_value(
         t,
         resolved_in(t, &res, CLI, "cli.odin"),
-        "package cli\n\nimport \"../app\"\nimport \"../util\"\n\nrun :: proc() -> int {\n    return util.clamp_int(2)\n}\n",
+        "package cli\n\nimport \"../util\"\n\nrun :: proc() -> int {\n    return util.clamp_int(2)\n}\n",
     )
     testing.expect_value(t, created_text(t, &res, "math.odin"), "package util\n\nclamp_int :: proc(v: int) -> int {\n    return max(v, 0)\n}\n")
+}
+
+// A file of the destination package loses the import that only the moved name used.
+@(test)
+test_refactor_move_declaration_drops_import :: proc(t: ^testing.T) {
+    SRC  :: "package app\n\nclamp_int :: proc(v: int) -> int {\n    return max(v, 0)\n}\n"
+    UTIL :: "package util\n\nimport \"../app\"\n\nzero :: proc() -> int {\n    return app.clamp_int(0)\n}\n"
+    root := fixture(t, "refactor_move_declaration_drops", {{".thor/odin-analyzer.lua", ACTION_CONFIG}, {"app/main.odin", SRC}, {"util/util.odin", UTIL}})
+    e    := engine_create()
+    defer engine_destroy(e)
+
+    res := resolve_at(t, e, root, SRC, "clamp_int ::", ACTION_MOVE_DECLARATION, "../util/math.odin")
+    defer free_resolved(&res)
+    testing.expect(t, res.ok, res.message.text)
+    testing.expect_value(t, resolved_in(t, &res, UTIL, "util.odin"), "package util\n\nzero :: proc() -> int {\n    return clamp_int(0)\n}\n")
+}
+
+// A move keeps the build constraints of the declaration.
+@(test)
+test_refactor_move_declaration_build_tags :: proc(t: ^testing.T) {
+    SRC   :: "#+build windows\npackage app\n\nhelper :: proc() {}\n\nuser :: proc() {\n    helper()\n}\n"
+    OTHER :: "package app\n\nother :: proc() {}\n"
+    root := fixture(t, "refactor_move_declaration_tags", {{".thor/odin-analyzer.lua", ACTION_CONFIG}, {"app/main.odin", SRC}, {"app/other.odin", OTHER}})
+    e    := engine_create()
+    defer engine_destroy(e)
+
+    into := resolve_at(t, e, root, SRC, "helper ::", ACTION_MOVE_DECLARATION, "other.odin")
+    defer free_resolved(&into)
+    testing.expect(t, !into.ok, "a file with other build constraints is refused")
+    testing.expect(t, strings.contains(into.message.text, "other targets"), into.message.text)
+
+    fresh := resolve_at(t, e, root, SRC, "helper ::", ACTION_MOVE_DECLARATION, "helper.odin")
+    defer free_resolved(&fresh)
+    testing.expect_value(t, created_text(t, &fresh, "helper.odin"), "#+build windows\npackage app\n\nhelper :: proc() {}\n")
 }
 
 @(test)
