@@ -595,6 +595,9 @@ dangling_returns :: proc(rc: ^Request_Context, c: ^odinsema.Checker, ret: odinsy
 // Reports, as a lint, an address or slice of a local stored where it outlives the frame.
 @(private = "file")
 dangling_stores :: proc(rc: ^Request_Context, c: ^odinsema.Checker, assign: odinsyntax.Syntax_Node, report: ^lang.Diagnostic_Report) {
+    if odinsema.in_package_main(assign) {
+        return
+    }
     as, _        := odinsyntax.as_assign_stmt(assign)
     lhs, has_lhs := odinsyntax.assign_stmt_lhs(&as)
     rhs, has_rhs := odinsyntax.assign_stmt_rhs(&as)

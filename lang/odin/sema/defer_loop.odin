@@ -90,6 +90,10 @@ release_name :: proc(text: string) -> bool {
     if i := strings.last_index_byte(name, '.'); i >= 0 {
         name = name[i + 1:]
     }
+    // Resetting an allocator in each iteration is the idiom: `free_all`, `arena_free_all`.
+    if strings.contains(name, "free_all") {
+        return false
+    }
     for word in RELEASE_WORDS {
         if strings.contains(name, word) {
             return true

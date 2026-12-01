@@ -209,6 +209,27 @@ temp_helper :: proc(n: odinsyntax.Syntax_Node) -> bool {
     return false
 }
 
+// True when `n` is in the body of the package-level `main`, whose frame lives as long as the program.
+in_package_main :: proc(n: odinsyntax.Syntax_Node) -> bool {
+    p := n
+    for p.green.kind != .Proc_Lit {
+        if p.parent == nil {
+            return false
+        }
+        p = p.parent^
+    }
+    d := p.parent
+    if d != nil && d.green.kind == .Expr_List {
+        d = d.parent
+    }
+    if d == nil || d.green.kind != .Value_Decl || d.parent == nil || d.parent.green.kind != .Root {
+        return false
+    }
+    v, _  := odinsyntax.as_value_decl(d^)
+    names := odinsyntax.value_decl_names(&v) or_return
+    return odinsyntax.node_text(odinsyntax.Syntax_Node(names)) == "main"
+}
+
 // True when a `defer` in the block of `stmt` assigns to the place `target`, which resets it on exit.
 cleared_by_defer :: proc(stmt, target: odinsyntax.Syntax_Node) -> bool {
     p := stmt.parent

@@ -88,7 +88,7 @@ flow_stores :: proc(c: ^Checker, file: File_Id, m: ^Scope_Map, lit: odinsyntax.S
 ) {
     out = make([dynamic]Temp_Store, allocator) or_return
     pl, is_lit := odinsyntax.as_proc_lit(lit)
-    if !is_lit || m == nil || !dangling && temp_helper(lit) {
+    if !is_lit || m == nil || !dangling && temp_helper(lit) || dangling && in_package_main(lit) {
         return
     }
     body, has_body := odinsyntax.proc_lit_body(&pl)
@@ -367,10 +367,30 @@ taint_expr :: proc(w: ^Temp_Walk, cur: Bits, n: odinsyntax.Syntax_Node, depth :=
     return false
 }
 
+// True when the call `n` gives a number, a boolean, an enum or a bit set, which cannot point into memory.
+@(private = "file")
+scalar_result :: proc(w: ^Temp_Walk, n: odinsyntax.Syntax_Node) -> bool {
+    t := expr_type(w.c, w.file, n).type
+    if tup, is_tup := type_get(&w.c.table, t).(Tuple_Type); is_tup {
+        if len(tup.types) == 0 {
+            return true
+        }
+        t = tup.types[0]
+    }
+    if type_is_numeric(&w.c.table, t) || type_is_boolean(&w.c.table, t) {
+        return true
+    }
+    #partial switch _ in type_get(&w.c.table, type_base(&w.c.table, t)) {
+    case Enum_Type, Bit_Set_Type:
+        return true
+    }
+    return false
+}
+
 @(private = "file")
 taint_call :: proc(w: ^Temp_Walk, cur: Bits, call: odinsyntax.Syntax_Node, depth: int) -> bool {
     if !w.dangling && temp_call(call) {
-        return true
+        return !scalar_result(w, call)
     }
     ce, _  := odinsyntax.as_call_expr(call)
     callee := odinsyntax.call_expr_callee(&ce) or_return

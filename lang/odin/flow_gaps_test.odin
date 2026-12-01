@@ -226,6 +226,11 @@ fine_deref :: proc() -> int {
 	p := &x
 	return p^
 }
+main :: proc() {
+	m: int
+	pm := &m
+	global = pm
+}
 fine_defer :: proc(out: ^Holder) {
 	x: int
 	p := &x

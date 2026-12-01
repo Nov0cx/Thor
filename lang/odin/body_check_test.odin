@@ -2211,6 +2211,14 @@ fine_ref :: proc(items: []int) -> ^int {
 	}
 	return nil
 }
+App :: struct { n: int }
+g_app: ^App
+run :: proc() {}
+main :: proc() {
+	app: App
+	g_app = &app
+	run()
+}
 `
     res := live_check(e, src, root, fixture_path(root, "app/main.odin"))
     defer free_live(&res)
@@ -2333,6 +2341,11 @@ field_reset :: proc(s: string) {
 	h.name = "x"
 	holder = h
 }
+Counted :: struct { count: int }
+measure :: proc(s: string, allocator := context.allocator) -> int { return len(s) }
+fine_scalar :: proc(p: ^Counted, text: string) {
+	p.count = measure(text, context.temp_allocator)
+}
 `
     res := live_check(e, src, root, fixture_path(root, "app/main.odin"))
     defer free_live(&res)
@@ -2399,6 +2412,13 @@ fine_proc_lit :: proc(buf: []int) {
 			defer delete(b)
 		}
 		f(buf)
+	}
+}
+arena_free_all :: proc(a: ^int) {}
+fine_free_all :: proc() {
+	scratch: int
+	for _ in 0 ..< 3 {
+		defer arena_free_all(&scratch)
 	}
 }
 `
@@ -2483,6 +2503,20 @@ fine_call :: proc() {
 fine_temp :: proc() {
 	scratch := make([]int, 4, context.temp_allocator)
 	scratch[0] = 1
+}
+fine_custom_alloc :: proc() {
+	a := context.temp_allocator
+	held := make([]int, 8, a)
+	held[0] = 1
+}
+Node :: struct { x: int }
+slot_is_free :: proc(n: ^Node) -> bool { return n.x == 0 }
+fine_predicate :: proc() {
+	n := new(Node)
+	defer free(n)
+	if slot_is_free(n) {
+		n.x = 1
+	}
 }
 fine_both_branches :: proc(ok: bool) {
 	either := make([]int, 4)

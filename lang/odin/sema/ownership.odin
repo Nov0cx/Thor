@@ -254,9 +254,19 @@ callee_names :: proc(callee: odinsyntax.Syntax_Node) -> (pkg, name: string, oper
     return odinsyntax.node_text(op), odinsyntax.node_text(odinsyntax.Syntax_Node(field)), op
 }
 
+// Name segments that make a procedure a question, not a release: `slot_is_free`.
+@(private = "file")
+PREDICATE_WORDS := [?]string{"is", "has", "can", "should", "was", "needs"}
+
 // True when `name` is a procedure that takes a value back.
 @(private = "file")
 free_name :: proc(name: string) -> bool {
+    rest := name
+    for seg in strings.split_iterator(&rest, "_") {
+        if slice.contains(PREDICATE_WORDS[:], seg) {
+            return false
+        }
+    }
     return name == "free" ||
         name == "delete" ||
         name == "destroy" ||
@@ -317,14 +327,21 @@ alloc_call :: proc(w: ^Own_Walk, expr: odinsyntax.Syntax_Node) -> bool {
     if !has_args {
         return true
     }
-    it := odinsyntax.arg_list_args(&args)
+    alloc_t := runtime_type(w.c, "Allocator")
+    it      := odinsyntax.arg_list_args(&args)
     for arg in odinsyntax.child_iter_next(&it) {
-        text := odinsyntax.node_text(arg)
-        if !strings.contains(text, "allocator") {
+        value := arg
+        if fv, is_fv := odinsyntax.as_field_value(arg); is_fv {
+            value = odinsyntax.field_value_value(&fv) or_continue
+        }
+        compact, _ := strings.replace_all(odinsyntax.node_text(value), " ", "", context.temp_allocator)
+        if compact == "context.allocator" {
             continue
         }
-        compact, _ := strings.replace_all(text, " ", "", context.temp_allocator)
-        if compact != "context.allocator" && compact != "allocator=context.allocator" {
+        if strings.contains(odinsyntax.node_text(arg), "allocator") {
+            return false
+        }
+        if alloc_t != INVALID_TYPE && expr_type(w.c, w.file, value).type == alloc_t {
             return false
         }
     }
