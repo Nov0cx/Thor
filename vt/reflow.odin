@@ -29,6 +29,10 @@ MARK_TOP :: 2
 @(private)
 reflow_primary :: proc(t: ^Term, cols, rows: int) {
     context.allocator = t.allocator
+    // An unused saved cursor carries the primary row to keep while the alternate screen shows.
+    if t.alt_active && !t.saved.valid {
+        t.saved.cur = {y = primary_anchor(t)}
+    }
     marks: [3]Mark
     if !t.alt_active {
         marks[MARK_CURSOR] = {offset = t.cur.x + (t.cur.pending_wrap ? 1 : 0), set = true}
@@ -81,8 +85,9 @@ reflow_primary :: proc(t: ^Term, cols, rows: int) {
     t.scrollback_head = 0
 
     start := marks[MARK_TOP].row
-    if !t.alt_active && marks[MARK_CURSOR].row - start >= rows {
-        start = marks[MARK_CURSOR].row - rows + 1
+    keep  := t.alt_active ? marks[MARK_SAVED].row : marks[MARK_CURSOR].row
+    if keep - start >= rows {
+        start = keep - rows + 1
     }
     start = clamp(start, 0, len(out))
 
@@ -195,8 +200,23 @@ rewrap :: proc(out: ^[dynamic]Line, logical: ^[dynamic]Cell, line_no: int, marks
     }
 }
 
+// The primary row to keep on screen while the alternate screen shows: the saved
+// cursor, else the last row that holds anything.
+@(private)
+primary_anchor :: proc(t: ^Term) -> int {
+    if t.saved.valid {
+        return t.saved.cur.y
+    }
+    for y := len(t.primary) - 1; y >= 0; y -= 1 {
+        if used_cells(t.primary[y].cells[:]) > 0 {
+            return y
+        }
+    }
+    return 0
+}
+
 // The cells of a row up to its last one that is not a pad.
-@(private = "file")
+@(private)
 used_cells :: proc(cells: []Cell) -> int {
     end := len(cells)
     for end > 0 && is_pad(cells[end - 1]) {

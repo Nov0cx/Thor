@@ -432,6 +432,27 @@ test_resize_keeps_the_saved_cursor :: proc(h: ^testing.T) {
     testing.expect_value(h, t.cur.y, 3)
 }
 
+// A shrink while a full-screen program holds the alternate screen keeps the
+// prompt row and moves the rows above it into the history.
+@(test)
+test_resize_under_alt_screen_keeps_the_prompt :: proc(h: ^testing.T) {
+    for cols in ([]int{10, 12}) {
+        t := term_make(10, 4)
+        defer term_destroy(t)
+
+        feed(t, "a\r\nb\r\nc\r\n$ ")
+        feed(t, "\x1b[?1049h")
+        term_resize(t, cols, 2)
+        feed(t, "\x1b[?1049l")
+        testing.expect_value(h, row_text(t, 0), "c")
+        testing.expect_value(h, row_text(t, 1), "$")
+        testing.expect_value(h, t.cur.y, 1)
+        testing.expect_value(h, t.cur.x, 2)
+        testing.expect_value(h, term_line_text(t, 0, context.temp_allocator), "a")
+        testing.expect_value(h, term_line_text(t, 1, context.temp_allocator), "b")
+    }
+}
+
 @(test)
 test_key_encoding :: proc(h: ^testing.T) {
     t := term_make(8, 2)

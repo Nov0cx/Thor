@@ -419,16 +419,20 @@ term_resize :: proc(t: ^Term, cols, rows: int) {
 
     // Shrinking the primary screen pushes the rows above the cursor into the
     // history instead of dropping them, which is what a shell redrawing its
-    // prompt after a resize expects to find.
-    if rows < t.rows && !t.alt_active {
+    // prompt after a resize expects to find. Under the alternate screen the
+    // primary's own cursor decides.
+    if rows < t.rows {
         excess := t.rows - rows
-        keep   := max(t.cur.y - (rows - 1), 0)
+        anchor := t.alt_active ? primary_anchor(t) : t.cur.y
+        keep   := max(anchor - (rows - 1), 0)
         move   := min(excess, keep)
         for _ in 0 ..< move {
             line := t.primary[0]
             ordered_remove(&t.primary, 0)
             scrollback_push(t, line)
-            t.cur.y -= 1
+            if !t.alt_active {
+                t.cur.y -= 1
+            }
         }
         t.saved.cur.y = max(t.saved.cur.y - move, 0)
     }
