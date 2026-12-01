@@ -580,9 +580,10 @@ print_stmt :: proc(pr: ^Printer, out: ^[dynamic]Doc, stmt: Node) {
         print_for_stmt(pr, out, ks)
 
     case .Range_Stmt:
-        append(out, text("for "))
+        append(out, text("for"))
         in_at := tok_index(ks, .In)
         if list, ok := find_kind(ks, .Expr_List); ok && (in_at < 0 || list.start < ks[in_at].start) {
+            append(out, text(" "))
             print_expr_list(pr, out, expr_kids(kids(list)))
         }
         append(out, text(" in "))
@@ -611,8 +612,9 @@ print_stmt :: proc(pr: ^Printer, out: ^[dynamic]Doc, stmt: Node) {
         print_switch_body(pr, out, ks)
 
     case .Type_Switch_Stmt:
-        append(out, text("switch "))
+        append(out, text("switch"))
         if list, ok := find_kind(ks, .Expr_List); ok {
+            append(out, text(" "))
             print_expr_list(pr, out, expr_kids(kids(list)))
         }
         append(out, text(" in "))

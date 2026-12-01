@@ -107,6 +107,14 @@ add :: proc(a, b: int) -> int {
     expect_errors(t, o.errors, {})
 }
 
+// A nameless `for in` takes an Allman brace on the next line, as the compiler does.
+@(test)
+test_parse_nameless_range_allman :: proc(t: ^testing.T) {
+    o := outline(t, "package p\nf :: proc() {\n\tfor in x\n\t{\n\t}\n}\n")
+    expect_kinds(t, o.block, {.Range_Stmt})
+    expect_errors(t, o.errors, {})
+}
+
 @(test)
 test_recover_dangling_selector :: proc(t: ^testing.T) {
     o := outline(t, "package p\nf :: proc() {\n    a.\n    b := 1\n}\n")

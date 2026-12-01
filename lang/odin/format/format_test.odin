@@ -68,6 +68,22 @@ test_brace_style_allman_bodies :: proc(t: ^testing.T) {
     testing.expect(t, strings.contains(kr, "proc(x: int)\n{"), kr)
 }
 
+// A nameless `for in` and `switch in` print one space and, under Allman, parse again.
+@(test)
+test_nameless_in_loops :: proc(t: ^testing.T) {
+    opts := default_options()
+    opts.brace_style = .Allman
+    src     := "package p\nf :: proc(x: []int, u: union {int}) {\n\tfor in x {\n\t\tg()\n\t}\n\tswitch in u {\n\tcase int:\n\t}\n}\n"
+    out, ok := format(src, opts)
+    defer delete(out)
+    testing.expect(t, ok)
+    testing.expectf(t, strings.contains(out, "for in x\n\t{") && strings.contains(out, "switch in u\n\t{"), "got:\n%s", out)
+    again, again_ok := format(out, opts)
+    defer delete(again)
+    testing.expect(t, again_ok, "Allman output does not parse")
+    testing.expect_value(t, again, out)
+}
+
 @(test)
 test_tabs_false_uses_spaces :: proc(t: ^testing.T) {
     opts := default_options()

@@ -753,6 +753,8 @@ parse_for_stmt :: proc(p: ^Parser, start := -1) -> Syntax_Kind {
             parse_expr(p, false)
             p.allow_range = prev_range
             p.expr_level = prev_level
+            // An Allman brace on the next line opens the body.
+            skip_newline_for_literal(p)
             parse_loop_body(p, false)
             finish_stmt(p, cp, .Range_Stmt, nested_end(p, cp))
             return .Range_Stmt
