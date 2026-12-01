@@ -1,3 +1,9 @@
+# 2026.12.1
+
+- Thor builds with the current Odin nightly on Windows, Linux and macOS.
+- Odin analyzer: an `asm` template with its spec list or body on the next line parses, and so does a package-qualified operand like `call libc.rand`.
+- Odin analyzer: a call to an `asm` template has the result types of the template, so hover, completion and type checks see them.
+
 # 2026.12.0
 
 - Linux: dragging the window by its title bar or resizing it by an edge no longer jitters. The window manager moves the window again, and a window dragged out of maximized lands under the cursor.
