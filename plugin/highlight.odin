@@ -171,7 +171,7 @@ highlight_range :: proc(m: ^Manager, path, source, ext: string, range_start, ran
         range_lo, range_hi := range_start, range_end
         if len(source) >= LARGE_SOURCE_BYTES {
             hi = min(hi, lo + LARGE_WINDOW_BYTES)
-            lo, hi = line_window(source, lo, hi)
+            lo, hi, _ = line_window(source, lo, hi, LARGE_WINDOW_BYTES)
             base, text, tree_path = lo, source[lo:hi], ""
             range_lo, range_hi = 0, max(int)
         }
@@ -199,8 +199,13 @@ highlight_range :: proc(m: ^Manager, path, source, ext: string, range_start, ran
         // A line_based lexer reads each line on its own, so it can be given the
         // window alone. It must start at a line start, or the first line arrives
         // truncated and colors as something else.
+        // A line longer than LARGE_WINDOW_BYTES (a minified file) is not run.
         if lang.line_based {
-            lo, hi = line_window(source, lo, hi)
+            whole: bool
+            lo, hi, whole = line_window(source, lo, hi, LARGE_WINDOW_BYTES)
+            if !whole {
+                return nil, 0, 0
+            }
             return run_lexer(m, lang, source[lo:hi], lo, allocator), lo, hi
         }
         if len(source) >= LARGE_SOURCE_BYTES {
@@ -229,21 +234,34 @@ LARGE_SOURCE_BYTES :: 8 << 20
 // The most of a large source one highlight call parses.
 LARGE_WINDOW_BYTES :: 32 << 10
 
-// Widens [start, end) to whole lines. The caller's range comes from visual rows,
-// which under soft wrap begin mid-line.
+// Widens [start, end) to whole lines, by at most `limit` bytes on each side. The
+// caller's range comes from visual rows, which under soft wrap begin mid-line.
+// `whole` is false when a line runs past the limit; that side then stays where it
+// was, moved back to a rune start.
 @(private)
-line_window :: proc(source: string, start, end: int) -> (lo, hi: int) {
-    lo = start
-    if nl := strings.last_index_byte(source[:lo], '\n'); nl >= 0 {
-        lo = nl + 1
-    } else {
+line_window :: proc(source: string, start, end, limit: int) -> (lo, hi: int, whole: bool) {
+    whole = true
+    floor := max(start - limit, 0)
+    if nl := strings.last_index_byte(source[floor:start], '\n'); nl >= 0 {
+        lo = floor + nl + 1
+    } else if floor == 0 {
         lo = 0
-    }
-    hi = end
-    if nl := strings.index_byte(source[hi:], '\n'); nl >= 0 {
-        hi += nl + 1
     } else {
+        lo, whole = start, false
+    }
+    ceiling := min(end + limit, len(source))
+    if nl := strings.index_byte(source[end:ceiling], '\n'); nl >= 0 {
+        hi = end + nl + 1
+    } else if ceiling == len(source) {
         hi = len(source)
+    } else {
+        hi, whole = end, false
+    }
+    for lo > 0 && lo < len(source) && source[lo] & 0xC0 == 0x80 {
+        lo -= 1
+    }
+    for hi > lo && hi < len(source) && source[hi] & 0xC0 == 0x80 {
+        hi -= 1
     }
     return
 }

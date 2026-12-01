@@ -1156,6 +1156,43 @@ test_large_source_highlights_one_window :: proc(t: ^testing.T) {
     testing.expect_value(t, len(none), 0)
 }
 
+// A one-line minified file does not widen to the whole buffer: the grammar parses
+// a bounded window and a line_based lexer is not run.
+@(test)
+test_one_long_line_stays_windowed :: proc(t: ^testing.T) {
+    m: Manager
+    manager_init(&m)
+    defer manager_destroy(&m)
+    manager_load(&m)
+
+    b := strings.builder_make()
+    defer strings.builder_destroy(&b)
+    for strings.builder_len(b) < LARGE_SOURCE_BYTES + 1024 {
+        strings.write_string(&b, "value :: 1; ")
+    }
+    source := strings.to_string(b)
+
+    mid           := len(source) / 2
+    spans, lo, hi := highlight_range(&m, "big.odin", source, ".odin", mid, mid + 2000, context.allocator)
+    defer delete(spans)
+    testing.expectf(t, lo <= mid && hi >= mid + 2000 && hi - lo <= LARGE_WINDOW_BYTES, "window %d..%d", lo, hi)
+
+    script := `thor.register_language {
+        name = "lines", extensions = { ".lines" }, line_based = true,
+        highlight = function(src) return { { 0, 3, thor.theme.keywords } } end,
+    }`
+    testing.expect(t, manager_load_source(&m, "lines", "plugins/lines", script, {}), "plugin script runs")
+    none, none_lo, none_hi := highlight_range(&m, "", source, ".lines", mid, mid + 2000, context.temp_allocator)
+    testing.expect_value(t, len(none), 0)
+    testing.expect_value(t, none_hi - none_lo, 0)
+
+    short                  := "a\nbcdef\ng"
+    some, some_lo, some_hi := highlight_range(&m, "", short, ".lines", 3, 4, context.temp_allocator)
+    testing.expect_value(t, len(some), 1)
+    testing.expect_value(t, some_lo, 2)
+    testing.expect_value(t, some_hi, 8)
+}
+
 // A linter returns its items; one without the `lint` permission has no thor.lint to register with.
 @(test)
 test_lint_register_and_run :: proc(t: ^testing.T) {
