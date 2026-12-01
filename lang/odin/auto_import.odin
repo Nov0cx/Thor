@@ -315,7 +315,7 @@ import_insert :: proc(rc: ^Request_Context, import_path: string) -> (at: int, te
 import_insert_in :: proc(src: string, tree: ^odinsema.Item_Tree, line: string) -> (at: int, text: string) {
     at = -1
     for imp in tree.items {
-        if imp.kind == .Import && imp.end > at {
+        if imp.kind == .Import && imp.guard < 0 && imp.end > at {
             at = imp.end
         }
     }

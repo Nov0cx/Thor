@@ -660,6 +660,12 @@ test_completion_auto_import :: proc(t: ^testing.T) {
     testing.expect_value(t, apply_extra_edit(imported, find_item(&res, "clamp_to")), want)
     completions_free(&res)
 
+    guarded := "package app\n\nimport \"core:fmt\"\n\nwhen ODIN_OS == .Windows {\n\timport \"core:sys/windows\"\n}\n\nmain :: proc() {\n\t_ = mathx.cl\n\tfmt.println()\n}\n"
+    res = complete_at(e, guarded, "mathx.cl", workspace = root, path = main_path)
+    want = "package app\n\nimport \"core:fmt\"\nimport \"shared:mathx\"\n\nwhen ODIN_OS == .Windows {\n\timport \"core:sys/windows\"\n}\n\nmain :: proc() {\n\t_ = mathx.cl\n\tfmt.println()\n}\n"
+    testing.expect_value(t, apply_extra_edit(guarded, find_item(&res, "clamp_to")), want)
+    completions_free(&res)
+
     done := "package app\n\nimport \"shared:mathx\"\n\nmain :: proc() {\n\t_ = math\n}\n"
     res = complete_at(e, done, "_ = math", workspace = root, path = main_path)
     if item = find_item(&res, "mathx"); testing.expect(t, item != nil, "missing the imported mathx") {
