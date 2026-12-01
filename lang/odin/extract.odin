@@ -232,6 +232,11 @@ extract_variable_edits :: proc(rc: ^Request_Context, m: ^odinsema.Scope_Map, lo,
     if strings.trim_space(src[ls:int(stmt.offset)]) != "" {
         return nil, "the statement does not start its line"
     }
+    for r in m.refs {
+        if r.kind == .Local && !r.is_decl && r.start >= lo && r.end <= hi && r.decl >= int(stmt.offset) && r.decl < lo {
+            return nil, fmt.tprintf("'%s' is declared in the header of the statement", r.name)
+        }
+    }
     c := request_checker(rc)
     if c == nil {
         return nil, "the file cannot be checked"
@@ -458,7 +463,7 @@ extract_procedure_edits :: proc(rc: ^Request_Context, m: ^odinsema.Scope_Map, lo
         }
     }
     for l in m.locals {
-        if l.name_offset < s0 || l.name_offset >= s1 || l.kind != .Var {
+        if l.name_offset < s0 || l.name_offset >= s1 {
             continue
         }
         used_after := false
@@ -470,6 +475,9 @@ extract_procedure_edits :: proc(rc: ^Request_Context, m: ^odinsema.Scope_Map, lo
         }
         if !used_after {
             continue
+        }
+        if l.kind != .Var {
+            return nil, fmt.tprintf("'%s' is declared in the selection and used after it", l.name)
         }
         if !declared_at_top(block, l.name_offset) {
             return nil, fmt.tprintf("'%s' is read after the selection but declared in a nested block", l.name)

@@ -229,6 +229,13 @@ f :: proc(a, b: int, ok: bool) -> int {
     }
     return x + value
 }
+
+h :: proc(s: []int) -> bool {
+    if n := len(s); n > 2 {
+        return true
+    }
+    return false
+}
 `
     root := fixture(t, "refactor_extract_variable", {{".thor/odin-analyzer.lua", ACTION_CONFIG}})
     e    := engine_create()
@@ -255,6 +262,10 @@ f :: proc(a, b: int, ok: bool) -> int {
     taken := resolve_at(t, e, root, SRC, "a * b", ACTION_EXTRACT_VARIABLE, "value", select = len("a * b"))
     defer free_resolved(&taken)
     testing.expect(t, !taken.ok, "a name in reach is refused")
+
+    header := resolve_at(t, e, root, SRC, "n > 2", ACTION_EXTRACT_VARIABLE, "big", select = len("n > 2"))
+    defer free_resolved(&header)
+    testing.expect(t, !header.ok, "a name the statement header declares is refused")
 }
 
 @(test)
@@ -278,6 +289,12 @@ g :: proc(xs: []int) {
             return
         }
     }
+}
+
+k :: proc() -> int {
+    N :: 3
+    y := N
+    return y + N
 }
 `
     root := fixture(t, "refactor_extract_procedure", {{".thor/odin-analyzer.lua", ACTION_CONFIG}})
@@ -308,6 +325,11 @@ g :: proc(xs: []int) {
     defer free_actions(&ret)
     _, offered := prompt_of(&ret, "Extract procedure")
     testing.expect(t, !offered, "a return in the selection is refused")
+
+    CONST :: "N :: 3\n    y := N"
+    kept := resolve_at(t, e, root, SRC, CONST, ACTION_EXTRACT_PROCEDURE, "make_y", select = len(CONST))
+    defer free_resolved(&kept)
+    testing.expect(t, !kept.ok, "a constant declared in the selection and used after it is refused")
 }
 
 // `source` after the edits of a Resolve_Action result on the file whose path ends in `suffix`.
