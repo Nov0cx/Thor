@@ -567,29 +567,31 @@ rat_f64 :: proc(r: Rational) -> (f64, bool) {
     if !sok || !mok {
         return 0, false
     }
-    // Enough bits that the quotient holds a full mantissa however small the fraction is.
-    shift         := 64 + max(0, big_bits(r.den) - big_bits(mag))
-    shifted, shok := big_shl(mag, shift)
+    // Scale so the quotient has 64 or 65 bits; ldexp gives back the exponent.
+    shift := 64 + big_bits(r.den) - big_bits(mag)
+    num, den := mag, r.den
+    shok: bool
+    if shift >= 0 {
+        num, shok = big_shl(mag, shift)
+    } else {
+        den, shok = big_shl(r.den, -shift)
+    }
     if !shok {
         return 0, false
     }
-    q, qok := big_div(shifted, r.den)
+    q, qok := big_div(num, den)
     if !qok {
         return 0, false
     }
-    f := math.inf_f64(1)
-    if big_bits(q) <= 1100 {
-        text, tok := big_text(q)
-        if !tok {
-            return 0, false
-        }
-        parsed: bool
-        f, parsed = strconv.parse_f64(text)
-        if !parsed && f == 0 {
-            return 0, false
-        }
-        f = math.ldexp(f, -shift)
+    text, tok := big_text(q)
+    if !tok {
+        return 0, false
     }
+    f, parsed := strconv.parse_f64(text)
+    if !parsed && f == 0 {
+        return 0, false
+    }
+    f = math.ldexp(f, -shift)
     return -f if neg else f, true
 }
 

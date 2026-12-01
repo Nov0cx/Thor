@@ -95,8 +95,10 @@ import "../other"
 A, B :: 2.5, 1e39
 TF : f32 : 1e39
 TI : int : 1.5
+HUGE :: 1e300
 
 main :: proc() {
+	_: f64 = HUGE
 	_: int = other.F
 	_: f32 = other.BIG
 	_: int = A
