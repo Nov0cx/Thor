@@ -98,7 +98,7 @@ thor_wm_supports_moveresize :: proc(display: ^xlib.Display) -> bool {
     act_type: xlib.Atom
     act_format: i32
     nitems, after: uint
-    data: rawptr
+    data: [^]u8
     status := xlib.GetWindowProperty(display, root, supported_atom, 0, 4096, false, xlib.XA_ATOM, &act_type, &act_format, &nitems, &after, &data)
     if status != 0 || data == nil {
         return false
@@ -153,7 +153,7 @@ thor_cursor_screen :: proc() -> (pos: [2]f32, ok: bool) {
     }
     root, child: xlib.Window
     root_x, root_y, win_x, win_y: i32
-    mask: xlib.KeyMask
+    mask: xlib.InputMask
     old     := x11_trap_begin()
     queried := xlib.QueryPointer(display, window, &root, &child, &root_x, &root_y, &win_x, &win_y, &mask)
     if !x11_trap_end(display, old) || !queried {
@@ -172,7 +172,7 @@ thor_wm_begin_drag :: proc(edges: Window_Edges) -> bool {
     }
     root, child: xlib.Window
     root_x, root_y, win_x, win_y: i32
-    mask: xlib.KeyMask
+    mask: xlib.InputMask
     old     := x11_trap_begin()
     queried := xlib.QueryPointer(display, window, &root, &child, &root_x, &root_y, &win_x, &win_y, &mask)
     if !x11_trap_end(display, old) || !queried {

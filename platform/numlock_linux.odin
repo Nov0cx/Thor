@@ -31,10 +31,9 @@ num_lock_on :: proc() -> bool {
     }
     root, child: xlib.Window
     root_x, root_y, win_x, win_y: i32
-    mask: xlib.KeyMask
+    mask: xlib.InputMask
     if !xlib.QueryPointer(display, window, &root, &child, &root_x, &root_y, &win_x, &win_y, &mask) {
         return true
     }
-    // The binding types the mask as one bit number, but X returns the bits.
-    return u32(mask) & (1 << u32(xlib.KeyMask.Mod2Mask)) != 0
+    return .Mod2Mask in mask
 }

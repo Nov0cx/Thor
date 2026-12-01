@@ -352,8 +352,8 @@ thor_model_offset :: proc(view: ^Model_View) -> [3]f32 {
 // right and up directions in world space.
 @(private = "file")
 thor_model_basis :: proc(view: ^Model_View) -> (forward, right, up: [3]f32) {
-    forward = linalg.normalize0(-thor_model_offset(view))
-    right = linalg.normalize0(linalg.cross(forward, [3]f32{0, 1, 0}))
+    forward = linalg.normalize(-thor_model_offset(view))
+    right = linalg.normalize(linalg.cross(forward, [3]f32{0, 1, 0}))
     up = linalg.cross(right, forward)
     return
 }
@@ -495,7 +495,7 @@ thor_model_grid_step :: proc(radius: f32) -> f32 {
 @(private = "file")
 thor_model_draw_model :: proc(view: ^Model_View, camera: platform.Camera) {
     if view.shader.id != 0 && view.shader_view_dir >= 0 {
-        platform.shader_set_vec3(view.shader, view.shader_view_dir, linalg.normalize0(camera.target - camera.position))
+        platform.shader_set_vec3(view.shader, view.shader_view_dir, linalg.normalize(camera.target - camera.position))
     }
     platform.draw_model(view.file.model, view.shader)
 }
