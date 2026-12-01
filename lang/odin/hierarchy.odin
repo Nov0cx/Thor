@@ -293,7 +293,7 @@ subtypes :: proc(ctx: ^Request_Context, c: ^odinsema.Checker, sym: odinsema.Symb
             }
             uses := false
             for child in item.children {
-                if strings.has_prefix(child.signature, "using ") && strings.contains(child.signature, name) {
+                if strings.has_prefix(child.signature, "using ") {
                     uses = true
                     break
                 }

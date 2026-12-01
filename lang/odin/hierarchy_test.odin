@@ -106,6 +106,19 @@ test_call_hierarchy_ignores_non_procedures :: proc(t: ^testing.T) {
 
 TYPES_SRC :: "package demo\n\nBase :: struct {\n\tid: int,\n}\n\nNamed :: struct {\n\tusing base: Base,\n\tname: string,\n}\n\nPlayer :: struct {\n\tusing named: Named,\n}\n\nOther :: struct {\n\tbase: Base,\n}\n"
 
+// A struct that embeds a type through an alias is a subtype of it.
+@(test)
+test_type_hierarchy_alias :: proc(t: ^testing.T) {
+    e := engine_create()
+    defer engine_destroy(e)
+
+    src  := "package demo\n\nBase :: struct {\n\tid: int,\n}\n\nAlias :: Base\n\nDerived :: struct {\n\tusing b: Alias,\n}\n"
+    down := ask(e, .Type_Hierarchy, src, "Base ::", query = "down")
+    defer free_result(&down)
+    testing.expect(t, down.ok)
+    expect_names(t, &down, {"Derived"})
+}
+
 @(test)
 test_type_hierarchy :: proc(t: ^testing.T) {
     e := engine_create()
