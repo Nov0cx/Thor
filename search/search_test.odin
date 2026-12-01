@@ -95,3 +95,18 @@ test_expand_capture_groups :: proc(t: ^testing.T) {
     testing.expect_value(t, expand(text, out[0], captures[:], "$2: $1"), "value: key")
     testing.expect_value(t, expand(text, out[0], captures[:], "[$0] $$ $& $9 \\n"), "[key = value] $ key = value  \n")
 }
+
+// A group that takes no part keeps the number of each later group.
+@(test)
+test_expand_skipped_group :: proc(t: ^testing.T) {
+    out      := make([dynamic]Match, context.temp_allocator)
+    captures := make([dynamic][2]int, context.temp_allocator)
+    text     := "b ab"
+    testing.expect(t, scan(text, "(a)?(b)", {use_regex = true}, &out, &captures))
+    if !testing.expect_value(t, len(out), 2) {
+        return
+    }
+    testing.expect_value(t, expand(text, out[0], captures[:], "<$2>"), "<b>")
+    testing.expect_value(t, expand(text, out[0], captures[:], "<$1>"), "<>")
+    testing.expect_value(t, expand(text, out[1], captures[:], "<$1$2>"), "<ab>")
+}

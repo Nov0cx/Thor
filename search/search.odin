@@ -3,8 +3,11 @@
 // which is what lets the find bar and any other caller share one scanner.
 package search
 
+import "base:runtime"
 import "core:strings"
 import "core:text/regex"
+import "core:text/regex/common"
+import vm "core:text/regex/virtual_machine"
 import "core:unicode"
 import "core:unicode/utf8"
 
@@ -60,9 +63,10 @@ scan_regex :: proc(text, pattern: string, opts: Options, out: ^[dynamic]Match, c
     anchored := starts_anchored(pattern)
     last_end := -1
     pos      := 0 // where the next run of the engine starts
+    groups: [common.MAX_CAPTURE_GROUPS][2]int
     for {
-        capture, _, ok := regex.match_iterator(&it)
-        if !ok || len(capture.pos) == 0 {
+        group_count, ok := run_match(&it, &groups)
+        if !ok || group_count == 0 || groups[0][0] < 0 {
             newline := anchored && pos < len(text) ? strings.index_byte(text[pos:], '\n') : -1
             if newline < 0 {
                 break
@@ -71,7 +75,7 @@ scan_regex :: proc(text, pattern: string, opts: Options, out: ^[dynamic]Match, c
             seek(&it, text, pos)
             continue
         }
-        start, end := capture.pos[0][0], capture.pos[0][1]
+        start, end := groups[0][0], groups[0][1]
         pos = end
         if end <= start {
             // The iterator stops at a match that takes no text. Step one rune.
@@ -94,12 +98,62 @@ scan_regex :: proc(text, pattern: string, opts: Options, out: ^[dynamic]Match, c
         match := Match{start = start, end = end}
         if captures != nil {
             match.group_first = len(captures)
-            match.group_count = len(capture.pos)
-            append(captures, ..capture.pos)
+            match.group_count = group_count
+            append(captures, ..groups[:group_count])
         }
         append(out, match)
     }
     return true
+}
+
+// One run of the engine from the scan position, as regex.match_iterator does, but
+// each group keeps its number: a group that took no part is {-1, -1}. The count is
+// the highest group that took part, plus one.
+@(private)
+run_match :: proc(it: ^regex.Match_Iterator, groups: ^[common.MAX_CAPTURE_GROUPS][2]int) -> (count: int, ok: bool) {
+    if it.done {
+        return
+    }
+    runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+    if it.idx > 0 {
+        it.vm.top_thread = 0
+        it.vm.current_rune = 0
+        it.vm.current_rune_size = 0
+        for i in 0 ..< it.threads {
+            it.vm.threads[i] = {}
+            it.vm.next_threads[i] = {}
+        }
+    }
+    defer it.idx += 1
+    before := it.vm.string_pointer
+    saved: ^[2 * common.MAX_CAPTURE_GROUPS]int
+    {
+        context.allocator = it.temp
+        if .Unicode in it.regex.flags {
+            saved, ok = vm.run(&it.vm, true)
+        } else {
+            saved, ok = vm.run(&it.vm, false)
+        }
+    }
+    if !ok {
+        return
+    }
+    // A match that does not move the scan, or that reaches the end, is the last one.
+    if it.vm.string_pointer == before || it.vm.string_pointer == len(it.vm.memory) {
+        it.done = true
+    }
+    if saved == nil {
+        return 0, true
+    }
+    for &span, i in groups {
+        span = {saved[2 * i], saved[2 * i + 1]}
+        if span[0] < 0 || span[1] < 0 {
+            span = {-1, -1}
+        } else {
+            count = i + 1
+        }
+    }
+    return count, true
 }
 
 // Puts the iterator at byte `pos` for its next run.
@@ -166,8 +220,9 @@ expand :: proc(text: string, match: Match, captures: [][2]int, template: string,
         case '0' ..= '9':
             group := int(next - '0')
             if group < match.group_count {
-                span := captures[match.group_first + group]
-                strings.write_string(&b, text[span[0]:span[1]])
+                if span := captures[match.group_first + group]; span[0] >= 0 {
+                    strings.write_string(&b, text[span[0]:span[1]])
+                }
             } else if group == 0 {
                 strings.write_string(&b, text[match.start:match.end])
             }
