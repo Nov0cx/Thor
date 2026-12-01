@@ -1,3 +1,13 @@
+# 2026.12.0
+
+- Linux: dragging the window by its title bar or resizing it by an edge no longer jitters. The window manager moves the window again, and a window dragged out of maximized lands under the cursor.
+- With NumLock off, the keypad gives Home, End, the arrow keys, Page Up, Page Down, Insert and Delete.
+- A regular-expression replace keeps the group numbers when an optional group does not match: `(a)?(b)` with `<$2>` gives `<b>`.
+- When the language backend does not take a completion request, the words of the buffer show instead of no list.
+- Package-wide live diagnostics no longer clear the squiggles of open files past the 64-file or 500-item limit.
+- A language server turned off in Settings no longer collects its messages until it is turned back on, and it refuses the edits it sends.
+- A save whose file another program holds open fails and keeps the old file whole, instead of writing the file in place.
+
 # 2026.11.9
 
 - The explorer and quick open no longer show the temporary file a save or an autosave writes.
