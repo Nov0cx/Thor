@@ -1,7 +1,10 @@
-# 2026.11.9
+# 2026.12.0
 
-- **Nested snippets.** A snippet accepted inside a snippet placeholder nests: tab walks its stops, then the rest of the outer snippet.
-- **Completion.** The list narrows while you type instead of asking the language server again, and tab before a new list lands still inserts the right word.
-- **Completion and the mouse.** A pointer that rests over the completion list no longer takes the selection from the arrow keys.
-- **Explorer.** The explorer and quick open no longer show the temporary file a save or an autosave writes.
-- **Language servers.** Deprecated and read-only tokens carry their modifiers, `didSave` sends the text when the server asks, and UNC paths (`\\host\share`) work.
+- **Keypad.** With NumLock off, the keypad gives Home, End, the arrow keys, Page Up, Page Down, Insert and Delete.
+- **Completion fallback.** When the language backend does not take a completion request, the words of the buffer show instead of no list.
+- **Safer saves.** A save whose file another program holds open fails and keeps the old file whole.
+- **Safer edit sets.** An edit set that deletes or overwrites an open file with unsaved changes is refused, and so are its undo and redo.
+- **Terminal.** Shrinking the panel while a full-screen program runs keeps the prompt row and moves the rows above it into the history.
+- **Linux windows.** Dragging the window by its title bar or resizing it by an edge no longer jitters.
+- **Language servers.** A server installed by npm starts on Windows, and a server turned off in Settings stops collecting messages and refuses the edits it sends.
+- **Odin refactors.** Extract, inline, move declaration and change signature give code that compiles in many more cases.
