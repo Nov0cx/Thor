@@ -645,6 +645,9 @@ Thor :: struct {
     // is allocated once and freed once. owned
     edit_undo:                     [dynamic]Edit_Undo_File,
     edit_redo:                     [dynamic]Edit_Undo_File,
+    // The revision of each loaded buffer when the live set last moved; ctrl+z in a
+    // buffer that changed since belongs to that buffer. owned
+    edit_stamp:                    [dynamic]Edit_Stamp,
     // Statusline analyzer indicator: the request kinds in flight, when the
     // current busy stretch began, and whether it has lasted long enough to be
     // worth showing (see thor_lang_busy_update).

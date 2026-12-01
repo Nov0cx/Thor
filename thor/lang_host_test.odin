@@ -230,6 +230,51 @@ test_redo_edits_in_an_open_buffer :: proc(t: ^testing.T) {
     testing.expect(t, !thor_undo_last_edits(thor), "the set undid over a buffer that moved on")
 }
 
+// Ctrl+z in a buffer outside the set that was typed in since belongs to that
+// buffer: the rename stays, and the keystroke is what undo takes back.
+@(test)
+test_undo_edits_leaves_set_for_other_focused_buffer :: proc(t: ^testing.T) {
+    thor := new(Thor)
+    defer free(thor)
+    defer thor_clear_edit_undo(thor)
+    defer thor_clear_edit_redo(thor)
+    thor.open_files = make([dynamic]^Open_File)
+    defer delete(thor.open_files)
+    defer delete(thor.status_message)
+
+    paths := [2]string{"D:/w/pkg/a.odin", "D:/w/pkg/c.odin"}
+    files: [2]^Open_File
+    for path, i in paths {
+        file := new(Open_File)
+        file.path = path
+        file.loaded = true
+        textedit.init(&file.state)
+        textedit.set_text(&file.state, "alpha :: 1\n")
+        file.saved_revision = file.state.revision
+        files[i] = file
+        append(&thor.open_files, file)
+    }
+    defer for file in files {
+        textedit.destroy(&file.state)
+        free(file)
+    }
+
+    edits            := []lang.Text_Edit{{path = paths[0], start = 0, end = 5, old_text = "alpha", new_text = "gamma"}}
+    _, _, ok, reason := thor_apply_edits(thor, edits, "", 0)
+    testing.expectf(t, ok, "apply refused the edits: %s", reason)
+
+    // C has focus and was typed in after the set landed.
+    signal_set(&thor.active_file, 1)
+    textedit.replace_ranges(&files[1].state, []textedit.Replace{{start = 0, end = 0, text = "x"}})
+    testing.expect(t, !thor_undo_last_edits(thor), "the set undid while another buffer had moved on")
+    testing.expect_value(t, textedit.text(&files[0].state), "gamma :: 1\n")
+
+    // Back in A, the set is A's last step and undo takes it back.
+    signal_set(&thor.active_file, 0)
+    testing.expect(t, thor_undo_last_edits(thor), "undo refused from a buffer in the set")
+    testing.expect_value(t, textedit.text(&files[0].state), "alpha :: 1\n")
+}
+
 // A file that changed after the edits landed is left alone: the content that
 // would be written back is no longer what the edits were computed against.
 @(test)

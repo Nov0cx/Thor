@@ -828,6 +828,13 @@ Edit_Undo_File :: struct {
     existed:  bool,   // .Created: the target already held `before` and was overwritten
 }
 
+// One loaded buffer and its revision when the live edit set last moved.
+@(private)
+Edit_Stamp :: struct {
+    path:     string, // owned
+    revision: u64,
+}
+
 // What one applied edit set has done so far.
 @(private = "file")
 Apply_Run :: struct {
@@ -1117,6 +1124,50 @@ thor_set_edit_undo :: proc(thor: ^Thor, record: [dynamic]Edit_Undo_File) {
     thor_clear_edit_undo(thor)
     thor_clear_edit_redo(thor)
     thor.edit_undo = record
+    thor_stamp_open_files(thor)
+}
+
+// Records the revision of every loaded buffer.
+@(private = "file")
+thor_stamp_open_files :: proc(thor: ^Thor) {
+    thor_clear_edit_stamp(thor)
+    thor.edit_stamp = make([dynamic]Edit_Stamp)
+    for file in thor.open_files {
+        if file.loaded && !file.closed {
+            append(&thor.edit_stamp, Edit_Stamp{path = strings.clone(file.path), revision = file.state.revision})
+        }
+    }
+}
+
+@(private = "file")
+thor_clear_edit_stamp :: proc(thor: ^Thor) {
+    for stamp in thor.edit_stamp {
+        delete(stamp.path)
+    }
+    delete(thor.edit_stamp)
+    thor.edit_stamp = nil
+}
+
+// Whether ctrl+z in the focused buffer moves the live edit set: the buffer is
+// part of the set, or has not changed since the set last moved. With no buffer
+// focused the set moves.
+@(private = "file")
+thor_edit_set_owns_focus :: proc(thor: ^Thor, record: []Edit_Undo_File) -> bool {
+    file := thor_active_open_file(thor)
+    if file == nil || !file.loaded {
+        return true
+    }
+    for entry in record {
+        if entry.kind == .Text && entry.open && thor_same_path(entry.path, file.path) {
+            return true
+        }
+    }
+    for stamp in thor.edit_stamp {
+        if thor_same_path(stamp.path, file.path) {
+            return stamp.revision == file.state.revision
+        }
+    }
+    return false
 }
 
 @(private)
@@ -1124,6 +1175,7 @@ thor_clear_edit_undo :: proc(thor: ^Thor) {
     thor_free_edit_undo(thor.edit_undo[:])
     delete(thor.edit_undo)
     thor.edit_undo = nil
+    thor_clear_edit_stamp(thor)
 }
 
 @(private)
@@ -1131,6 +1183,7 @@ thor_clear_edit_redo :: proc(thor: ^Thor) {
     thor_free_edit_undo(thor.edit_redo[:])
     delete(thor.edit_redo)
     thor.edit_redo = nil
+    thor_clear_edit_stamp(thor)
 }
 
 @(private = "file")
@@ -1161,7 +1214,7 @@ thor_record_moves_files :: proc(record: []Edit_Undo_File) -> bool {
 // Walked backwards: the applier's phase order was Create, edits, Rename, Delete,
 // and reversing it in place would undo a rename before the delete that followed it.
 thor_undo_last_edits :: proc(thor: ^Thor) -> bool {
-    if !thor_edits_still_apply(thor, thor.edit_undo[:], forward = true) {
+    if !thor_edit_set_owns_focus(thor, thor.edit_undo[:]) || !thor_edits_still_apply(thor, thor.edit_undo[:], forward = true) {
         return false
     }
 
@@ -1215,6 +1268,7 @@ thor_undo_last_edits :: proc(thor: ^Thor) -> bool {
     } else {
         thor_clear_edit_redo(thor)
         thor.edit_redo = record
+        thor_stamp_open_files(thor)
     }
     thor_flash_status(thor, fmt.tprintf("Undid the edits in %d files", files))
     return true
@@ -1225,7 +1279,7 @@ thor_undo_last_edits :: proc(thor: ^Thor) -> bool {
 // does, so ctrl+shift+z falls through to the focused buffer when the set no
 // longer fits.
 thor_redo_last_edits :: proc(thor: ^Thor) -> bool {
-    if !thor_edits_still_apply(thor, thor.edit_redo[:], forward = false) {
+    if !thor_edit_set_owns_focus(thor, thor.edit_redo[:]) || !thor_edits_still_apply(thor, thor.edit_redo[:], forward = false) {
         return false
     }
 
@@ -1273,6 +1327,7 @@ thor_redo_last_edits :: proc(thor: ^Thor) -> bool {
     } else {
         thor_clear_edit_undo(thor)
         thor.edit_undo = record
+        thor_stamp_open_files(thor)
     }
     thor_flash_status(thor, fmt.tprintf("Redid the edits in %d files", files))
     return true
