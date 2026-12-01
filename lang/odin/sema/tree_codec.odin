@@ -109,7 +109,7 @@ schema_walk :: proc(h: u64, ti: ^runtime.Type_Info, stack: []typeid, depth: ^int
             return schema_string(h, "@")
         }
     }
-    if named, is_named := ti.variant.(runtime.Type_Info_Named); is_named {
+    if named, is_named := ti.variant.(^runtime.Type_Info_Named); is_named {
         h = schema_string(h, named.name)
         if depth^ >= len(stack) {
             return h
@@ -121,30 +121,30 @@ schema_walk :: proc(h: u64, ti: ^runtime.Type_Info, stack: []typeid, depth: ^int
     }
     h = schema_int(h, ti.size)
     #partial switch v in ti.variant {
-    case runtime.Type_Info_Integer:
+    case ^runtime.Type_Info_Integer:
         h = schema_string(h, v.signed ? "i" : "u")
-    case runtime.Type_Info_Float:
+    case ^runtime.Type_Info_Float:
         h = schema_string(h, "f")
-    case runtime.Type_Info_Boolean:
+    case ^runtime.Type_Info_Boolean:
         h = schema_string(h, "b")
-    case runtime.Type_Info_Rune:
+    case ^runtime.Type_Info_Rune:
         h = schema_string(h, "r")
-    case runtime.Type_Info_String:
+    case ^runtime.Type_Info_String:
         h = schema_string(h, "s")
-    case runtime.Type_Info_Enum:
+    case ^runtime.Type_Info_Enum:
         h = schema_string(h, "e")
         for name in v.names {
             h = schema_string(h, name)
         }
         h = schema_walk(h, v.base, stack, depth)
-    case runtime.Type_Info_Slice:
+    case ^runtime.Type_Info_Slice:
         h = schema_string(h, "[]")
         h = schema_walk(h, v.elem, stack, depth)
-    case runtime.Type_Info_Array:
+    case ^runtime.Type_Info_Array:
         h = schema_string(h, "[N]")
         h = schema_int(h, v.count)
         h = schema_walk(h, v.elem, stack, depth)
-    case runtime.Type_Info_Struct:
+    case ^runtime.Type_Info_Struct:
         h = schema_string(h, "{")
         for i in 0 ..< int(v.field_count) {
             if field_skipped(v.types[i]) {
@@ -180,16 +180,16 @@ field_skipped :: proc(ti: ^runtime.Type_Info) -> bool {
 encode_value :: proc(w: ^Writer, p: rawptr, ti: ^runtime.Type_Info) -> bool {
     base := runtime.type_info_base(ti)
     #partial switch v in base.variant {
-    case runtime.Type_Info_Integer, runtime.Type_Info_Float, runtime.Type_Info_Boolean, runtime.Type_Info_Rune, runtime.Type_Info_Enum:
+    case ^runtime.Type_Info_Integer, ^runtime.Type_Info_Float, ^runtime.Type_Info_Boolean, ^runtime.Type_Info_Rune, ^runtime.Type_Info_Enum:
         w_bytes(w, p, base.size)
-    case runtime.Type_Info_String:
+    case ^runtime.Type_Info_String:
         if v.is_cstring || v.encoding != .UTF_8 {
             return false
         }
         s := (^string)(p)^
         w_u32(w, len(s))
         w_bytes(w, raw_data(s), len(s))
-    case runtime.Type_Info_Slice:
+    case ^runtime.Type_Info_Slice:
         raw := (^runtime.Raw_Slice)(p)^
         w_u32(w, raw.len)
         for i in 0 ..< raw.len {
@@ -197,13 +197,13 @@ encode_value :: proc(w: ^Writer, p: rawptr, ti: ^runtime.Type_Info) -> bool {
                 return false
             }
         }
-    case runtime.Type_Info_Array:
+    case ^runtime.Type_Info_Array:
         for i in 0 ..< v.count {
             if !encode_value(w, rawptr(uintptr(p) + uintptr(i * v.elem_size)), v.elem) {
                 return false
             }
         }
-    case runtime.Type_Info_Struct:
+    case ^runtime.Type_Info_Struct:
         for i in 0 ..< int(v.field_count) {
             if field_skipped(v.types[i]) {
                 continue
@@ -222,9 +222,9 @@ encode_value :: proc(w: ^Writer, p: rawptr, ti: ^runtime.Type_Info) -> bool {
 decode_value :: proc(r: ^Reader, p: rawptr, ti: ^runtime.Type_Info) -> bool {
     base := runtime.type_info_base(ti)
     #partial switch v in base.variant {
-    case runtime.Type_Info_Integer, runtime.Type_Info_Float, runtime.Type_Info_Rune:
+    case ^runtime.Type_Info_Integer, ^runtime.Type_Info_Float, ^runtime.Type_Info_Rune:
         return r_bytes(r, p, base.size)
-    case runtime.Type_Info_Boolean:
+    case ^runtime.Type_Info_Boolean:
         if !r_bytes(r, p, base.size) {
             return false
         }
@@ -235,7 +235,7 @@ decode_value :: proc(r: ^Reader, p: rawptr, ti: ^runtime.Type_Info) -> bool {
             }
         }
         return b[0] <= 1
-    case runtime.Type_Info_Enum:
+    case ^runtime.Type_Info_Enum:
         if !r_bytes(r, p, base.size) {
             return false
         }
@@ -246,7 +246,7 @@ decode_value :: proc(r: ^Reader, p: rawptr, ti: ^runtime.Type_Info) -> bool {
             }
         }
         return false
-    case runtime.Type_Info_String:
+    case ^runtime.Type_Info_String:
         if v.is_cstring || v.encoding != .UTF_8 {
             return false
         }
@@ -263,7 +263,7 @@ decode_value :: proc(r: ^Reader, p: rawptr, ti: ^runtime.Type_Info) -> bool {
             r.pos += n
         }
         return true
-    case runtime.Type_Info_Slice:
+    case ^runtime.Type_Info_Slice:
         n, ok := r_len(r, max(min_size(v.elem), 1))
         if !ok {
             return false
@@ -282,14 +282,14 @@ decode_value :: proc(r: ^Reader, p: rawptr, ti: ^runtime.Type_Info) -> bool {
             }
         }
         return true
-    case runtime.Type_Info_Array:
+    case ^runtime.Type_Info_Array:
         for i in 0 ..< v.count {
             if !decode_value(r, rawptr(uintptr(p) + uintptr(i * v.elem_size)), v.elem) {
                 return false
             }
         }
         return true
-    case runtime.Type_Info_Struct:
+    case ^runtime.Type_Info_Struct:
         for i in 0 ..< int(v.field_count) {
             if field_skipped(v.types[i]) {
                 continue
@@ -308,11 +308,11 @@ decode_value :: proc(r: ^Reader, p: rawptr, ti: ^runtime.Type_Info) -> bool {
 min_size :: proc(ti: ^runtime.Type_Info) -> int {
     base := runtime.type_info_base(ti)
     #partial switch v in base.variant {
-    case runtime.Type_Info_String, runtime.Type_Info_Slice:
+    case ^runtime.Type_Info_String, ^runtime.Type_Info_Slice:
         return 4
-    case runtime.Type_Info_Array:
+    case ^runtime.Type_Info_Array:
         return v.count * min_size(v.elem)
-    case runtime.Type_Info_Struct:
+    case ^runtime.Type_Info_Struct:
         n := 0
         for i in 0 ..< int(v.field_count) {
             if !field_skipped(v.types[i]) {
@@ -328,7 +328,7 @@ min_size :: proc(ti: ^runtime.Type_Info) -> int {
 enum_value :: proc(p: rawptr, base: ^runtime.Type_Info) -> i64 {
     ti     := runtime.type_info_base(base)
     signed := false
-    if v, ok := ti.variant.(runtime.Type_Info_Integer); ok {
+    if v, ok := ti.variant.(^runtime.Type_Info_Integer); ok {
         signed = v.signed
     }
     switch ti.size {

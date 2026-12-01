@@ -307,14 +307,14 @@ literal_value :: proc(c: ^Checker, n: odinsyntax.Syntax_Node) -> (Const_Value, b
         if len(text) < 3 || text[0] != '\'' {
             return nil, false
         }
-        r, _, tail, rok := strconv.unquote_char(text[1:], '\'')
-        if !rok || tail != "'" {
+        r, _, tail, rerr := strconv.unquote_char(text[1:], '\'')
+        if rerr != .None || tail != "'" {
             return nil, false
         }
         return r, true
     case .String:
-        s, _, sok := strconv.unquote_string(text, c.alloc)
-        if !sok {
+        s, _, serr := strconv.unquote_string(text, c.alloc)
+        if serr != nil {
             return nil, false
         }
         return s, true
