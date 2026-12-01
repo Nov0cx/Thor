@@ -210,6 +210,8 @@ operand_of :: proc(c: ^Checker, file: File_Id, n: odinsyntax.Syntax_Node, expect
         }
         tags := directive_tags(odinsyntax.proc_lit_tags(&p))
         return {mode = .Value, type = proc_type(c, file, odinsyntax.Syntax_Node(pt), tags)}
+    case .Asm_Template:
+        return {mode = .Value, type = asm_template_type(c, file, n)}
     case .Proc_Group:
         return {mode = .Value, type = proc_group_type(c, file, n)}
     case .Tag_Expr:

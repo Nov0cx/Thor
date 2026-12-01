@@ -105,6 +105,26 @@ test_hover_names :: proc(t: ^testing.T) {
 
 // A type declaration lists its fields, members or variants, with its attributes first.
 @(test)
+test_hover_asm_call_result :: proc(t: ^testing.T) {
+    e := engine_create()
+    defer engine_destroy(e)
+
+    src :: `package p
+
+div128 :: asm(u1, u0, v: u64) -> (q, r: u64) [u0 -> q = %rax, u1 -> r = %rdx] {
+	div v
+}
+
+main :: proc() {
+	q, r := div128(0, 10, 3)
+	_ = q + r
+}
+`
+    expect_hover(t, e, src, "q + r", "q: u64", name = "q")
+    expect_hover(t, e, src, "r\n", "r: u64", skip = 0, name = "r")
+}
+
+@(test)
 test_hover_types :: proc(t: ^testing.T) {
     e := engine_create()
     defer engine_destroy(e)

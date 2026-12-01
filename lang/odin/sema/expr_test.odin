@@ -75,6 +75,43 @@ expect_exprs :: proc(t: ^testing.T, src: string, cases: []Expr_Case, loc := #cal
     testing.expect_value(t, env.c.err, nil, loc = loc)
 }
 
+@(test)
+test_expr_asm_template :: proc(t: ^testing.T) {
+    src :: `package p
+
+div128 :: asm(u1, u0, v: u64) -> (q, r: u64) [
+	u0 -> q = %rax,
+	u1 -> r = %rdx,
+] {
+	div v
+}
+
+add_one :: asm(x: u64) -> (result: u64)
+[
+	x -> result = %rax,
+]
+{
+	add result, 1
+}
+
+work :: proc() {
+	q, r := div128(0, 10, 3)
+	one := add_one(1)
+	_ = q + r + one
+}
+`
+    expect_exprs(
+        t,
+        src,
+        {
+            {"add_one(1)", "u64", ""},
+            {"add_one", `proc "inlineasm" (x: u64) -> (result: u64)`, "one := "},
+            {"div128", `proc "inlineasm" (u1: u64, u0: u64, v: u64) -> (q: u64, r: u64)`, "q, r := "},
+            {"q + r + one", "u64", ""},
+        },
+    )
+}
+
 @(private = "file")
 EXPR_SRC :: `package p
 

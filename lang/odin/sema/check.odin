@@ -1435,6 +1435,23 @@ proc_type :: proc(c: ^Checker, file: File_Id, n: odinsyntax.Syntax_Node, tags: b
     return type_proc(&c.table, p)
 }
 
+// The procedure type of an `asm` template: its parameters and results, convention "inlineasm".
+@(private)
+asm_template_type :: proc(c: ^Checker, file: File_Id, n: odinsyntax.Syntax_Node) -> Type_Id {
+    at, _ := odinsyntax.as_asm_template(n)
+    temp  := scratch_begin(c)
+    defer scratch_end(temp)
+    p := Proc_Type{convention = "inlineasm", file = file, offset = int(n.offset)}
+    if params, ok := odinsyntax.asm_template_params(&at); ok {
+        p.params = read_params(c, file, odinsyntax.Syntax_Node(params))
+    }
+    if results, ok := odinsyntax.asm_template_results(&at); ok {
+        p.results = read_params(c, file, odinsyntax.Syntax_Node(results))
+        _, p.diverging = odinsyntax.result_list_diverging(&results)
+    }
+    return type_proc(&c.table, p)
+}
+
 // The `#optional_ok` and `#optional_allocator_error` among directives.
 @(private)
 directive_tags :: proc(it: odinsyntax.Child_Iter) -> bit_set[Proc_Tag] {
