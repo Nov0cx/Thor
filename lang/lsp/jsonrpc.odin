@@ -517,6 +517,8 @@ conn_reader :: proc(c: ^Conn) {
             }
             conn_route(c, body)
             delete(body, c.allocator)
+            // This thread's own arena; an answer such as workspace/applyEdit decodes into it.
+            free_all(context.temp_allocator)
         }
         read := c.transport.read_out(c.transport.data, chunk[:])
         if read <= 0 {
