@@ -650,6 +650,21 @@ thor.register_language { name = "Sparse", extensions = { ".sparse" },
     testing.expectf(t, time.tick_since(start) < time.Second, "the host loop ran for %v", time.tick_since(start))
 }
 
+// register_language reads its table raw: a raising __index neither runs nor
+// cuts the call short past its allocations, which the tracking allocator would
+// report as a leak.
+@(test)
+test_register_language_runs_no_metamethod :: proc(t: ^testing.T) {
+    m: Manager
+    manager_init(&m)
+    defer manager_destroy(&m)
+
+    script := `thor.register_language(setmetatable({ name = "Meta", grammar = "odin", extensions = { ".meta" } },
+    { __index = function() error("raised") end }))`
+    testing.expect(t, manager_load_source(&m, "meta", "plugins/meta", script, {}), "plugin runs")
+    testing.expect(t, supports(&m, ".meta"), "the language registered")
+}
+
 // Paths resolve against the workspace, and a path climbing out of it never
 // reaches the host.
 @(test)

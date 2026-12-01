@@ -1360,7 +1360,7 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
         lang.grammar = strings.clone(grammar)
     }
 
-    lua.getfield(L, 1, "extensions")
+    raw_field(L, "extensions")
     if lua.istable(L, -1) {
         tbl := lua.gettop(L)
         n   := list_len(L, tbl)
@@ -1378,7 +1378,7 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
     }
     lua.pop(L, 1)
 
-    lua.getfield(L, 1, "colors")
+    raw_field(L, "colors")
     if lua.istable(L, -1) {
         tbl := lua.gettop(L)
         lua.pushnil(L)
@@ -1391,7 +1391,7 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
     }
     lua.pop(L, 1)
 
-    lua.getfield(L, 1, "highlight")
+    raw_field(L, "highlight")
     if lua.isfunction(L, -1) {
         lang.lexer.ref = int(lua.L_ref(L, lua.REGISTRYINDEX)) // pops the function
     } else {
@@ -1404,7 +1404,7 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
     }
     lang.line_based = field_bool(L, "line_based")
 
-    lua.getfield(L, 1, "fold")
+    raw_field(L, "fold")
     if lua.isfunction(L, -1) {
         lang.folder.ref = int(lua.L_ref(L, lua.REGISTRYINDEX)) // pops the function
     } else {
@@ -1510,11 +1510,19 @@ query_source :: proc(m: ^Manager, index: int, source: string) -> (string, bool) 
     return qf.source, true
 }
 
+// Pushes a field of the argument table at stack index 1 with no metamethod, so a
+// raising __index cannot cut a host call short past its allocations.
+@(private)
+raw_field :: proc "c"(L: ^lua.State, key: cstring) {
+    lua.pushstring(L, key)
+    lua.rawget(L, 1)
+}
+
 // Reads a boolean field from the argument table at stack index 1. A missing
 // field reads as false.
 @(private)
 field_bool :: proc "c"(L: ^lua.State, key: cstring) -> bool {
-    lua.getfield(L, 1, key)
+    raw_field(L, key)
     defer lua.pop(L, 1)
     return bool(lua.toboolean(L, -1))
 }
@@ -1522,7 +1530,7 @@ field_bool :: proc "c"(L: ^lua.State, key: cstring) -> bool {
 // Reads a string field from the argument table at stack index 1.
 @(private)
 field_string :: proc "c"(L: ^lua.State, key: cstring) -> (string, bool) {
-    lua.getfield(L, 1, key)
+    raw_field(L, key)
     defer lua.pop(L, 1)
     if lua.type(L, -1) == .STRING {
         return string(lua.tostring(L, -1)), true
