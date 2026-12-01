@@ -860,6 +860,9 @@ thor_apply_edits :: proc(thor: ^Thor, edits: []lang.Text_Edit, origin: string, s
     ok: bool,
     reason: string,
 ) {
+    if path, dirty := thor_resource_ops_hit_dirty(thor, resource_ops); dirty {
+        return 0, 0, false, fmt.tprintf("save %s first", thor_file_base(path))
+    }
     run   := Apply_Run{record = make([dynamic]Edit_Undo_File), reversible = true}
     steps := thor_edit_steps(edits, resource_ops)
 
@@ -886,6 +889,30 @@ thor_apply_edits :: proc(thor: ^Thor, edits: []lang.Text_Edit, origin: string, s
         return run.applied, run.files, false, reason
     }
     return run.applied, run.files, true, ""
+}
+
+// The first open buffer with unsaved changes that `ops` would delete or overwrite.
+// Checked before any step, so the set's own text edits do not count.
+@(private = "file")
+thor_resource_ops_hit_dirty :: proc(thor: ^Thor, ops: []lang.Resource_Op) -> (path: string, dirty: bool) {
+    for op in ops {
+        target: string
+        switch op.kind {
+        case .Delete:
+            target = op.path
+        case .Create:
+            target = op.overwrite ? op.path : ""
+        case .Rename:
+            target = op.overwrite && !thor_same_path(op.path, op.new_path) ? op.new_path : ""
+        }
+        if target == "" {
+            continue
+        }
+        if file := thor_open_file_at(thor, target); file != nil && thor_file_dirty(file) {
+            return target, true
+        }
+    }
+    return "", false
 }
 
 // The order to apply `edits` and `ops` in, as steps. Edits of one `seq` are one
@@ -1262,6 +1289,10 @@ thor_edits_still_apply :: proc(thor: ^Thor, record: []Edit_Undo_File, forward: b
     }
     for entry in record {
         file := thor_open_file_at(thor, entry.path)
+        // Undo and redo rewrite or delete the file; unsaved work in its buffer would go.
+        if (entry.kind == .Created || entry.kind == .Deleted) && file != nil && thor_file_dirty(file) {
+            return false
+        }
         switch entry.kind {
         case .Created:
             // Forward the file holds what the create wrote; backward it holds

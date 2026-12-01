@@ -358,6 +358,42 @@ test_delete_resource :: proc(t: ^testing.T) {
     testing.expect(t, !ok2, "delete must refuse a target that no longer exists")
 }
 
+// A WorkspaceEdit that deletes an open file with unsaved changes is refused whole:
+// the undo record holds only the disk bytes, so the buffer text would be lost.
+@(test)
+test_delete_refuses_dirty_open_file :: proc(t: ^testing.T) {
+    PATH :: "thor_delete_dirty.tmp"
+    testing.expect(t, os.write_entire_file(PATH, "alpha :: 1\n") == nil, "could not create test file")
+    defer os.remove(PATH)
+
+    thor := new(Thor)
+    defer free(thor)
+    defer thor_clear_edit_undo(thor)
+    thor.open_files = make([dynamic]^Open_File)
+    defer delete(thor.open_files)
+
+    file := new(Open_File)
+    file.path = PATH
+    file.loaded = true
+    textedit.init(&file.state)
+    textedit.set_text(&file.state, "alpha :: 1\n")
+    file.saved_revision = file.state.revision
+    defer {
+        textedit.destroy(&file.state)
+        free(file)
+    }
+    append(&thor.open_files, file)
+    textedit.replace_ranges(&file.state, []textedit.Replace{{start = 0, end = 0, text = "// unsaved\n"}})
+
+    ops               := []lang.Resource_Op{{kind = .Delete, path = PATH}}
+    applied, _, ok, _ := thor_apply_edits(thor, nil, "", 0, ops)
+    testing.expect(t, !ok, "the delete went through over unsaved work")
+    testing.expect_value(t, applied, 0)
+    testing.expect(t, os.exists(PATH), "the file was removed")
+    testing.expect_value(t, len(thor.open_files), 1)
+    testing.expect_value(t, len(thor.edit_undo), 0)
+}
+
 // Resource_Op.Rename moves the file on disk and retargets any open tab that
 // pointed at the old path, the same way thor_confirm_rename does.
 @(test)
