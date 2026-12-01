@@ -73,3 +73,19 @@ test_the_key_table_maps_both_ways :: proc(t: ^testing.T) {
     testing.expect(t, is_modifier_key(.RIGHT_ALT), "altgr is a modifier")
     testing.expect(t, !is_modifier_key(.A), "a letter is not")
 }
+
+@(test)
+test_pad_navigation_with_num_lock_off :: proc(t: ^testing.T) {
+    testing.expect_value(t, pad_navigation(.KP_7), rl.KeyboardKey.HOME)
+    testing.expect_value(t, pad_navigation(.KP_1), rl.KeyboardKey.END)
+    testing.expect_value(t, pad_navigation(.KP_8), rl.KeyboardKey.UP)
+    testing.expect_value(t, pad_navigation(.KP_2), rl.KeyboardKey.DOWN)
+    testing.expect_value(t, pad_navigation(.KP_4), rl.KeyboardKey.LEFT)
+    testing.expect_value(t, pad_navigation(.KP_6), rl.KeyboardKey.RIGHT)
+    testing.expect_value(t, pad_navigation(.KP_9), rl.KeyboardKey.PAGE_UP)
+    testing.expect_value(t, pad_navigation(.KP_3), rl.KeyboardKey.PAGE_DOWN)
+    testing.expect_value(t, pad_navigation(.KP_0), rl.KeyboardKey.INSERT)
+    testing.expect_value(t, pad_navigation(.KP_DECIMAL), rl.KeyboardKey.DELETE)
+    testing.expect_value(t, pad_navigation(.KP_5), rl.KeyboardKey.KP_5)
+    testing.expect_value(t, pad_navigation(.KP_ADD), rl.KeyboardKey.KP_ADD)
+}

@@ -13,12 +13,48 @@ Key_Press :: struct {
     key:      ui.Key,
 }
 
+// numlock_windows.odin, numlock_linux.odin and numlock_other.odin supply:
+//   num_lock_on :: proc() -> bool // true when NumLock is on or its state is unknown
+
+// The navigation key a keypad key gives with NumLock off; the key itself when it gives none.
+pad_navigation :: proc(key: rl.KeyboardKey) -> rl.KeyboardKey {
+    #partial switch key {
+    case .KP_7:
+        return .HOME
+    case .KP_1:
+        return .END
+    case .KP_8:
+        return .UP
+    case .KP_2:
+        return .DOWN
+    case .KP_4:
+        return .LEFT
+    case .KP_6:
+        return .RIGHT
+    case .KP_9:
+        return .PAGE_UP
+    case .KP_3:
+        return .PAGE_DOWN
+    case .KP_0:
+        return .INSERT
+    case .KP_DECIMAL:
+        return .DELETE
+    }
+    return key
+}
+
 // The next queued key press of this frame. Keys with no ui.Key are skipped.
 next_key_press :: proc() -> (Key_Press, bool) {
     for {
         key := rl.GetKeyPressed()
         if key == rl.KeyboardKey(0) {
             return {}, false
+        }
+        if key == .KP_5 && !num_lock_on() {
+            continue
+        }
+        if navigation := pad_navigation(key); navigation != key && !num_lock_on() {
+            return {physical = Scancode(key), key = ui_key(navigation)}, true
         }
         mapped := ui_key(remap_key_to_layout(key))
         if mapped == .None {
