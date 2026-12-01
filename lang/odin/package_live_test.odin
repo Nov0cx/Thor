@@ -1,5 +1,6 @@
 package odin
 
+import "core:fmt"
 import "core:strings"
 import "core:testing"
 
@@ -75,4 +76,52 @@ test_package_live_keeps_the_buffer_apart :: proc(t: ^testing.T) {
     defer free_live(&res)
     testing.expect_value(t, count_path(&res, "main.odin"), 1)
     testing.expect_value(t, count_path(&res, "other.odin"), 1)
+}
+
+@(private = "file")
+covers :: proc(res: ^lang.Result, suffix: string) -> bool {
+    for path in res.report.covered {
+        if strings.has_suffix(path, suffix) {
+            return true
+        }
+    }
+    return false
+}
+
+@(test)
+test_package_live_names_covered_files :: proc(t: ^testing.T) {
+    root := fixture(
+        t,
+        "pkg_live_covered",
+        {{"app/main.odin", MAIN}, {"app/other.odin", SIBLING}, {".thor/odin-analyzer.lua", "return { package_diagnostics = true }"}},
+    )
+    e    := engine_create()
+    defer engine_destroy(e)
+
+    res := live_check(e, MAIN, root, fixture_path(root, "app/main.odin"))
+    defer free_live(&res)
+    testing.expect_value(t, len(res.report.covered), 1)
+    testing.expect(t, covers(&res, "other.odin"), "the sibling is covered")
+    testing.expect(t, !covers(&res, "main.odin"), "the buffer is not a sibling")
+}
+
+// A file past the file limit is not covered, so its open buffer keeps its own squiggles.
+@(test)
+test_package_live_file_limit_leaves_files_uncovered :: proc(t: ^testing.T) {
+    files := make([dynamic][2]string, context.temp_allocator)
+    append(&files, [2]string{"app/main.odin", MAIN}, [2]string{".thor/odin-analyzer.lua", "return { package_diagnostics = true }"})
+    for i in 0 ..< PACKAGE_LIVE_MAX_FILES {
+        append(&files, [2]string{fmt.tprintf("app/a%02d.odin", i), "package app\n"})
+    }
+    append(&files, [2]string{"app/zz.odin", SIBLING})
+    root := fixture(t, "pkg_live_limit", files[:])
+    e    := engine_create()
+    defer engine_destroy(e)
+
+    res := live_check(e, MAIN, root, fixture_path(root, "app/main.odin"))
+    defer free_live(&res)
+    testing.expect(t, res.report.package_wide)
+    testing.expect_value(t, len(res.report.covered), PACKAGE_LIVE_MAX_FILES)
+    testing.expect(t, !covers(&res, "zz.odin"), "the file past the limit is not covered")
+    testing.expect_value(t, count_path(&res, "zz.odin"), 0)
 }

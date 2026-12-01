@@ -23,6 +23,10 @@ free_live :: proc(res: ^lang.Result) {
     }
     delete(res.report.items)
     delete(res.report.scope)
+    for path in res.report.covered {
+        delete(path)
+    }
+    delete(res.report.covered)
 }
 
 // An expected error: the message at the `skip`th occurrence of `needle`.

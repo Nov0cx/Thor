@@ -393,6 +393,8 @@ Diagnostic_Report :: struct {
     source:       string,
     // A file scope: the items also cover the other files of its directory, each by `path`.
     package_wide: bool,
+    // Owned; with package_wide, the other files whose items the report holds. A file past a limit is absent.
+    covered:      [dynamic]string,
 }
 
 // A report for a file other than the one asked about, measured at that file's own revision.
@@ -410,6 +412,10 @@ report_free :: proc(report: ^Diagnostic_Report) {
         delete(d.message)
     }
     delete(report.items)
+    for path in report.covered {
+        delete(path)
+    }
+    delete(report.covered)
     report^ = {}
 }
 

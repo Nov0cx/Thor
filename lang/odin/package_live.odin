@@ -15,8 +15,8 @@ PACKAGE_LIVE_MAX_FILES :: 64
 PACKAGE_LIVE_MAX_ITEMS :: 500
 
 // Appends the live diagnostics of each other file of the package directory of the request's
-// buffer to `report`, each item with the path of its own file. The files are read from disk.
-// Stops at the limits and when the request is cancelled.
+// buffer to `report`, each item with the path of its own file, and the file to `report.covered`.
+// The files are read from disk. Stops at the limits and when the request is cancelled.
 @(private)
 package_live_items :: proc(rc: ^Request_Context, report: ^lang.Diagnostic_Report) {
     if rc.req.path == "" {
@@ -56,13 +56,18 @@ package_live_items :: proc(rc: ^Request_Context, report: ^lang.Diagnostic_Report
         if !ok {
             continue
         }
-        added += sibling_items(rc, full, src, report)
+        count, checked := sibling_items(rc, full, src, report)
+        if checked {
+            append(&report.covered, strings.clone(full))
+        }
+        added += count
     }
 }
 
-// Appends the live diagnostics of the file `path` holding `src`; the count added.
+// Appends the live diagnostics of the file `path` holding `src`; the count added. `checked` is
+// false when the file was not checked, so its items are unknown.
 @(private = "file")
-sibling_items :: proc(rc: ^Request_Context, path, src: string, report: ^lang.Diagnostic_Report) -> int {
+sibling_items :: proc(rc: ^Request_Context, path, src: string, report: ^lang.Diagnostic_Report) -> (count: int, checked: bool) {
     req := rc.req^
     req.path = path
     req.source = src
@@ -71,11 +76,12 @@ sibling_items :: proc(rc: ^Request_Context, path, src: string, report: ^lang.Dia
     sub: Request_Context
     if !request_open(rc.e, &req, &sub) {
         request_close(&sub)
-        return 0
+        return 0, false
     }
     defer request_close(&sub)
+    // A file outside the build has no items.
     if sub.live.path != "" && !sub.live.in_build {
-        return 0
+        return 0, true
     }
     part: lang.Diagnostic_Report
     defer delete(part.items)
@@ -84,12 +90,12 @@ sibling_items :: proc(rc: ^Request_Context, path, src: string, report: ^lang.Dia
             delete(d.path)
             delete(d.message)
         }
-        return 0
+        return 0, false
     }
     for d in part.items {
         append(&report.items, d)
     }
-    return len(part.items)
+    return len(part.items), true
 }
 
 // True when two paths name the same file, ignoring the separator and the case on Windows.

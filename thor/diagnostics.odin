@@ -198,16 +198,15 @@ thor_apply_syntax_diagnostics :: proc(thor: ^Thor, res: ^lang.Result) {
     }
 }
 
-// Stores the items of a package-wide live check on the other open, unmodified files of the
-// directory of `primary`; the report is read from disk, so a modified buffer keeps its own check.
+// Stores the items of a package-wide live check on the other open, unmodified files the report
+// covers; the report is read from disk, so a modified buffer keeps its own check.
 @(private = "file")
 thor_apply_package_syntax_diagnostics :: proc(thor: ^Thor, primary: ^Open_File, res: ^lang.Result) {
-    dir := filepath.dir(primary.path)
     for other in thor.open_files {
         if other == primary || other.closed || !other.loaded || thor_file_dirty(other) {
             continue
         }
-        if !thor_same_path(filepath.dir(other.path), dir) {
+        if !thor_report_covers(&res.report, other.path) {
             continue
         }
         thor_clear_file_syntax_diagnostics(other)
@@ -220,6 +219,17 @@ thor_apply_package_syntax_diagnostics :: proc(thor: ^Thor, primary: ^Open_File, 
         other.syntax_ready = true
         thor_merge_file_diagnostics(other)
     }
+}
+
+// True when a package-wide report checked the file `path`.
+@(private = "file")
+thor_report_covers :: proc(report: ^lang.Diagnostic_Report, path: string) -> bool {
+    for covered in report.covered {
+        if thor_same_path(covered, path) {
+            return true
+        }
+    }
+    return false
 }
 
 // Frees a file's live syntax errors and marks them stale.
