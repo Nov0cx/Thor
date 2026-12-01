@@ -1812,3 +1812,34 @@ test_completion_resting_pointer_keeps_key_selection :: proc(t: ^testing.T) {
     editor_hover(&editor, point + {0, 1}, {}, 0.032)
     testing.expect_value(t, editor.completion_selected, 1)
 }
+
+@(private = "file")
+editor_test_refuse_completion :: proc(data: rawptr, editor: ^Editor, state: ^textedit.State, offset: int) -> bool {
+    (^int)(data)^ += 1
+    return false
+}
+
+// An owner that refuses the request leaves the buffer words to the popup.
+@(test)
+test_refused_completion_falls_back_to_words :: proc(t: ^testing.T) {
+    state: textedit.State
+    textedit.init(&state)
+    defer textedit.destroy(&state)
+
+    editor: Editor
+    defer delete(editor.visual_rows)
+    defer delete(editor.completion_rows)
+    defer editor_test_free_completions(&editor)
+
+    asked := 0
+    editor_test_completion_setup(&editor, &state, "alpha\nal\n")
+    editor_set_on_completion(&editor, editor_test_refuse_completion, &asked)
+    editor_set_completion_semantic(&editor, true)
+
+    editor_text(&editor, 'p', {})
+    testing.expect_value(t, asked, 1)
+    testing.expect(t, editor.completion_active, "the buffer words show")
+    if testing.expect_value(t, len(editor.completion_rows), 1) {
+        testing.expect_value(t, editor.completion_rows[0].text, "alpha")
+    }
+}

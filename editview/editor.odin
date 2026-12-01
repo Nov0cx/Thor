@@ -402,7 +402,7 @@ editor_is_selector_end :: proc(txt: string, end: int) -> bool {
 // Requests semantic completion for the word being typed, gated to a single
 // collapsed caret at the end of a word of at least the minimum prefix (zero for
 // a `.` member access) and dismissing the popup otherwise. Returns true when the
-// owner took over or the request was gated, so the caller skips the
+// owner took the request or the request was gated, so the caller skips the
 // buffer-word fallback.
 editor_request_completion :: proc(editor: ^Editor) -> bool {
     if editor.on_completion == nil || editor.state == nil {
@@ -441,8 +441,7 @@ editor_request_completion :: proc(editor: ^Editor) -> bool {
             editor_dismiss_completion(editor)
         }
     }
-    editor.on_completion(editor.completion_data, editor, editor.state, caret)
-    return true
+    return editor.on_completion(editor.completion_data, editor, editor.state, caret)
 }
 
 // Fills the completion popup with owner-supplied candidates (a semantic result).
