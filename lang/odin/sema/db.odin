@@ -2,6 +2,7 @@ package odinsema
 
 import "core:mem"
 import "core:mem/virtual"
+import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
@@ -25,6 +26,9 @@ NO_PACKAGE :: Package_Id(max(u32))
 
 // Reads a whole file. The engine sets lang.source_read, which collapses CRLF to LF.
 Read_Proc :: #type proc(path: string, allocator: mem.Allocator) -> (string, bool)
+
+// Lists a directory. Tests set Db.list_dir to make a listing fail.
+List_Dir_Proc :: #type proc(dir: string, allocator: mem.Allocator) -> ([]os.File_Info, os.Error)
 
 // Gives the current time in nanoseconds. Tests set Db.clock to step time by hand.
 Clock_Proc :: #type proc() -> i64
@@ -75,6 +79,7 @@ Db_Stats :: struct {
 Db :: struct {
     allocator:          mem.Allocator, // must be safe to use from every worker thread
     read:               Read_Proc,
+    list_dir:           List_Dir_Proc,
     body_budget:        int,
     workspace_limit:    int,
     clock:              Clock_Proc,
@@ -273,6 +278,7 @@ db_init :: proc(db: ^Db, read: Read_Proc, allocator := context.allocator) {
     db^ = {}
     db.allocator = allocator
     db.read = read
+    db.list_dir = list_dir_os
     db.body_budget = BODY_BUDGET
     db.workspace_limit = WORKSPACE_FILE_LIMIT
     db.stable_interval = i64(STABLE_INTERVAL)

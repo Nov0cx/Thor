@@ -45,7 +45,7 @@ package_view :: proc(snap: ^Snapshot, slot: ^Package_Slot) -> ^Package_View {
         sync.guard(&slot.mutex)
         datas, memo, state := package_refresh(snap, slot)
         switch state {
-        case .Cancelled:
+        case .Cancelled, .Failed:
             return nil
         case .No_Dir:
             if !has_live {
@@ -125,6 +125,7 @@ package_view :: proc(snap: ^Snapshot, slot: ^Package_Slot) -> ^Package_View {
 Refresh_State :: enum u8 {
     Ready,
     No_Dir,
+    Failed, // the directory may exist but could not be listed now
     Cancelled,
 }
 
@@ -141,6 +142,12 @@ package_refresh :: proc(snap: ^Snapshot, slot: ^Package_Slot) -> (datas: []^File
         switch lstate {
         case .Cancelled:
             return nil, nil, .Cancelled
+        case .Failed:
+            if slot.listing == nil {
+                return nil, nil, .No_Dir
+            }
+            // Keep the old listing and memos; listed_time stays, so the next snapshot lists again.
+            slot.listed_epoch = snap.epoch
         case .No_Dir:
             cache_prune_dir(db, slot.key, nil, !key_stable(snap, slot.key))
             package_slot_drop_memo(db, slot)
@@ -149,12 +156,12 @@ package_refresh :: proc(snap: ^Snapshot, slot: ^Package_Slot) -> (datas: []^File
             slot.listed_epoch = 0
             return nil, nil, .No_Dir
         case .Ready:
+            delete(slot.listing, db.allocator)
+            slot.listing = listing
+            slot.listed_epoch = snap.epoch
+            sync.atomic_store(&slot.listed_time, snap.now)
+            cache_prune_listing(snap, slot, !key_stable(snap, slot.key))
         }
-        delete(slot.listing, db.allocator)
-        slot.listing = listing
-        slot.listed_epoch = snap.epoch
-        sync.atomic_store(&slot.listed_time, snap.now)
-        cache_prune_listing(snap, slot, !key_stable(snap, slot.key))
     }
     ids := slot.listing
     datas = make([]^File_Data, len(ids), snap.alloc)
@@ -325,19 +332,37 @@ package_memo_new :: proc(snap: ^Snapshot, ids: []File_Id, datas: []^File_Data) -
     return m
 }
 
+// Lists a directory through the file system.
+list_dir_os :: proc(dir: string, allocator: mem.Allocator) -> ([]os.File_Info, os.Error) {
+    handle, err := os.open(dir)
+    if err != nil {
+        return nil, err
+    }
+    defer os.close(handle)
+    return os.read_dir(handle, -1, allocator)
+}
+
+// No_Dir for an error that says the directory is not there, Failed for one that may pass (EMFILE).
+@(private = "file")
+list_error_state :: proc(err: os.Error) -> Refresh_State {
+    #partial switch e in err {
+    case os.General_Error:
+        #partial switch e {
+        case .Not_Exist, .Invalid_Dir, .Invalid_Path, .Invalid_File:
+            return .No_Dir
+        }
+    }
+    return .Failed
+}
+
 // The `.odin` files of a directory as interned ids, sorted by path.
 @(private = "file")
 package_list :: proc(snap: ^Snapshot, dir: string) -> ([]File_Id, Refresh_State) {
     db := snap.db
     stat_add(&db.stats.listings)
-    handle, open_err := os.open(dir)
-    if open_err != nil {
-        return nil, .No_Dir
-    }
-    defer os.close(handle)
-    infos, read_err := os.read_dir(handle, -1, db.allocator)
-    if read_err != nil {
-        return nil, .No_Dir
+    infos, err := db.list_dir(dir, db.allocator)
+    if err != nil {
+        return nil, list_error_state(err)
     }
     defer os.file_info_slice_delete(infos, db.allocator)
     slice.sort_by(infos, proc(a, b: os.File_Info) -> bool {

@@ -180,6 +180,53 @@ test_db_failed_read_retries :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
+fail_lists: bool
+
+@(private = "file")
+list_flaky :: proc(dir: string, allocator: mem.Allocator) -> ([]os.File_Info, os.Error) {
+    if sync.atomic_load(&fail_lists) {
+        return nil, os.Platform_Error(24)
+    }
+    return list_dir_os(dir, allocator)
+}
+
+// A listing that fails for a reason that may pass (EMFILE) keeps the package as it was and lists
+// again next time; only a missing directory drops it.
+@(test)
+test_db_failed_listing_keeps_package :: proc(t: ^testing.T) {
+    dir, ok := fixture(t, "flaky_list")
+    if !ok {
+        return
+    }
+    defer os.remove_all(dir)
+    put(t, dir, "a.odin", "package p\n\nx :: 1\n")
+    db: Db
+    db_init(&db, read_plain)
+    defer db_destroy(&db)
+    db.list_dir = list_flaky
+
+    look :: proc(t: ^testing.T, db: ^Db, dir: string) -> bool {
+        snap: Snapshot
+        if !begin(t, db, &snap) {
+            return false
+        }
+        defer snapshot_end(&snap)
+        return has_name(db_package(&snap, db_package_id(&snap, dir)), "x")
+    }
+
+    testing.expect(t, look(t, &db, dir))
+    trees    := sync.atomic_load(&db.stats.trees)
+    listings := sync.atomic_load(&db.stats.listings)
+
+    sync.atomic_store(&fail_lists, true)
+    testing.expect(t, look(t, &db, dir), "a failed listing dropped the package")
+    sync.atomic_store(&fail_lists, false)
+    testing.expect(t, look(t, &db, dir))
+    testing.expect_value(t, sync.atomic_load(&db.stats.listings), listings + 2)
+    testing.expect_value(t, sync.atomic_load(&db.stats.trees), trees)
+}
+
+@(private = "file")
 fake_now: i64
 
 @(private = "file")
