@@ -98,7 +98,7 @@ format_steps :: proc(format: string, arg_count: int, allocator := context.alloca
         index, parsed, ok := 0, false, false
         if i < end && format[i] != '}' && format[i] != ':' {
             index, i, parsed = parse_digits(format, i)
-            ok = parsed && index < arg_count
+            ok = parsed && index >= 0 && index < arg_count
         }
         problem := Format_Step_Kind.Verb
         if !ok {
@@ -200,19 +200,20 @@ format_arg_number :: proc(format: string, i: ^int, arg_count: int) -> (index: in
             if !digits || next != k {
                 return
             }
-            return value, true, value < arg_count
+            return value, true, value >= 0 && value < arg_count
         }
     }
     i^ = at + 1
     return
 }
 
-// The decimal number at `i`; false when there is no digit.
+// The decimal number at `i`, saturated at max(int); false when there is no digit.
 @(private = "file")
 parse_digits :: proc(s: string, i: int) -> (value, next: int, ok: bool) {
     next = i
     for next < len(s) && s[next] >= '0' && s[next] <= '9' {
-        value = value * 10 + int(s[next] - '0')
+        d := int(s[next] - '0')
+        value = max(int) if value > (max(int) - d) / 10 else value * 10 + d
         next += 1
     }
     return value, next, next > i

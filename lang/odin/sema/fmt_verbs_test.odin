@@ -39,6 +39,8 @@ test_format_steps :: proc(t: ^testing.T) {
         // `[n]` names an argument; a later plain verb takes the lowest one not taken.
         {"%[1]d %d", 2, "Verb@0:1:d Verb@6:0:d unused=bit_set[0..=63]{}"},
         {"%[5]d", 1, "Bad_Index@0:d unused=bit_set[0..=63]{0}"},
+        {"%[10000000000000000000]d", 1, "Bad_Index@0:d unused=bit_set[0..=63]{0}"},
+        {"{10000000000000000000}", 1, "Bad_Index@0:v unused=bit_set[0..=63]{0}"},
         {"%-08.3f", 1, "Verb@0:0:f unused=bit_set[0..=63]{}"},
         {"%*d", 2, "Width@0:0:* Verb@0:1:d unused=bit_set[0..=63]{}"},
         {"%.*[1]f", 2, "Precision@0:1:* Verb@0:0:f unused=bit_set[0..=63]{}"},
