@@ -3,6 +3,16 @@ package shell
 
 import "core:os"
 import "core:strings"
+import "core:sys/posix"
+
+// A file with the execute permission for this process.
+is_executable :: proc(path: string) -> bool {
+    if !os.is_file(path) {
+        return false
+    }
+    cpath := strings.clone_to_cstring(path, context.temp_allocator)
+    return posix.access(cpath, {.X_OK}) == .OK
+}
 
 // A shell to look for, and how to drive it once found.
 @(private = "file")

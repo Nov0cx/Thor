@@ -8,6 +8,11 @@ import "core:strings"
 import win32 "core:sys/windows"
 import "../msvc"
 
+// Any file: Windows decides what starts a file by its extension, not a permission.
+is_executable :: proc(path: string) -> bool {
+    return os.is_file(path)
+}
+
 // Every shell installed on this machine, best first.
 profiles_detect :: proc(allocator := context.allocator) -> []Profile {
     list := make([dynamic]Profile, allocator)

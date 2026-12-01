@@ -12,6 +12,10 @@ import "core:strings"
 //
 // It returns every shell installed on this machine, best first. The result is
 // owned; release it with profiles_destroy.
+//
+//     is_executable :: proc(path: string) -> bool
+//
+// It is true when `path` is a file the platform can start.
 
 // How a shell spells the things the terminal has to say. One entry per syntax,
 // not per shell: bash, zsh, dash and git bash all share Posix.
@@ -63,22 +67,30 @@ profile_find :: proc(profiles: []Profile, id: string) -> (Profile, bool) {
     return {}, false
 }
 
+// The separator of the entries of PATH.
+PATH_SEPARATOR :: ";" when ODIN_OS == .Windows else ":"
+
 // Absolute path of `name` on PATH, searched the way the platform searches it.
 // Returns ok=false when the executable is absent.
 which :: proc(name: string, allocator := context.allocator) -> (string, bool) {
-    path := os.get_env("PATH", context.temp_allocator)
+    return which_in(os.get_env("PATH", context.temp_allocator), name, allocator)
+}
+
+// Path of `name` in the first directory of the PATH-style list `path` that holds
+// it as an executable.
+which_in :: proc(path: string, name: string, allocator := context.allocator) -> (string, bool) {
+    path := path
     if path == "" {
         return "", false
     }
 
-    separator := ODIN_OS == .Windows ? ";" : ":"
-    for dir in strings.split_iterator(&path, separator) {
+    for dir in strings.split_iterator(&path, PATH_SEPARATOR) {
         trimmed := strings.trim_space(dir)
         if trimmed == "" {
             continue
         }
         candidate := strings.concatenate({trimmed, "/", name}, context.temp_allocator)
-        if os.is_file(candidate) {
+        if is_executable(candidate) {
             return strings.clone(candidate, allocator), true
         }
     }

@@ -4,6 +4,8 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 
+import "../../shell"
+
 // Run from the repository root: odin test lang/lsp
 
 // An absent program is absent, not an error: the server it names simply never
@@ -62,6 +64,44 @@ test_executable_find_on_path :: proc(t: ^testing.T) {
         defer delete(path)
         testing.expect(t, ok)
         testing.expect_value(t, path, "/bin/sh")
+    }
+}
+
+// npm puts an extensionless sh shim beside the `.cmd`; Windows must take the `.cmd`,
+// and a later directory's program wins over an earlier bare shim. POSIX skips a
+// file it cannot execute.
+@(test)
+test_executable_search_skips_unstartable :: proc(t: ^testing.T) {
+    ROOT :: "bin/test/lsp_search"
+    root := ROOT
+    early :: ROOT + "/early"
+    late  :: ROOT + "/late"
+    os.remove_all(root)
+    defer os.remove_all(root)
+    testing.expect(t, os.make_directory_all(early) == nil)
+    testing.expect(t, os.make_directory_all(late) == nil)
+
+    list := strings.concatenate({early, shell.PATH_SEPARATOR, late}, context.temp_allocator)
+    testing.expect(t, os.write_entire_file(early + "/tsls", transmute([]byte)string("#!/bin/sh\n")) == nil)
+    when ODIN_OS == .Windows {
+        testing.expect(t, os.write_entire_file(late + "/tsls.cmd", transmute([]byte)string("@echo off\n")) == nil)
+        path, ok := executable_search(list, "tsls")
+        defer delete(path)
+        testing.expect(t, ok)
+        testing.expect_value(t, path, late + "/tsls.cmd")
+
+        testing.expect(t, os.write_entire_file(early + "/tsls.cmd", transmute([]byte)string("@echo off\n")) == nil)
+        beside, beside_ok := executable_search(list, "tsls")
+        defer delete(beside)
+        testing.expect(t, beside_ok)
+        testing.expect_value(t, beside, early + "/tsls.cmd")
+    } else {
+        testing.expect(t, os.write_entire_file(late + "/tsls", transmute([]byte)string("#!/bin/sh\n")) == nil)
+        testing.expect(t, os.chmod(late + "/tsls", {.Read_User, .Write_User, .Execute_User}) == nil)
+        path, ok := executable_search(list, "tsls")
+        defer delete(path)
+        testing.expect(t, ok)
+        testing.expect_value(t, path, late + "/tsls")
     }
 }
 

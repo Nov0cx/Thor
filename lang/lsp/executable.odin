@@ -1,7 +1,6 @@
-// Finding a server's program on PATH. `shell.which` searches the directories and
-// nothing else, which is all the terminal's shell detectors need — they spell a
-// file name in full — so the extension search lives here instead of moving that
-// contract.
+// Finding a server's program on PATH. `shell.which` searches for the name as
+// spelled, which is all the terminal's shell detectors need, so the extension
+// search lives here.
 package lsp
 
 import "base:runtime"
@@ -42,32 +41,65 @@ executable_find :: proc(name: string, base := "", allocator := context.allocator
             }
             name = joined
         }
+        if path, ok := executable_at(name, allocator); ok {
+            return path, true
+        }
         if os.is_file(name) {
             return strings.clone(name, allocator), true
         }
-        when ODIN_OS == .Windows {
-            for suffix in WINDOWS_SUFFIXES {
-                candidate := strings.concatenate({name, suffix}, context.temp_allocator)
-                if os.is_file(candidate) {
-                    return strings.clone(candidate, allocator), true
-                }
-            }
-        }
         return "", false
     }
+    return executable_search(os.get_env("PATH", context.temp_allocator), name, allocator)
+}
 
-    if path, ok := shell.which(name, allocator); ok {
-        return path, true
-    }
-    when ODIN_OS == .Windows {
-        for suffix in WINDOWS_SUFFIXES {
-            candidate := strings.concatenate({name, suffix}, context.temp_allocator)
-            if path, ok := shell.which(candidate, allocator); ok {
-                return path, true
-            }
+// The program `name` in the first directory of the PATH-style list `path` that
+// holds it. On Windows a name with no program suffix is found only with one: npm
+// puts an extensionless sh shim beside the `.cmd`, and CreateProcessW cannot
+// start it.
+@(private)
+executable_search :: proc(path: string, name: string, allocator := context.allocator) -> (string, bool) {
+    path := path
+    for dir in strings.split_iterator(&path, shell.PATH_SEPARATOR) {
+        trimmed := strings.trim_space(dir)
+        if trimmed == "" {
+            continue
+        }
+        candidate := strings.concatenate({trimmed, "/", name}, context.temp_allocator)
+        if found, ok := executable_at(candidate, allocator); ok {
+            return found, true
         }
     }
     return "", false
+}
+
+// `path` itself when it is a program, else on Windows `path` with the first
+// suffix that names a file.
+@(private)
+executable_at :: proc(path: string, allocator := context.allocator) -> (string, bool) {
+    when ODIN_OS == .Windows {
+        ext := filepath.ext(path)
+        for suffix in WINDOWS_SUFFIXES {
+            if !strings.equal_fold(ext, suffix) {
+                continue
+            }
+            if os.is_file(path) {
+                return strings.clone(path, allocator), true
+            }
+            return "", false
+        }
+        for suffix in WINDOWS_SUFFIXES {
+            candidate := strings.concatenate({path, suffix}, context.temp_allocator)
+            if os.is_file(candidate) {
+                return strings.clone(candidate, allocator), true
+            }
+        }
+        return "", false
+    } else {
+        if shell.is_executable(path) {
+            return strings.clone(path, allocator), true
+        }
+        return "", false
+    }
 }
 
 // The program and arguments that start `command`, with command[0] resolved as
