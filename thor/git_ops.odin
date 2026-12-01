@@ -551,6 +551,11 @@ thor_apply_git_op :: proc(thor: ^Thor, job: ^Git_Op_Job) {
         if !stale {
             thor_git_apply_mutation(thor, job)
             thor_git_op(thor, .Snapshot)
+        } else if job.op == .Clone {
+            // A clone outlives the workspace that started it; say where it went.
+            if line, is_error := git_clone_flash(job, false); line != "" {
+                thor_flash_status(thor, line, is_error = is_error)
+            }
         }
     }
     git_op_free(job)
@@ -585,6 +590,12 @@ thor_git_apply_snapshot :: proc(thor: ^Thor, job: ^Git_Op_Job) {
 @(private = "file")
 thor_git_apply_mutation :: proc(thor: ^Thor, job: ^Git_Op_Job) {
     thor_git_finish_mutation(thor, job)
+    if job.op == .Clone {
+        if line, is_error := git_clone_flash(job, thor.git_open); line != "" {
+            thor_flash_status(thor, line, is_error = is_error)
+        }
+        return
+    }
     if (!job.ok || job.code != 0) && !thor.git_open {
         line := git_first_line(job.output)
         if line == "" {
@@ -592,6 +603,21 @@ thor_git_apply_mutation :: proc(thor: ^Thor, job: ^Git_Op_Job) {
         }
         thor_flash_status(thor, line, is_error = true)
     }
+}
+
+// The status flash for a finished clone, "" when the open modal reports it.
+git_clone_flash :: proc(job: ^Git_Op_Job, modal_open: bool) -> (line: string, is_error: bool) {
+    if modal_open {
+        return "", false
+    }
+    if !job.ok || job.code != 0 {
+        line = git_first_line(job.output)
+        if line == "" {
+            line = "git clone failed"
+        }
+        return line, true
+    }
+    return fmt.tprintf("Cloned to %s", job.arg2), false
 }
 
 // Display branch for a snapshot: the branch name, "detached @ <hash>" on a

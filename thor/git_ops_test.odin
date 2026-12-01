@@ -151,6 +151,23 @@ test_git_quote_path :: proc(t: ^testing.T) {
     }
 }
 
+// A clone the modal no longer shows still reports where it went, or why it failed.
+@(test)
+test_git_clone_flash :: proc(t: ^testing.T) {
+    done           := Git_Op_Job{op = .Clone, ok = true, arg2 = "repos/thor"}
+    line, is_error := git_clone_flash(&done, false)
+    testing.expect_value(t, line, "Cloned to repos/thor")
+    testing.expect(t, !is_error)
+
+    shown, _ := git_clone_flash(&done, true)
+    testing.expect_value(t, shown, "")
+
+    failed := Git_Op_Job{op = .Clone, ok = true, code = 128, output = "fatal: repository not found\nmore\n"}
+    line, is_error = git_clone_flash(&failed, false)
+    testing.expect_value(t, line, "fatal: repository not found")
+    testing.expect(t, is_error)
+}
+
 // Branch display: the plain name, a detached marker with the short hash, and
 // nothing when HEAD cannot resolve (unborn repo).
 @(test)
