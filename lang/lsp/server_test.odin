@@ -786,6 +786,38 @@ test_server_push_obeys_the_admin_gate :: proc(t: ^testing.T) {
     testing.expect(t, !server_poll(s, &res), "a declined kind arrived through the push channel")
 }
 
+// A server turned off is not polled, so its pushes are dropped, not queued, and
+// an applyEdit is refused.
+@(test)
+test_server_off_drops_pushes :: proc(t: ^testing.T) {
+    f: Fake
+    s := fake_server(&f, CAPS_ALL)
+    defer fake_end(&f, s)
+
+    server_notify(s, .Opened, SOURCE, BUFFER, 1)
+    testing.expect(t, wait_sent(&f, `"method":"textDocument/didOpen"`), "didOpen never arrived")
+    server_set_admin_enabled(s, false)
+
+    mock_frame(
+        &f.mock,
+        `{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"` +
+            SOURCE_URI +
+            `","diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"message":"boom"}]}}`,
+    )
+    mock_frame(
+        &f.mock,
+        `{"jsonrpc":"2.0","id":9,"method":"workspace/applyEdit","params":{"edit":{"changes":{"` +
+            SOURCE_URI +
+            `":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":5}},"newText":"ALPHA"}]}}}}`,
+    )
+    testing.expect(t, wait_sent(&f, `"id":9,"result":{"applied":false}`), "the applyEdit of a server turned off was not refused")
+    time.sleep(50 * time.Millisecond)
+
+    server_set_admin_enabled(s, true)
+    res: lang.Result
+    testing.expect(t, !server_poll(s, &res), "a push of a server turned off was queued")
+}
+
 // $/progress needs no capability of its own, like publishDiagnostics: "begin"
 // decodes a message (title, with the percentage appended), "end" clears it.
 @(test)

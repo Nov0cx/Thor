@@ -717,7 +717,7 @@ lsp_apply_done :: proc(token: rawptr, applied: bool) {
 @(private)
 server_apply_edit :: proc(data: rawptr, params: json.Value) -> bool {
     s := cast(^Server)data
-    if .Apply_Edit not_in server_admin_features(s) {
+    if !server_admin_enabled(s) || .Apply_Edit not_in server_admin_features(s) {
         return false
     }
     object, is_object := params.(json.Object)
@@ -800,7 +800,8 @@ server_drain_pushes :: proc(s: ^Server) {
         // The admin gate, which a push would otherwise walk around. The settings
         // own it, so turning Diagnostics off for one server stops its pushes too.
         // The advertised capabilities are not asked: publishDiagnostics needs none.
-        features := server_admin_features(s)
+        // A server turned off in Settings is not polled, so what it pushes is dropped.
+        features := server_admin_enabled(s) ? server_admin_features(s) : {}
         if note.method == "textDocument/publishDiagnostics" && .Diagnostics in features {
             if res, decoded := decode_publish_diagnostics(s, note.params); decoded {
                 sync.lock(&s.push_mutex)
