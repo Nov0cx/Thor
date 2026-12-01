@@ -14,17 +14,22 @@ import "core:time"
 MAX_LINK_HOPS :: 16
 
 // Writes `data` to `path`. A symlink is followed, so its target is replaced and
-// the link stays. When no temp file can be made beside the target, or the rename
-// is refused, it writes the target in place. `durable` flushes the data to disk
+// the link stays. When no temp file can be made beside the target, as in a folder
+// that takes no new file, it writes the target in place. A refused rename returns
+// the error and leaves the old file whole. `durable` flushes the data to disk
 // before the rename, so a power loss also leaves the old or the new file. Without
 // it only a crash of the process is safe, and the write costs no disk flush.
 write :: proc(path: string, data: []byte, durable := true) -> os.Error {
-    target := resolve_links(path)
-    if err := write_replace(target, data, durable); err == nil {
+    target         := resolve_links(path)
+    made_temp, err := write_replace(target, data, durable)
+    if err == nil {
         return nil
-    } else {
-        log.warnf("Cannot replace %q in one step, writing it in place: %v", target, err)
     }
+    if made_temp {
+        log.warnf("Cannot replace %q: %v", target, err)
+        return err
+    }
+    log.warnf("Cannot make a temp file beside %q, writing it in place: %v", target, err)
     return os.write_entire_file(target, data)
 }
 
@@ -83,17 +88,19 @@ is_temp_name :: proc(name: string) -> bool {
     return true
 }
 
+// Writes through a temp file and a rename. `made_temp` is false when no temp file could be made.
 @(private)
-write_replace :: proc(target: string, data: []byte, durable: bool) -> os.Error {
+write_replace :: proc(target: string, data: []byte, durable: bool) -> (made_temp: bool, err: os.Error) {
     _, base       := os.split_path(target)
     pattern       := strings.concatenate({".", base, ".*", TEMP_SUFFIX}, context.temp_allocator)
     f, create_err := os.create_temp_file(parent_dir(target), pattern)
     if create_err != nil {
-        return create_err
+        return false, create_err
     }
+    made_temp = true
     temp := strings.clone(os.name(f), context.temp_allocator)
 
-    err := fill(f, target, data, durable)
+    err = fill(f, target, data, durable)
     if close_err := os.close(f); err == nil {
         err = close_err
     }
@@ -105,7 +112,7 @@ write_replace :: proc(target: string, data: []byte, durable: bool) -> os.Error {
             log.warnf("Cannot remove the temp file %q: %v", temp, rerr)
         }
     }
-    return err
+    return
 }
 
 // How often a refused rename or remove is tried. A virus scanner or an indexer

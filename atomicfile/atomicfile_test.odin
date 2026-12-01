@@ -126,3 +126,34 @@ test_write_keeps_the_mode :: proc(t: ^testing.T) {
         testing.expect_value(t, info.mode, mode)
     }
 }
+
+// A rename the target refuses leaves the old file whole: no write in place.
+@(test)
+test_refused_rename_keeps_the_old_file :: proc(t: ^testing.T) {
+    when ODIN_OS != .Windows {
+        // POSIX renames over an open file.
+        return
+    } else {
+        dir, ok := scratch(t, "refused")
+        if !ok {
+            return
+        }
+        defer os.remove_all(dir)
+        target := at(dir, "held.txt")
+        if err := os.write_entire_file(target, "old"); !testing.expectf(t, err == nil, "could not write %q: %v", target, err) {
+            return
+        }
+        // os.open shares read and write but not delete, so the rename is refused.
+        f, err := os.open(target)
+        if !testing.expectf(t, err == nil, "could not open %q: %v", target, err) {
+            return
+        }
+        werr := write(target, transmute([]byte)string("new"), durable = false)
+        if cerr := os.close(f); cerr != nil {
+            testing.expectf(t, false, "could not close %q: %v", target, cerr)
+        }
+        testing.expect(t, werr != nil, "a refused rename reports the error")
+        testing.expect(t, holds(target, "old"), "the old file stays whole")
+        no_temp_left(t, dir)
+    }
+}
