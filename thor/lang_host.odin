@@ -559,7 +559,34 @@ thor_dispatch_goto :: proc(thor: ^Thor, file: ^Open_File, offset: int, kind := l
         return
     }
     source := textedit.text(&file.state)
-    lang.manager_request_latest(&thor.lang_manager, kind, file.path, ext, source, offset, file.state.revision, thor.workspace_dir)
+    id     := lang.manager_request_latest(&thor.lang_manager, kind, file.path, ext, source, offset, file.state.revision, thor.workspace_dir)
+    thor_request_slot_set(&thor.goto_request, id, file.path)
+}
+
+// The request a one-consumer result answers and the file it was asked from.
+Request_Slot :: struct {
+    id:   u64,
+    path: string, // owned
+}
+
+@(private = "file")
+thor_request_slot_set :: proc(slot: ^Request_Slot, id: u64, path: string) {
+    delete(slot.path)
+    slot.id, slot.path = id, id != 0 ? strings.clone(path) : ""
+}
+
+// Whether `res` answers the slot's request while the file it was asked from is
+// still active at the same revision. Clears the slot when the id matches.
+@(private)
+thor_request_slot_take :: proc(thor: ^Thor, slot: ^Request_Slot, res: ^lang.Result) -> bool {
+    if res.id == 0 || res.id != slot.id {
+        return false
+    }
+    path := slot.path
+    slot.id, slot.path = 0, ""
+    defer delete(path)
+    file := thor_active_open_file(thor)
+    return file != nil && file.loaded && thor_same_path(file.path, path) && file.state.revision == res.revision
 }
 
 // A row's jump target in the Go to Symbol picker: the file and byte offset to
@@ -582,7 +609,8 @@ thor_goto_symbol :: proc(thor: ^Thor) {
         return
     }
     source := textedit.text(&file.state)
-    lang.manager_request_latest(&thor.lang_manager, .Document_Symbols, file.path, ext, source, 0, file.state.revision, thor.workspace_dir)
+    id     := lang.manager_request_latest(&thor.lang_manager, .Document_Symbols, file.path, ext, source, 0, file.state.revision, thor.workspace_dir)
+    thor_request_slot_set(&thor.doc_symbols_request, id, file.path)
 }
 
 // Shared by thor_goto_workspace_symbol and thor_workspace_symbol_query_changed:
@@ -2181,6 +2209,9 @@ thor_on_lang_result :: proc(user: rawptr, res: ^lang.Result) {
         if thor_peek_take_result(thor, res) {
             return
         }
+        if !thor_request_slot_take(thor, &thor.goto_request, res) {
+            return
+        }
         if !res.ok {
             thor_flash_status(thor, "No definition found", is_error = true)
         } else if len(res.symbols) > 1 {
@@ -2190,6 +2221,9 @@ thor_on_lang_result :: proc(user: rawptr, res: ^lang.Result) {
             thor_goto_location(thor, res.location.path, res.location.start)
         }
     case .Type_Definition, .Declaration:
+        if !thor_request_slot_take(thor, &thor.goto_request, res) {
+            return
+        }
         if !res.ok {
             thor_flash_status(thor, res.kind == .Declaration ? "No declaration found" : "No type definition found", is_error = true)
         } else if len(res.symbols) > 1 {
@@ -2208,6 +2242,9 @@ thor_on_lang_result :: proc(user: rawptr, res: ^lang.Result) {
             editview.editor_show_hover(editor, res.hover.text, res.hover.start, res.hover.end)
         }
     case .Document_Symbols:
+        if !thor_request_slot_take(thor, &thor.doc_symbols_request, res) {
+            return
+        }
         thor_show_symbols(thor, res, "No symbols in file")
     case .Workspace_Symbols:
         thor_update_workspace_symbols(thor, res)

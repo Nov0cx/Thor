@@ -506,6 +506,10 @@ Thor :: struct {
     // a result can be routed back to the right pane and stale ones dropped.
     hover_editor:                  ^editview.Editor,
     hover_request_id:              u64,
+    // In-flight go to definition / type definition / declaration and document
+    // symbols: a late answer acts only while its file is still active and unchanged.
+    goto_request:                  Request_Slot,
+    doc_symbols_request:           Request_Slot,
     // In-flight workspace-symbols scan: its request id. The picker opens
     // immediately in a loading state; the matching result fills it in, and a
     // superseded (or already-replaced) result is dropped.
@@ -1215,6 +1219,8 @@ shutdown :: proc(thor: ^Thor) {
     delete(thor.format_path)
     delete(thor.format_range_path)
     delete(thor.on_type_path)
+    delete(thor.goto_request.path)
+    delete(thor.doc_symbols_request.path)
     for p in thor.format_save_queue {
         delete(p)
     }

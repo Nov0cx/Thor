@@ -104,6 +104,48 @@ test_peek_takes_its_result :: proc(t: ^testing.T) {
     testing.expect(t, !thor.peek.open, "a stale result opens nothing")
 }
 
+// A go to definition answer jumps only while the file it was asked from is still
+// active and unchanged; a superseded or stale one does nothing.
+@(test)
+test_goto_drops_a_stale_result :: proc(t: ^testing.T) {
+    dir := "bin/test/goto_stale"
+    _ = os.remove_all(dir)
+    if err := os.make_directory_all(dir); err != nil {
+        testing.fail_now(t, "could not create the fixture directory")
+    }
+    defer os.remove_all(dir)
+    a := strings.concatenate({dir, "/a.odin"}, context.temp_allocator)
+    b := strings.concatenate({dir, "/b.odin"}, context.temp_allocator)
+    if os.write_entire_file(a, transmute([]byte)string("package p\nx := f()\n")) != nil ||
+        os.write_entire_file(b, transmute([]byte)string("package p\nf :: proc() -> int { return 1 }\n")) != nil {
+        testing.fail_now(t, "could not write the fixture files")
+    }
+
+    thor := peek_test_thor()
+    defer peek_test_destroy(thor)
+    defer delete(thor.goto_request.path)
+    target := peek_test_open(t, thor, b)
+    file   := peek_test_open(t, thor, a)
+
+    asked := file.state.revision
+    thor.goto_request = Request_Slot{id = 9, path = strings.clone(file.path)}
+    textedit.replace_ranges(&file.state, []textedit.Replace{{start = 0, end = 0, text = "// moved on\n"}})
+    for kind in ([]lang.Request_Kind{.Definition, .Type_Definition}) {
+        res := lang.Result{id = 9, kind = kind, revision = asked, ok = true, location = {path = target.path, start = 10, end = 11}}
+        thor_on_lang_result(thor, &res)
+        testing.expect(t, thor_active_open_file(thor) == file, "a stale answer jumped")
+    }
+
+    thor.goto_request = Request_Slot{id = 10, path = strings.clone(file.path)}
+    other := lang.Result{id = 11, kind = .Definition, revision = file.state.revision, ok = true, location = {path = target.path, start = 10, end = 11}}
+    thor_on_lang_result(thor, &other)
+    testing.expect(t, thor_active_open_file(thor) == file, "an answer to another request jumped")
+
+    current := lang.Result{id = 10, kind = .Definition, revision = file.state.revision, ok = true, location = {path = target.path, start = 10, end = 11}}
+    thor_on_lang_result(thor, &current)
+    testing.expect(t, thor_active_open_file(thor) == target, "the current answer did not jump")
+}
+
 // Closing the tab a peek shows closes the peek in the same call, never a frame later.
 @(test)
 test_closing_the_peek_target_closes_the_peek :: proc(t: ^testing.T) {
