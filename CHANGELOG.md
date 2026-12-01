@@ -21,6 +21,20 @@
 - The formatter keeps a comment between an attribute and its declaration in place.
 - The formatter prints `for in x` and `switch in x` with one space, and `for in x` with an Allman brace parses again.
 - The Odin analyzer reads a file again when a read failed (a file locked just after a save), and keeps a package when its folder could not be listed for a moment.
+- Odin lints no longer report a leak for `make` with an allocator held in a variable, a use after free after a call like `slot_is_free(n)`, `defer arena_free_all(&x)` in a loop, a local of `main` stored in a global, or a number from a call given `context.temp_allocator`.
+- Odin analyzer: `F: f64 : 1` then `F / 2` is 0.5, `1e300` converts to `f64` without a false overflow, a `u64` enum member above the `i64` range keeps its value, and an enum member no longer changes the size of an array in another declaration.
+- Odin analyzer: a long chain of constants hovered first no longer gives wrong values later, and a struct that embeds itself through many `using` fields no longer stalls a lookup.
+- A `fmt.printf` index like `%[10000000000000000000]d` is reported as a bad index instead of crashing the analyzer.
+- Expand selection, extract and `// thor:ignore` no longer split a character such as `à` or `Å`.
+- Type hierarchy lists a struct that embeds a type through an alias.
+- "Assign to `_`" keeps the declared type: `arr: [3]int = {1, 2, 3}` gives `_ = [3]int{1, 2, 3}`.
+- Extract variable refuses a name declared in the statement header (`if n := len(s); n > 2`). Extract procedure refuses a constant declared in the selection and used after it.
+- Convert to switch ends a chain with no `else` with `case:`, so the result compiles.
+- Inline variable keeps the declared type (`f32(1)`), puts a composite literal in an `if` header in parentheses, and does not move a call into a loop.
+- Refactors that move a block keep the lines of a multi-line raw string as they are.
+- Move declaration keeps the `#+build` tags, refuses a file built for other targets, and removes an import that only the moved name used.
+- Auto import puts the new import after the last import outside a `when` block.
+- Change signature passes an enum member or `nil` for a new enum or union parameter, not `{}`.
 
 # 2026.11.9
 
