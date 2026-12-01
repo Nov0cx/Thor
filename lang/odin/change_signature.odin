@@ -433,7 +433,7 @@ rewrite_call :: proc(sc: ^Sig_Change, f: Ref_File, source: ^string, call: odinsy
         case p.variadic:
             continue
         case:
-            arg.text = zero_text(p.type_text)
+            arg.text = sig_zero(sc, p.type_text)
         }
         if arg.text == "" {
             continue
@@ -464,6 +464,29 @@ rewrite_call :: proc(sc: ^Sig_Change, f: Ref_File, source: ^string, call: odinsy
         append_sig_edit(sc, f, source, int(as) + 1, int(ae) - 1, text)
     }
     return true
+}
+
+// The zero value a call passes for a new parameter with no default; a type name the declaration
+// resolves gives the zero of that type: an enum member, `nil` for a union, `0` for a distinct number.
+@(private = "file")
+sig_zero :: proc(sc: ^Sig_Change, type_text: string) -> string {
+    text := zero_text(type_text)
+    name := strings.trim_space(type_text)
+    if text != "{}" || !odinsema.is_identifier(name) {
+        return text
+    }
+    c := request_checker(sc.rc)
+    if c == nil {
+        return text
+    }
+    r := odinsema.lookup_name(c, sc.rc.live.id, name, sc.decl_offset)
+    if r.kind != .Item || !odinsema.decl_is_type(c, r.symbol) {
+        return text
+    }
+    if z, ok := odinsema.zero_value(c, sc.rc.live.id, odinsema.decl_type(c, r.symbol)); ok {
+        return z
+    }
+    return text
 }
 
 // The zero value a call passes for a new parameter with no default, read from its type text.

@@ -441,6 +441,31 @@ user :: proc() {
     testing.expect_value(t, bad.message.text, "not a parameter list")
 }
 
+// A new parameter of a named type gets the zero of that type at each call.
+@(test)
+test_refactor_change_signature_named_zero :: proc(t: ^testing.T) {
+    SRC :: `package app
+
+Color :: enum { Red, Green }
+Shape :: union { int, f32 }
+Point :: struct { x: int }
+
+paint :: proc(v: int) {}
+
+user :: proc() {
+    paint(1)
+}
+`
+    root := fixture(t, "refactor_change_signature_zero", {{".thor/odin-analyzer.lua", ACTION_CONFIG}, {"app/main.odin", SRC}})
+    e    := engine_create()
+    defer engine_destroy(e)
+
+    res := resolve_at(t, e, root, SRC, "paint ::", ACTION_CHANGE_SIGNATURE, "v: int, c: Color, s: Shape, p: Point")
+    defer free_resolved(&res)
+    got := resolved(t, &res, SRC)
+    testing.expect(t, strings.contains(got, "    paint(1, .Red, nil, {})\n"), got)
+}
+
 @(test)
 test_refactor_change_signature_refusals :: proc(t: ^testing.T) {
     SRC :: `package app
