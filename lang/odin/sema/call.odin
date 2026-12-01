@@ -650,7 +650,7 @@ assign_distance :: proc(c: ^Checker, to: Type_Id, op: Operand, any_int, spread: 
         }
     case Pointer_Type:
         // `^[6]f32` is `^Matrix` when `Matrix :: [6]f32` is not distinct.
-        if f, ok := type_get(t, fb).(Pointer_Type); ok && (embeds(c, f.elem, v.elem, 0) || type_underlying(t, f.elem) == type_underlying(t, v.elem)) {
+        if f, ok := type_get(t, fb).(Pointer_Type); ok && (embeds(c, f.elem, v.elem) || type_underlying(t, f.elem) == type_underlying(t, v.elem)) {
             return i64(Distance.Convert)
         }
     case Multi_Pointer_Type:
@@ -663,7 +663,7 @@ assign_distance :: proc(c: ^Checker, to: Type_Id, op: Operand, any_int, spread: 
         }
     }
     // A struct with a `using` field of type `to` converts to it.
-    if _, is_struct := type_get(t, fb).(Struct_Type); is_struct && embeds(c, from, to, 0) {
+    if _, is_struct := type_get(t, fb).(Struct_Type); is_struct && embeds(c, from, to) {
         return i64(Distance.Convert)
     }
     return -1
@@ -750,10 +750,17 @@ basic_unsigned :: proc(c: ^Checker, t: Type_Id) -> bool {
 
 // True when a struct embeds `inner` through `using` fields.
 @(private)
-embeds :: proc(c: ^Checker, outer, inner: Type_Id, depth: int) -> bool {
-    if depth > USING_DEPTH {
+embeds :: proc(c: ^Checker, outer, inner: Type_Id) -> bool {
+    budget := USING_VISITS
+    return embeds_at(c, outer, inner, 0, &budget)
+}
+
+@(private = "file")
+embeds_at :: proc(c: ^Checker, outer, inner: Type_Id, depth: int, budget: ^int) -> bool {
+    if depth > USING_DEPTH || budget^ <= 0 {
         return false
     }
+    budget^ -= 1
     s, ok := type_get(&c.table, deref_base(c, outer)).(Struct_Type)
     if !ok {
         return false
@@ -768,7 +775,7 @@ embeds :: proc(c: ^Checker, outer, inner: Type_Id, depth: int) -> bool {
         if p, is_ptr := type_get(&c.table, type_base(&c.table, f.type)).(Pointer_Type); is_ptr && p.elem == inner {
             return true
         }
-        if embeds(c, f.type, inner, depth + 1) {
+        if embeds_at(c, f.type, inner, depth + 1, budget) {
             return true
         }
     }
@@ -922,6 +929,7 @@ bind_poly :: proc(c: ^Checker, file: File_Id, ident: odinsyntax.Syntax_Node, op:
 unify :: proc(c: ^Checker, file: File_Id, n: odinsyntax.Syntax_Node, arg: Type_Id, env: ^[dynamic]Binding) -> bool {
     if arg == INVALID_TYPE || c.depth >= EXPR_DEPTH {
         c.cut += 1
+        dep_taint(c)
         return true
     }
     c.depth += 1

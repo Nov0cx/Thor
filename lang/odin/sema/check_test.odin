@@ -352,6 +352,89 @@ E :: enum i32 {
     testing.expect_value(t, type_string(&env.c.table, e.backing, context.temp_allocator), "i32")
 }
 
+// A u64 enum member above max(i64) keeps its value.
+@(test)
+test_check_enum_wide_member :: proc(t: ^testing.T) {
+    src := `package p
+E :: enum u64 { A = 0xFFFF_FFFF_FFFF_FFFF, B = 7 }
+VA :: E.A
+`
+    env: Check_Env
+    if !check_begin(t, &env, Snapshot_Input{has_live = true, live_text = src}) {
+        return
+    }
+    defer check_end(&env)
+    sym, ok := find_symbol(&env.c, ANON_FILE, "E")
+    if !testing.expect(t, ok) {
+        return
+    }
+    e, is_enum := type_get(&env.c.table, type_underlying(&env.c.table, decl_type(&env.c, sym))).(Enum_Type)
+    if !testing.expect(t, is_enum) || !testing.expect_value(t, len(e.members), 2) {
+        return
+    }
+    testing.expect_value(t, cast(u64)e.members[0].value, max(u64))
+    testing.expect_value(t, e.members[1].value, 7)
+    if va, vok := find_symbol(&env.c, ANON_FILE, "VA"); testing.expect(t, vok) {
+        got := item_operand(&env.c, va).value
+        testing.expectf(t, got == Const_Value(Wide_Int{false, u128(max(u64))}), "VA: got %v", got)
+    }
+}
+
+// An enum member does not shadow a constant that another declaration reads.
+@(test)
+test_check_enum_env_scope :: proc(t: ^testing.T) {
+    src := `package p
+N :: 4
+Foo :: struct { a: [N]int }
+E :: enum { N = 2, M = size_of(Foo) }
+`
+    env: Check_Env
+    if !check_begin(t, &env, Snapshot_Input{has_live = true, live_text = src}) {
+        return
+    }
+    defer check_end(&env)
+    e, eok   := find_symbol(&env.c, ANON_FILE, "E")
+    foo, fok := find_symbol(&env.c, ANON_FILE, "Foo")
+    if !testing.expect(t, eok && fok) {
+        return
+    }
+    _ = decl_type(&env.c, e)
+    got := type_string(&env.c.table, type_underlying(&env.c.table, decl_type(&env.c, foo)), context.temp_allocator)
+    testing.expectf(t, strings.contains(got, "[4]int"), "got %s", got)
+}
+
+// A value the depth limit cut is not kept for a later request.
+@(test)
+test_check_cut_not_cached :: proc(t: ^testing.T) {
+    COUNT :: 16
+    sb := strings.builder_make(context.temp_allocator)
+    strings.write_string(&sb, "package p\nA1 :: 1\n")
+    for i in 2 ..= COUNT {
+        fmt.sbprintf(&sb, "A%d :: A%d + 1\n", i, i - 1)
+    }
+    src := strings.to_string(sb)
+    env: Check_Env
+    if !check_begin(t, &env, Snapshot_Input{has_live = true, live_text = src}) {
+        return
+    }
+    defer check_end(&env)
+    last, ok := find_symbol(&env.c, ANON_FILE, fmt.tprintf("A%d", COUNT))
+    if !testing.expect(t, ok) {
+        return
+    }
+    env.c.depth = EXPR_DEPTH - 12
+    _ = item_operand(&env.c, last)
+    env.c.depth = 0
+    for i in 1 ..= COUNT {
+        sym, found := find_symbol(&env.c, ANON_FILE, fmt.tprintf("A%d", i))
+        if !testing.expect(t, found) {
+            return
+        }
+        got := item_operand(&env.c, sym).value
+        testing.expectf(t, got == Const_Value(i64(i)), "A%d: got %v", i, got)
+    }
+}
+
 // A constant declaration and the value it should have; nil when it has no known value.
 @(private = "file")
 Const_Case :: struct {
@@ -404,6 +487,8 @@ EM :: Color.Blue
 EM2 :: int(Color.Blue) + 1
 TYPED : i32 : 40 + 2
 REF :: TYPED / 2
+TF : f64 : 1
+HALF :: TF / 2
 CFG :: #config(THOR_NOT_SET, 12)
 LOCAL :: proc() -> int {
     K :: 3
@@ -459,6 +544,8 @@ Color :: enum {Red, Green, Blue}
         {"EM2", i64(3)},
         {"TYPED", i64(42)},
         {"REF", i64(21)},
+        {"TF", f64(1)},
+        {"HALF", f64(0.5)},
         {"CFG", i64(12)},
     }
     for k in cases {

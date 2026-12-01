@@ -592,6 +592,13 @@ const_text :: proc(c: ^odinsema.Checker, type: odinsema.Type_Id, v: odinsema.Con
         }
         return fmt.tprintf("%d", x)
     case odinsema.Wide_Int:
+        if e, ok := odinsema.type_get(&c.table, odinsema.type_base(&c.table, type)).(odinsema.Enum_Type); ok && !x.neg && x.mag <= u128(max(u64)) {
+            for m in e.members {
+                if m.value == cast(i64)u64(x.mag) {
+                    return fmt.tprintf(".%s", m.name)
+                }
+            }
+        }
         return odinsema.wide_text(x.neg, x.mag, context.temp_allocator)
     case f64:
         return fmt.tprintf("%v", x)

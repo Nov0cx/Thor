@@ -43,6 +43,7 @@ where_failing :: proc(c: ^Checker, p: Proc_Type, env: []Binding) -> (odinsyntax.
 where_value :: proc(c: ^Checker, file: File_Id, n: odinsyntax.Syntax_Node) -> (value, known: bool) {
     if c.depth >= EXPR_DEPTH {
         c.cut += 1
+        dep_taint(c)
         return false, false
     }
     c.depth += 1
@@ -319,7 +320,7 @@ type_predicate :: proc(c: ^Checker, file: File_Id, n: odinsyntax.Syntax_Node) ->
         }
         switch name {
         case "type_is_subtype_of":
-            return same_type(c, arg, other) || embeds(c, arg, other, 0), true
+            return same_type(c, arg, other) || embeds(c, arg, other), true
         case "type_is_variant_of":
             u, is_union := shape.(Union_Type)
             if !is_union {

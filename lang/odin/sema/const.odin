@@ -33,6 +33,14 @@ wide_value :: proc(neg: bool, mag: u128) -> Const_Value {
     return Wide_Int{neg, mag}
 }
 
+// The constant of the enum member value `v`; an unsigned backing keeps a value above max(i64) as its bit pattern.
+enum_value :: proc(c: ^Checker, backing: Type_Id, v: i64) -> Const_Value {
+    if v < 0 && basic_unsigned(c, backing) {
+        return Wide_Int{false, u128(cast(u64)v)}
+    }
+    return v
+}
+
 // A signed magnitude in decimal.
 wide_text :: proc(neg: bool, mag: u128, allocator := context.allocator) -> string {
     buf: [41]u8
@@ -754,6 +762,18 @@ const_compare :: proc(op: odinsyntax.Token_Kind, l, r: Const_Value) -> (Const_Va
         return order >= 0, true
     }
     return nil, false
+}
+
+// The value of a constant of the float type `t` as that type holds it: `F: f64 : 1` is 1.0.
+@(private)
+typed_const_value :: proc(c: ^Checker, t: Type_Id, v: Const_Value) -> Const_Value {
+    if _, is_float := v.(f64); is_float || v == nil || !type_is_float(&c.table, t) {
+        return v
+    }
+    if f, ok := const_to_f64(v); ok {
+        return f
+    }
+    return v
 }
 
 // A constant converted to type `t`: `int(2.0)`, `f32(1)`, `rune(65)`. False when the conversion

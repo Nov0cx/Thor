@@ -3,6 +3,7 @@ package odinsema
 import "core:os"
 import "core:strings"
 import "core:testing"
+import "core:time"
 
 // A place in the source and the type an expression there is expected to have.
 @(private = "file")
@@ -167,6 +168,35 @@ members_text :: proc(c: ^Checker, members: []Member) -> string {
         strings.write_string(&sb, type_string(&c.table, m.type, context.temp_allocator))
     }
     return strings.to_string(sb)
+}
+
+// A struct that embeds itself through several `using` fields is walked in bounded time.
+@(test)
+test_query_using_fan_out :: proc(t: ^testing.T) {
+    src := `package p
+
+S :: struct { using a: ^S, using b: ^S, using c: ^S, using d: ^S, using e: ^S, using f: ^S, x: int }
+T :: struct { n: int }
+`
+    env: Check_Env
+    if !check_begin(t, &env, Snapshot_Input{has_live = true, live_text = src}) {
+        return
+    }
+    defer check_end(&env)
+    c       := &env.c
+    s, sok  := find_symbol(c, ANON_FILE, "S")
+    tt, tok := find_symbol(c, ANON_FILE, "T")
+    if !testing.expect(t, sok && tok) {
+        return
+    }
+    st       := decl_type(c, s)
+    start    := time.now()
+    _, found := find_field(c, st, "missing")
+    testing.expect(t, !found)
+    _ = type_members(c, st, context.temp_allocator)
+    testing.expect(t, !embeds(c, st, decl_type(c, tt)))
+    took := time.since(start)
+    testing.expectf(t, took < time.Second, "took %v", took)
 }
 
 @(test)

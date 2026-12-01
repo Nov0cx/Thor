@@ -25,6 +25,7 @@ expr_type :: proc(c: ^Checker, file: File_Id, n: odinsyntax.Syntax_Node, expecte
 expr_values :: proc(c: ^Checker, file: File_Id, n: odinsyntax.Syntax_Node, expected := INVALID_TYPE) -> Operand {
     if c.depth >= EXPR_DEPTH || n.green == nil {
         c.cut += 1
+        dep_taint(c)
         return {}
     }
     // A result is reused only outside a declaration, a binding and a cut by the depth limit.
@@ -577,7 +578,7 @@ builtin_operand :: proc(c: ^Checker, name: string) -> Operand {
     if e, is_enum := type_get(&c.table, type_base(&c.table, t)).(Enum_Type); is_enum && v.kind == .Name {
         for m in e.members {
             if m.name == v.s {
-                return {mode = .Const, type = t, value = m.value}
+                return {mode = .Const, type = t, value = enum_value(c, e.backing, m.value)}
             }
         }
     }
@@ -638,7 +639,7 @@ item_operand :: proc(c: ^Checker, sym: Symbol, builtin := false) -> Operand {
             out = {mode = .Type, type = info.type}
         } else {
             v, _ := symbol_const(c, sym, sym.file, item.value_offset, item.value_index)
-            out = {mode = .Const, type = info.type, value = v}
+            out = {mode = .Const, type = info.type, value = typed_const_value(c, info.type, v)}
         }
     }
     out.symbol = sym
@@ -668,7 +669,7 @@ local_operand :: proc(c: ^Checker, r: Resolved, at: int) -> Operand {
             return {mode = .Type, type = info.type}
         }
         v, _ := symbol_const(c, r.symbol, r.file, l.value_offset, l.value_index)
-        return {mode = .Const, type = info.type, value = v}
+        return {mode = .Const, type = info.type, value = typed_const_value(c, info.type, v)}
     case .Switch_Var:
         if t, ok := switch_clause_type(c, r.file, l, at); ok {
             return {mode = .Value, type = t}
@@ -808,17 +809,24 @@ Field_Hit :: struct {
 
 // The field `name` of a value of type `t`, through one pointer and through `using` fields.
 find_field :: proc(c: ^Checker, t: Type_Id, name: string) -> (Field_Hit, bool) {
-    return find_field_at(c, t, name, 0)
+    budget := USING_VISITS
+    return find_field_at(c, t, name, 0, &budget)
 }
 
 @(private)
 USING_DEPTH :: 8
 
+// The types one walk through `using` fields may visit; the fields of a struct that embeds itself
+// more than once fan out.
 @(private)
-find_field_at :: proc(c: ^Checker, t: Type_Id, name: string, depth: int) -> (Field_Hit, bool) {
-    if depth > USING_DEPTH {
+USING_VISITS :: 256
+
+@(private)
+find_field_at :: proc(c: ^Checker, t: Type_Id, name: string, depth: int, budget: ^int) -> (Field_Hit, bool) {
+    if depth > USING_DEPTH || budget^ <= 0 {
         return {}, false
     }
+    budget^ -= 1
     #partial switch v in type_get(&c.table, deref_base(c, t)) {
     case Struct_Type:
         for f in v.fields {
@@ -828,7 +836,7 @@ find_field_at :: proc(c: ^Checker, t: Type_Id, name: string, depth: int) -> (Fie
         }
         for f in v.fields {
             if f.is_using {
-                if hit, ok := find_field_at(c, f.type, name, depth + 1); ok {
+                if hit, ok := find_field_at(c, f.type, name, depth + 1, budget); ok {
                     return hit, true
                 }
             }
@@ -849,7 +857,7 @@ find_field_at :: proc(c: ^Checker, t: Type_Id, name: string, depth: int) -> (Fie
             }
             hit, ok = Field_Hit{a.elem, NO_FILE, -1, depth}, true
         } else {
-            hit, ok = find_field_at(c, v.elem, name, depth)
+            hit, ok = find_field_at(c, v.elem, name, depth, budget)
         }
         if !ok {
             return {}, false
@@ -998,7 +1006,11 @@ implicit_operand :: proc(c: ^Checker, name: string, expected: Type_Id, depth := 
 // The constant an enum member of type `t` gives; a member the compiler declares has no symbol.
 @(private)
 member_operand :: proc(c: ^Checker, t: Type_Id, file: File_Id, m: Enum_Member) -> Operand {
-    op := Operand{mode = .Const, type = t, value = m.value}
+    backing: Type_Id
+    if e, is_enum := type_get(&c.table, type_base(&c.table, t)).(Enum_Type); is_enum {
+        backing = e.backing
+    }
+    op := Operand{mode = .Const, type = t, value = enum_value(c, backing, m.value)}
     if m.name_offset >= 0 {
         op.symbol, op.has_symbol = field_symbol(c, file, m.name_offset), true
     }
@@ -1135,6 +1147,7 @@ symbol_const :: proc(c: ^Checker, sym: Symbol, file: File_Id, value_offset, valu
         return nil, false
     }
     enode^ = node
+    cut   := c.cut
     saved := c.enum_env
     c.enum_env = nil
     v, vok := const_eval(c, file, value)
@@ -1144,5 +1157,6 @@ symbol_const :: proc(c: ^Checker, sym: Symbol, file: File_Id, value_offset, valu
     if note_alloc(c, err) {
         entry^ = Const_Info{v, vok, node}
     }
+    cut_note(c, sym, cut, saved_frame)
     return v, vok
 }

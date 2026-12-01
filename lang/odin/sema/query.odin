@@ -79,8 +79,9 @@ operand_members :: proc(c: ^Checker, op: Operand, allocator := context.allocator
 // The fields `x.` gives for a value of type `t`, through one pointer. Fields promoted through `using`
 // follow the direct ones; a promoted name that a shallower field has is left out.
 type_members :: proc(c: ^Checker, t: Type_Id, allocator := context.allocator) -> []Member {
-    out := make([dynamic]Member, allocator)
-    collect_fields(c, t, 0, &out)
+    out    := make([dynamic]Member, allocator)
+    budget := USING_VISITS
+    collect_fields(c, t, 0, &out, &budget)
     return out[:]
 }
 
@@ -150,10 +151,11 @@ package_members :: proc(c: ^Checker, dir: string, from := NO_FILE, allocator := 
 }
 
 @(private)
-collect_fields :: proc(c: ^Checker, t: Type_Id, depth: int, out: ^[dynamic]Member) {
-    if depth > USING_DEPTH {
+collect_fields :: proc(c: ^Checker, t: Type_Id, depth: int, out: ^[dynamic]Member, budget: ^int) {
+    if depth > USING_DEPTH || budget^ <= 0 {
         return
     }
+    budget^ -= 1
     #partial switch v in type_get(&c.table, deref_base(c, t)) {
     case Struct_Type:
         for f in v.fields {
@@ -161,7 +163,7 @@ collect_fields :: proc(c: ^Checker, t: Type_Id, depth: int, out: ^[dynamic]Membe
         }
         for f in v.fields {
             if f.is_using {
-                collect_fields(c, f.type, depth + 1, out)
+                collect_fields(c, f.type, depth + 1, out, budget)
             }
         }
     case Bit_Field_Type:
@@ -175,7 +177,7 @@ collect_fields :: proc(c: ^Checker, t: Type_Id, depth: int, out: ^[dynamic]Membe
                 add_field(c, out, SOA_ARRAY_FIELDS[i], a.elem, NO_FILE, -1, depth)
             }
         } else {
-            collect_fields(c, v.elem, depth, out)
+            collect_fields(c, v.elem, depth, out, budget)
         }
         for &m in out[start:] {
             if v.kind == .Array {

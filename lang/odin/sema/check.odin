@@ -107,6 +107,7 @@ Checker :: struct {
     package_stamps: map[Package_Id]Package_Stamp,    // each package viewed
     exprs:          map[Expr_Key]Operand,            // the operands expr_values reuses
     cut:            int,                             // the times the depth limit cut an expression short
+    cut_syms:       [dynamic]Symbol,                 // the entries of decls and consts made under a cut
     cfgs:           map[Cfg_Key]^Cfg,                // built by cfg_cached, in `arena`
     scratch:        virtual.Arena,                   // temporary arrays, freed by scratch_end
     tmp:            mem.Allocator,                   // of `scratch`
@@ -207,6 +208,7 @@ checker_init :: proc(c: ^Checker, snap: ^Snapshot, universe: []Universe_Package 
     c.pending = make(map[Symbol]i32, c.alloc)
     c.consts = make(map[Symbol]Const_Info, c.alloc)
     c.evaluating = make(map[Symbol]i32, c.alloc)
+    c.cut_syms = make([dynamic]Symbol, c.alloc)
     c.files = make(map[File_Id]^File_Cache, c.alloc)
     c.packages = make(map[string]^Package_View, c.alloc)
     c.scopes = make(map[Scope_Key]^Scope_Map, c.alloc)
@@ -831,14 +833,39 @@ decl_info :: proc(c: ^Checker, sym: Symbol) -> Decl_Info {
         return {}
     }
     pnode^ = node
+    cut       := c.cut
+    saved_env := c.enum_env
+    c.enum_env = nil
     info := decl_info_uncached(c, sym)
+    c.enum_env = saved_env
     info.node = node
     delete_key(&c.pending, sym)
     _, value, _, err := map_entry(&c.decls, sym)
     if note_alloc(c, err) {
         value^ = info
     }
+    cut_note(c, sym, cut, saved)
     return info
+}
+
+// Records the memo entry of `sym` when the depth limit cut it, and drops every such entry when
+// the outermost entry ends, so a cut result is reused only inside the evaluation that made it.
+@(private)
+cut_note :: proc(c: ^Checker, sym: Symbol, cut: int, saved: i32) {
+    if c.cut != cut {
+        if _, err := append(&c.cut_syms, sym); !note_alloc(c, err) {
+            delete_key(&c.decls, sym)
+            delete_key(&c.consts, sym)
+        }
+    }
+    if saved != NO_NODE {
+        return
+    }
+    for s in c.cut_syms {
+        delete_key(&c.decls, s)
+        delete_key(&c.consts, s)
+    }
+    clear(&c.cut_syms)
 }
 
 @(private)
@@ -1589,6 +1616,8 @@ enum_type :: proc(c: ^Checker, file: File_Id, n: odinsyntax.Syntax_Node) -> Type
                 v, cok := const_eval(c, file, value)
                 if x, iok := const_to_i64(v); cok && iok {
                     next = x
+                } else if w, is_wide := v.(Wide_Int); cok && is_wide && !w.neg && w.mag <= u128(max(u64)) && basic_unsigned(c, et.backing) {
+                    next = cast(i64)u64(w.mag)
                 }
             }
         } else {
