@@ -21,7 +21,23 @@ f :: proc(a, b: int) -> int {
     moved := a
     a = 3
     _ = moved
+    h: f32 = 1
+    _ = h / 2
+    c := g()
+    for _ in 0 ..< 3 {
+        _ = c
+    }
     return twice + once
+}
+
+Point :: struct { x, y: int }
+
+k :: proc(q: Point) -> bool {
+    p := Point{1, 2}
+    if q == p {
+        return true
+    }
+    return false
 }
 `
     root := fixture(t, "refactor_inline", {{".thor/odin-analyzer.lua", ACTION_CONFIG}})
@@ -46,6 +62,20 @@ f :: proc(a, b: int) -> int {
     moved := actions_at(t, e, root, SRC, "moved :=")
     defer free_actions(&moved)
     testing.expect(t, !slice.contains(titles(&moved), "Inline variable 'moved'"), "a value whose local changes before the use is not inlined")
+
+    typed := actions_at(t, e, root, SRC, "h: f32")
+    defer free_actions(&typed)
+    got = applied(t, &typed, SRC, "Inline variable 'h'")
+    testing.expect(t, strings.contains(got, "    _ = f32(1) / 2\n"), got)
+
+    looped := actions_at(t, e, root, SRC, "c := g()")
+    defer free_actions(&looped)
+    testing.expect(t, !slice.contains(titles(&looped), "Inline variable 'c'"), "a call is not moved into a loop")
+
+    lit := actions_at(t, e, root, SRC, "p := Point")
+    defer free_actions(&lit)
+    got = applied(t, &lit, SRC, "Inline variable 'p'")
+    testing.expect(t, strings.contains(got, "    if q == (Point{1, 2}) {\n"), got)
 }
 
 @(test)
@@ -89,6 +119,8 @@ h :: proc(xs: []E) {
     }
 }
 `
+    RAW :: SRC +
+        "\nk :: proc(e: E) -> string {\n    s := \"\"\n    if e == .A {\n        s = `one\ntwo`\n    } else if e == .B {\n        s = \"b\"\n    }\n    return s\n}\n"
     root := fixture(t, "refactor_if_switch", {{".thor/odin-analyzer.lua", ACTION_CONFIG}})
     e    := engine_create()
     defer engine_destroy(e)
@@ -113,6 +145,12 @@ h :: proc(xs: []E) {
     loop := actions_at(t, e, root, SRC, "break")
     defer free_actions(&loop)
     testing.expect(t, !slice.contains(titles(&loop), "Convert to switch"), "a break out of the loop keeps the if chain")
+
+    open_chain := actions_at(t, e, root, RAW, "s = \"b\"")
+    defer free_actions(&open_chain)
+    got = applied(t, &open_chain, RAW, "Convert to switch")
+    want = "    switch e {\n    case .A:\n        s = `one\ntwo`\n    case .B:\n        s = \"b\"\n    case:\n    }\n    return s"
+    testing.expect(t, strings.contains(got, want), got)
 }
 
 // The Resolve_Action result of `command` with `answer`, the caret on the `skip`th `marker` and the

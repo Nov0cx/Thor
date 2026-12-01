@@ -98,13 +98,27 @@ breaks_out :: proc(n: odinsyntax.Syntax_Node, in_loop := false) -> bool {
     return false
 }
 
-// `text` with the indent its lines share replaced by `indent`; blank lines stay empty.
+// `text` with the indent its lines share replaced by `indent`; blank lines stay empty. The lines
+// inside a multi-line raw string stay as they are.
 @(private)
 reindent :: proc(text, indent: string) -> string {
-    lines  := strings.split_lines(text, context.temp_allocator)
+    lines    := strings.split_lines(text, context.temp_allocator)
+    verbatim := make([]bool, len(lines), context.temp_allocator)
+    for tok in odinsyntax.lex_all(text, context.temp_allocator) {
+        if tok.kind != .String || tok.len == 0 || text[tok.offset] != '`' {
+            continue
+        }
+        first := strings.count(text[:tok.offset], "\n")
+        last  := first + strings.count(text[tok.offset:tok.offset + tok.len], "\n")
+        for i in first + 1 ..= last {
+            if i < len(verbatim) {
+                verbatim[i] = true
+            }
+        }
+    }
     common := -1
-    for l in lines {
-        if strings.trim_space(l) == "" {
+    for l, i in lines {
+        if verbatim[i] || strings.trim_space(l) == "" {
             continue
         }
         n := len(l) - len(strings.trim_left(l, " \t"))
@@ -119,6 +133,10 @@ reindent :: proc(text, indent: string) -> string {
     for l, i in lines {
         if i > 0 {
             strings.write_byte(&sb, '\n')
+        }
+        if verbatim[i] {
+            strings.write_string(&sb, l)
+            continue
         }
         if strings.trim_space(l) == "" {
             continue
@@ -206,7 +224,8 @@ inline_variable :: proc(rc: ^Request_Context, m: ^odinsema.Scope_Map, caret: Car
         }
         append(&uses, r)
     }
-    if len(uses) == 0 || (len(uses) > 1 && holds_kind(value, {.Call_Expr, .Selector_Call_Expr})) {
+    ds, de := odinsyntax.node_range(decl_node)
+    if len(uses) == 0 || holds_kind(value, {.Call_Expr, .Selector_Call_Expr}) && (len(uses) > 1 || in_loop_after(rc, uses[0].start, int(ds))) {
         return
     }
     last := uses[len(uses) - 1].end
@@ -234,18 +253,65 @@ inline_variable :: proc(rc: ^Request_Context, m: ^odinsema.Scope_Map, caret: Car
     text     := src[vs:ve]
     compound := value.green.kind in
         odinsyntax.Kind_Set{.Binary_Expr, .Ternary_Expr, .Ternary_If_Expr, .Ternary_When_Expr, .Or_Else_Expr, .Or_Return_Expr, .Or_Branch_Expr}
-    specs    := make([dynamic]Edit_Spec, context.temp_allocator)
-    ds, de   := odinsyntax.node_range(decl_node)
+    lit      := value.green.kind == .Comp_Lit
+    if type_node, has_type := odinsyntax.value_decl_type(&vd); has_type {
+        text, compound = typed_text(value, text, odinsyntax.node_text(type_node)), false
+    }
+    specs := make([dynamic]Edit_Spec, context.temp_allocator)
     append(&specs, line_deletion(src, int(ds), int(de)))
     for u in uses {
         t := text
-        if compound && needs_parens(rc, u.start) {
+        if compound && needs_parens(rc, u.start) || lit && in_header(rc, u.start) {
             t = strings.concatenate({"(", text, ")"}, context.temp_allocator)
         }
         append(&specs, Edit_Spec{u.start, u.end, t})
     }
     what := "constant" if local.kind == .Const else "variable"
     push_kind_action(res, rc.req, "refactor", strings.concatenate({"Inline ", what, " '", local.name, "'"}, context.temp_allocator), ..specs[:])
+}
+
+// `text`, the value `value`, as the type `type` holds it: `T{...}` for a literal with no type, `T(v)` else.
+@(private = "file")
+typed_text :: proc(value: odinsyntax.Syntax_Node, text, type: string) -> string {
+    if cl, is_lit := odinsyntax.as_comp_lit(value); is_lit {
+        if _, has_type := odinsyntax.comp_lit_type(&cl); !has_type {
+            return strings.concatenate({type, text}, context.temp_allocator)
+        }
+    }
+    if strings.has_prefix(type, "^") || strings.has_prefix(type, "proc") {
+        return strings.concatenate({"(", type, ")(", text, ")"}, context.temp_allocator)
+    }
+    return strings.concatenate({type, "(", text, ")"}, context.temp_allocator)
+}
+
+// True when the name at `offset` is in a loop or a procedure literal that starts after `outer`.
+@(private = "file")
+in_loop_after :: proc(rc: ^Request_Context, offset, outer: int) -> bool {
+    n := node_at(rc, offset) or_return
+    for p := n.parent; p != nil && int(p.offset) > outer; p = p.parent {
+        #partial switch p.green.kind {
+        case .For_Stmt, .Range_Stmt, .Proc_Lit:
+            return true
+        }
+    }
+    return false
+}
+
+// True when the name at `offset` is in the header of a statement, where `{` would open its body.
+@(private = "file")
+in_header :: proc(rc: ^Request_Context, offset: int) -> bool {
+    n     := node_at(rc, offset) or_return
+    child := n
+    for p := n.parent; p != nil; p = p.parent {
+        #partial switch p.green.kind {
+        case .Block, .Proc_Lit, .Comp_Lit, .Paren_Expr, .Call_Expr, .Index_Expr:
+            return false
+        case .If_Stmt, .For_Stmt, .Range_Stmt, .Switch_Stmt, .Type_Switch_Stmt, .When_Stmt:
+            return child.green.kind != .Block
+        }
+        child = p
+    }
+    return false
 }
 
 @(private)
@@ -432,6 +498,8 @@ if_to_switch :: proc(rc: ^Request_Context, head: odinsyntax.Syntax_Node, res: ^l
         branches += 1
         next, has_else := odinsyntax.if_stmt_else_branch(&s)
         if !has_else {
+            strings.write_string(&sb, indent)
+            strings.write_string(&sb, "case:\n")
             break
         }
         if next.green.kind == .If_Stmt {
