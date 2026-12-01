@@ -393,6 +393,7 @@ print_comp_lit_body :: proc(pr: ^Printer, out: ^[dynamic]Doc, ks: []Node) {
     has_prev  := true
     for el in elems {
         separator(pr, &body, prev_line, has_prev, start_line(pr, el), true, el.start)
+        mark_comment_col(pr, &body, el)
         elem_doc: [dynamic]Doc
         print_expr(pr, &elem_doc, el)
         for d in elem_doc {

@@ -79,13 +79,12 @@ same_align_run :: proc(pr: ^Printer, prev_end_line, next_start_line: int) -> boo
     return expect == next_start_line
 }
 
-// Whether `n` sits on one line and a comment follows it there.
+// Whether a comment follows `n` on its last line. An item over several source
+// lines counts too, since the printer can join it; the renderer drops the column
+// of one that still prints over several lines.
 @(private)
 has_trailing_comment :: proc(pr: ^Printer, n: Node) -> bool {
     ln := end_line(pr, n)
-    if start_line(pr, n) != ln {
-        return false
-    }
     // First comment group on `ln` or later; the groups are sorted by line.
     lo, hi := 0, len(pr.comments)
     for lo < hi {
@@ -143,6 +142,14 @@ assign_comment_cols :: proc(pr: ^Printer, items: []Node) {
             }
         }
         i = end
+    }
+}
+
+// Marks the start of `item` when its trailing comment has a column stop.
+@(private)
+mark_comment_col :: proc(pr: ^Printer, out: ^[dynamic]Doc, item: Node) {
+    if id := pr.comment_cols[end_line(pr, item)]; id != 0 {
+        append(out, col_mark(id))
     }
 }
 

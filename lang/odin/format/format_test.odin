@@ -1072,6 +1072,38 @@ test_stacked_attributes_keep_their_order :: proc(t: ^testing.T) {
     expect_keeps(t, "package p\n@(private)\n@(require_results)\nf :: proc() -> int {\n\treturn 1\n}\n", "@(private)\n@(require_results)\nf ::")
 }
 
+// A declaration the printer joins onto one line gives the same comment column in both passes.
+@(test)
+test_comment_column_after_join_is_stable :: proc(t: ^testing.T) {
+    opts := default_options()
+    opts.tabs = false
+    src     := "package p\nA :: 1 // one\nLONGER :: f(\n\t2) // two\n"
+    out, ok := format(src, opts)
+    defer delete(out)
+    testing.expect(t, ok)
+    testing.expect_value(t, out, "package p\nA      :: 1    // one\nLONGER :: f(2) // two\n")
+    again, again_ok := format(out, opts)
+    defer delete(again)
+    testing.expect(t, again_ok)
+    testing.expect_value(t, again, out)
+
+    fields          := "package p\nS :: struct {\n\ta: int, // one\n\tlonger: [\n\t\t2]int, // two\n}\n"
+    first, first_ok := format(fields, opts)
+    defer delete(first)
+    testing.expect(t, first_ok)
+    second, second_ok := format(first, opts)
+    defer delete(second)
+    testing.expect(t, second_ok)
+    testing.expect_value(t, second, first)
+
+    // A declaration that stays over several lines keeps its comment where it is.
+    kept    := "package p\nA :: 1 // one\nS :: struct {\n    x: int,\n} // two\n"
+    k, k_ok := format(kept, opts)
+    defer delete(k)
+    testing.expect(t, k_ok)
+    testing.expect_value(t, k, kept)
+}
+
 // A comment between an attribute and its declaration stays there, not in the parameter list.
 @(test)
 test_comment_after_attribute_keeps_its_place :: proc(t: ^testing.T) {

@@ -21,6 +21,7 @@ print_brace_body :: proc(pr: ^Printer, out: ^[dynamic]Doc, open_line, close_line
     has_prev  := true
     for stmt in stmts {
         separator(pr, &body, prev_line, has_prev, start_line(pr, stmt), true, stmt.start)
+        mark_comment_col(pr, &body, stmt)
         printer(pr, &body, stmt)
         prev_line = end_line(pr, stmt)
         has_prev = true
@@ -284,6 +285,7 @@ print_stmt_list :: proc(pr: ^Printer, out: ^[dynamic]Doc, stmts: []Node, prev_li
             }
         }
         separator(pr, out, last_line, had_prev, start_line(pr, stmt), true, stmt.start)
+        mark_comment_col(pr, out, stmt)
         print_stmt(pr, out, stmt)
         last_line = end_line(pr, stmt)
         had_prev = true

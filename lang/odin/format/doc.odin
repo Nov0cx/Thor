@@ -23,6 +23,7 @@ Doc_Variant :: union {
     Doc_If_Break,
     Doc_Break_Parent,
     Doc_Col,
+    Doc_Col_Mark,
 }
 
 // Verbatim text with no embedded newline.
@@ -91,6 +92,12 @@ Doc_Col :: struct {
     id: int,
 }
 
+// The start of an item whose trailing comment takes the column stop `id`. That
+// Doc_Col counts only when the item printed on one line.
+Doc_Col_Mark :: struct {
+    id: int,
+}
+
 @(private)
 doc_alloc :: proc(v: Doc_Variant, allocator := context.allocator) -> Doc {
     d, err := new(Doc_Node, allocator)
@@ -129,6 +136,10 @@ align :: proc(id: int, children: []Doc, allocator := context.allocator) -> Doc {
 
 col :: proc(id: int, allocator := context.allocator) -> Doc {
     return doc_alloc(Doc_Col{id = id}, allocator)
+}
+
+col_mark :: proc(id: int, allocator := context.allocator) -> Doc {
+    return doc_alloc(Doc_Col_Mark{id = id}, allocator)
 }
 
 concat :: proc(children: []Doc, allocator := context.allocator) -> Doc {
@@ -182,7 +193,7 @@ measure_flat :: proc(d: Doc, opts: ^Options) -> (width: int, ok: bool) {
         return measure_flat_children(v.flat, opts)
     case Doc_Break_Parent:
         return 0, false
-    case Doc_Col:
+    case Doc_Col, Doc_Col_Mark:
         return 0, true
     }
     return 0, true
@@ -216,6 +227,7 @@ Render_State :: struct {
     lines:        int, // newlines written; an align cell that crossed one is never padded
     align_widths: map[int]int,
     col_widths:   map[int]int, // rightmost column of each Doc_Col id
+    col_marks:    map[int]int, // `lines` at the last Doc_Col_Mark of each id
     measuring:    bool,        // the first pass: Doc_Col records instead of padding
 }
 
@@ -335,7 +347,14 @@ render_doc :: proc(rs: ^Render_State, d: Doc, mode: Render_Mode) {
     case Doc_Break_Parent:
     // Nothing to write: it only ever changes a group's fits check.
 
+    case Doc_Col_Mark:
+        rs.col_marks[v.id] = rs.lines
+
     case Doc_Col:
+        // The item broke over lines, so its comment is not in the column.
+        if at, marked := rs.col_marks[v.id]; marked && at != rs.lines {
+            break
+        }
         if rs.measuring {
             if cur, ok := rs.col_widths[v.id]; !ok || rs.column > cur {
                 rs.col_widths[v.id] = rs.column
@@ -357,7 +376,7 @@ compute_align_widths :: proc(d: Doc, opts: ^Options, widths: ^map[int]int) -> (h
         return
     }
     switch v in d.variant {
-    case Doc_Text, Doc_Line, Doc_Hard_Line, Doc_Break_Parent:
+    case Doc_Text, Doc_Line, Doc_Hard_Line, Doc_Break_Parent, Doc_Col_Mark:
     case Doc_Col:
         has_cols = true
     case Doc_If_Break:
@@ -405,11 +424,13 @@ render :: proc(d: Doc, opts: ^Options, allocator := context.allocator) -> string
     if compute_align_widths(d, opts, &rs.align_widths) {
         // First pass: learn the column each Doc_Col id reaches, then render again.
         rs.col_widths = make(map[int]int, context.temp_allocator)
+        rs.col_marks = make(map[int]int, context.temp_allocator)
         rs.measuring = true
         render_doc(&rs, d, .Break)
         rs.measuring = false
         strings.builder_reset(&rs.sb)
         rs.column, rs.level, rs.lines = 0, 0, 0
+        clear(&rs.col_marks)
     }
     render_doc(&rs, d, .Break)
     return strings.to_string(rs.sb)

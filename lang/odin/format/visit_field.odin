@@ -245,6 +245,7 @@ print_field_brace_body :: proc(pr: ^Printer, out: ^[dynamic]Doc, open_line, clos
         if i > 0 {
             separator(pr, &body, prev_line, has_prev, start_line(pr, f), true, f.start)
         }
+        mark_comment_col(pr, &body, f)
         field_doc: [dynamic]Doc
         print_field(pr, &field_doc, f)
         for d in field_doc {
@@ -320,6 +321,7 @@ print_expr_brace_body :: proc(pr: ^Printer, out: ^[dynamic]Doc, open_line, close
         if i > 0 {
             separator(pr, &body, prev_line, has_prev, start_line(pr, ex), true, ex.start)
         }
+        mark_comment_col(pr, &body, ex)
         elem_doc: [dynamic]Doc
         print_expr(pr, &elem_doc, ex)
         for d in elem_doc {
@@ -430,6 +432,7 @@ print_bit_field_brace_body :: proc(pr: ^Printer, out: ^[dynamic]Doc, open_line, 
         if i > 0 {
             separator(pr, &body, prev_line, has_prev, start_line(pr, f), true, f.start)
         }
+        mark_comment_col(pr, &body, f)
         field_doc: [dynamic]Doc
         print_bit_field_field(pr, &field_doc, f)
         for d in field_doc {
