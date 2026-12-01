@@ -72,12 +72,11 @@ test_executable_find_on_path :: proc(t: ^testing.T) {
 // file it cannot execute.
 @(test)
 test_executable_search_skips_unstartable :: proc(t: ^testing.T) {
-    ROOT :: "bin/test/lsp_search"
-    root := ROOT
+    ROOT  :: "bin/test/lsp_search"
     early :: ROOT + "/early"
     late  :: ROOT + "/late"
-    os.remove_all(root)
-    defer os.remove_all(root)
+    _ = os.remove_all(ROOT)
+    defer os.remove_all(ROOT)
     testing.expect(t, os.make_directory_all(early) == nil)
     testing.expect(t, os.make_directory_all(late) == nil)
 
