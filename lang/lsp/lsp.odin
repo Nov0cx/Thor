@@ -422,12 +422,27 @@ client_server_defaults :: proc(c: ^Client, id: string) -> (enabled: bool, featur
 // Settings-driven on/off for one configured server, by id. False when no server
 // has that id. A disabled server answers nothing (client_servers_for) and its
 // pushes are skipped (poll) — the process itself is left running idle until the
-// workspace reloads or the app exits.
+// workspace reloads or the app exits. Turning a server off closes its documents, so
+// it holds no stale copy when it is turned on again.
 client_set_server_enabled :: proc(c: ^Client, id: string, enabled: bool) -> bool {
     for s in c.servers {
         if s.config.id == id {
+            was := server_admin_enabled(s)
             server_set_admin_enabled(s, enabled)
+            if was && !enabled && server_state(s) != .Idle {
+                server_close_all(s)
+            }
             return true
+        }
+    }
+    return false
+}
+
+// Whether the server `id` is turned on. False when no server has that id.
+client_server_enabled :: proc(c: ^Client, id: string) -> bool {
+    for s in c.servers {
+        if s.config.id == id {
+            return server_admin_enabled(s)
         }
     }
     return false

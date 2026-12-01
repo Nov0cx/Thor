@@ -866,6 +866,32 @@ test_client_closes_on_a_disabled_server :: proc(t: ^testing.T) {
     testing.expect(t, wait_sent(&f, `"method":"textDocument/didClose"`), "the disabled server never got the close")
 }
 
+// A server turned off closes its documents, so turned on again it opens the current text.
+@(test)
+test_client_reopens_after_reenable :: proc(t: ^testing.T) {
+    f: Fake
+    s := fake_server(&f, CAPS_ALL)
+    defer fake_end(&f, s)
+    c: Client
+    c.servers = make([dynamic]^Server, 0)
+    defer delete(c.servers)
+    append(&c.servers, s)
+
+    notify(&c, .Opened, SOURCE, ".fake", BUFFER, 1)
+    testing.expect(t, wait_sent(&f, `"method":"textDocument/didOpen"`), "didOpen never arrived")
+
+    testing.expect(t, client_set_server_enabled(&c, "fake", false))
+    testing.expect(t, wait_sent(&f, `"method":"textDocument/didClose"`), "turning the server off sent no close")
+
+    notify(&c, .Changed, SOURCE, ".fake", "edited_while_off", 2)
+    testing.expect(t, client_set_server_enabled(&c, "fake", true))
+    testing.expect(t, client_server_enabled(&c, "fake"))
+    notify(&c, .Opened, SOURCE, ".fake", "edited_while_off", 2)
+    testing.expect(t, wait_sent(&f, `edited_while_off`), "the server never got the current text")
+    open := fake_index(&f, `edited_while_off`)
+    testing.expect(t, open > fake_index(&f, `"method":"textDocument/didClose"`))
+}
+
 // window/showMessage reaches the queue as a Message; a second one before the take replaces the first.
 @(test)
 test_server_show_message_push :: proc(t: ^testing.T) {

@@ -122,9 +122,17 @@ thor_apply_language_settings :: proc(thor: ^Thor) {
     before   := thor_language_gate(thor)
     lang.manager_set_enabled(&thor.lang_manager, enabled)
     lang.manager_set_features(&thor.lang_manager, features)
+    server_on := false
     for id in lang.manager_gate_ids(&thor.lang_manager) {
         on, gate_features := thor_backend_gate(thor, &thor.config, id)
-        lang.manager_set_gate(&thor.lang_manager, id, on, gate_features)
+        was_on            := thor.lsp_client != nil && lsp.client_server_enabled(thor.lsp_client, id)
+        if lang.manager_set_gate(&thor.lang_manager, id, on, gate_features) && on && !was_on && thor.lsp_client != nil {
+            server_on = server_on || lsp.client_server_enabled(thor.lsp_client, id)
+        }
+    }
+    // A server turned on again closed its documents when it went off.
+    if server_on {
+        thor_remirror_open_files(thor)
     }
     after := thor_language_gate(thor)
     if after == before {

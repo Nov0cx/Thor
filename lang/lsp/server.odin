@@ -1226,6 +1226,20 @@ server_forget :: proc(s: ^Server, doc: ^Document) {
     free(doc, s.allocator)
 }
 
+// Queues a close for every document the server holds.
+@(private)
+server_close_all :: proc(s: ^Server) {
+    paths := make([dynamic]string, context.temp_allocator)
+    sync.lock(&s.docs_mutex)
+    for doc in s.docs {
+        append(&paths, strings.clone(doc.path, context.temp_allocator))
+    }
+    sync.unlock(&s.docs_mutex)
+    for path in paths {
+        server_notify(s, .Closed, path, "", 0)
+    }
+}
+
 // The protocol's goodbye: `shutdown` and then `exit`. A server that answers
 // neither is killed by conn_destroy.
 @(private)
