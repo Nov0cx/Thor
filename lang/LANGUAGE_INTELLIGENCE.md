@@ -688,7 +688,12 @@ return {
 ```
 
 - `enabled` and `features` **seed** the server's `admin_enabled` and `admin_features` at
-  `server_create`. After that the Settings panel (`language_backends`) owns them.
+  `server_create`. After that the Settings panel (`language_backends`) owns them. A server turned
+  off closes its documents (`server_close_all`); turned on again, the host sends the open files again
+  (`thor_apply_language_settings`), so it never reports against a stale copy.
+- On Windows a bare program name is found on PATH only with a `.exe`, `.cmd` or `.bat` suffix
+  (`executable_search`), so npm's extensionless sh shim never wins over its `.cmd`. POSIX skips a
+  file without the execute permission.
 - A server whose program is not found stays in the table. It never starts, goes to `.Failed`, and the
   Settings panel lists it as "not found on PATH" with its `install` command (`lsp.executable_find`
   checks without a process spawn). An entry that names no command is dropped and reported as a

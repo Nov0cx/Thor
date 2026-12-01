@@ -7,6 +7,20 @@
 - Package-wide live diagnostics no longer clear the squiggles of open files past the 64-file or 500-item limit.
 - A language server turned off in Settings no longer collects its messages until it is turned back on, and it refuses the edits it sends.
 - A save whose file another program holds open fails and keeps the old file whole, instead of writing the file in place.
+- A language server turned off and on again gets the open files again, so its diagnostics match the text.
+- Windows: a language server installed by npm starts. The `.cmd` wins over the extensionless shim beside it.
+- Linux and macOS: the PATH search for a language server skips a file that is not executable.
+- Terminal: shrinking the panel while a full-screen program runs keeps the prompt row and moves the rows above it into the history.
+- Plugins: `tree:query` stops at the call time budget, and `thor.ts.parse` refuses a source over 8 MB.
+- A one-line minified file no longer runs a line-based plugin lexer over the whole buffer.
+- A late go to definition, type definition, declaration or symbol list no longer jumps after the file changed or another tab became active.
+- An edit set that deletes or overwrites an open file with unsaved changes is refused. Undo and redo refuse it too.
+- `ctrl + z` in a buffer typed in after a rename undoes that buffer, not the rename.
+- A git clone that finishes after the git panel closed shows where it went, or why it failed.
+- The formatter gives the same comment column on a second run after it joins a declaration onto one line.
+- The formatter keeps a comment between an attribute and its declaration in place.
+- The formatter prints `for in x` and `switch in x` with one space, and `for in x` with an Allman brace parses again.
+- The Odin analyzer reads a file again when a read failed (a file locked just after a save), and keeps a package when its folder could not be listed for a moment.
 
 # 2026.11.9
 
