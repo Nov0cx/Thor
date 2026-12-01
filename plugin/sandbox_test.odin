@@ -758,6 +758,31 @@ thor.print("count=" .. tostring(#matches[1].nodes.c))`
     testing.expectf(t, strings.contains(out, "count=2"), "nodes lost: %q", out)
 }
 
+// tree:query runs its match loop in C, where the budget hook never fires; the
+// loop checks the budget itself. A source too large to parse is refused.
+@(test)
+test_ts_query_keeps_the_budget :: proc(t: ^testing.T) {
+    r: Recorder
+    recorder_init(&r)
+    defer recorder_destroy(&r)
+    m: Manager
+    recording_manager(&m, &r)
+    defer manager_destroy(&m)
+
+    big := `local tree, err = thor.ts.parse(string.rep("x", 9 * 1024 * 1024), "odin")
+thor.print("big=" .. tostring(tree) .. "," .. tostring(err))`
+    testing.expect(t, manager_load_source(&m, "big", "plugins/big", big, {}), "plugin runs")
+    out := printed(&r)
+    testing.expectf(t, strings.contains(out, "big=nil,source too large"), "a huge source was parsed: %q", out)
+
+    script := `local tree = thor.ts.parse(string.rep("x :: 1\n", 200000), "odin")
+while true do pcall(function() return tree:query("(_) @n") end) end`
+    start  := time.tick_now()
+    testing.expect(t, !manager_load_source(&m, "slow", "plugins/slow", script, {}), "the query outran its budget")
+    elapsed := time.tick_since(start)
+    testing.expectf(t, elapsed < 4 * CALL_BUDGET, "stopped at %v", elapsed)
+}
+
 // A node that outlives its tree answers nothing: a finaliser can free the tree
 // while the node is still reachable.
 @(test)

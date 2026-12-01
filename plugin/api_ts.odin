@@ -8,6 +8,7 @@ import "base:runtime"
 import "core:c"
 import "core:fmt"
 import "core:strings"
+import "core:time"
 
 import lua "vendor:lua/5.4"
 
@@ -23,6 +24,10 @@ NODE_MT :: "thor.ts.node"
 
 // Parser driving thor.ts, kept apart from the highlighter's so a plugin cannot
 // disturb the language it has loaded mid-parse.
+// The matches tree:query takes between two looks at the call budget.
+@(private)
+QUERY_BUDGET_STEP :: 256
+
 Ts_State :: struct {
     parser:   ts.Parser,
     language: ts.Language, // the grammar set on the parser
@@ -35,6 +40,8 @@ Ts_State :: struct {
     // Apart from the highlighter's cache so a plugin can neither grow it without
     // bound nor share a query set_highlights may delete.
     queries:  map[Ts_Query_Key]ts.Query,
+    // Kept across calls, so a call cut short by a Lua error does not leak it.
+    cursor:   ts.Query_Cursor,
 }
 
 // Cache key for a plugin query. Both strings are the caller's for a lookup and
@@ -72,6 +79,7 @@ Ts_Node :: struct {
 
 ts_init :: proc(m: ^Manager) {
     m.ts_state.parser = ts.parser_new()
+    m.ts_state.cursor = ts.query_cursor_new()
     treecache.init(&m.ts_state.trees, m.allocator)
     m.ts_state.queries = make(map[Ts_Query_Key]ts.Query, m.allocator)
     install_tree_metatable(m.state)
@@ -86,6 +94,10 @@ ts_destroy :: proc(m: ^Manager) {
     if m.ts_state.parser != nil {
         ts.parser_delete(m.ts_state.parser)
         m.ts_state.parser = nil
+    }
+    if m.ts_state.cursor != nil {
+        ts.query_cursor_delete(m.ts_state.cursor)
+        m.ts_state.cursor = nil
     }
 }
 
@@ -187,6 +199,11 @@ api_ts_parse :: proc "c"(L: ^lua.State) -> c.int {
 
     source  := string(lua.tostring(L, 1))
     lang_id := string(lua.tostring(L, 2))
+    if len(source) >= LARGE_SOURCE_BYTES {
+        lua.pushnil(L)
+        lua.pushstring(L, "source too large")
+        return 2
+    }
 
     lang, known := syntax.language(&m.highlighter, lang_id)
     if !known {
@@ -253,11 +270,17 @@ api_ts_parse_active :: proc "c"(L: ^lua.State) -> c.int {
     }
 
     source, _ := m.read_proc(m.host, path) // host-owned; taken over by Ts_Tree below, or freed on failure
+    if len(source) >= LARGE_SOURCE_BYTES {
+        delete(source)
+        lua.pushnil(L)
+        lua.pushstring(L, "source too large")
+        return 2
+    }
     // The highlighter's entry for this path holds a tree of the buffer's own
     // grammar. Asking it for another grammar makes the two re-parse the file
     // whole in turn, every keystroke, so a mismatch goes to the plugin cache.
-    cache     := &m.ts_state.trees
-    key       := plugin_tree_key(index, lang_id)
+    cache := &m.ts_state.trees
+    key   := plugin_tree_key(index, lang_id)
     if buffer_grammar(m, path) == lang_id {
         cache, key = &m.highlighter.trees, path
     }
@@ -392,14 +415,21 @@ tree_query :: proc "c"(L: ^lua.State) -> c.int {
         return 2
     }
 
-    cursor := ts.query_cursor_new()
-    defer ts.query_cursor_delete(cursor)
+    cursor := m.ts_state.cursor
     ts.query_cursor_exec(cursor, query, ts.tree_root_node(ud.tree))
 
     lua.createtable(L, 0, 0)
     results := lua.gettop(L)
     count: lua.Integer = 0
+    seen := 0
     for match in ts.query_cursor_next_match(cursor) {
+        // The budget hook counts Lua instructions and none run here.
+        seen += 1
+        if seen % QUERY_BUDGET_STEP == 0 && time.tick_since(m.active_start) >= CALL_BUDGET {
+            m.budget_spent = true
+            lua.pushstring(L, "plugin exceeded its time budget")
+            lua.error(L)
+        }
         if !syntax.predicates_ok(&m.highlighter, query, match, ud.source) {
             continue
         }
