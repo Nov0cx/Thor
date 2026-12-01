@@ -185,12 +185,48 @@ unused_variable_fix :: proc(rc: ^Request_Context, root: odinsyntax.Syntax_Node, 
     if values, has_values := odinsyntax.value_decl_values(&v); has_values {
         blanks := make([]string, names, context.temp_allocator)
         slice.fill(blanks, "_")
-        head := strings.concatenate({strings.join(blanks, ", ", context.temp_allocator), " = "}, context.temp_allocator)
-        push_action(res, rc.req, fmt.tprintf("Assign the value of '%s' to '_'", u.name), Edit_Spec{int(decl.offset), int(values.offset), head})
+        head  := strings.concatenate({strings.join(blanks, ", ", context.temp_allocator), " = "}, context.temp_allocator)
+        title := fmt.tprintf("Assign the value of '%s' to '_'", u.name)
+        if type, has_type := odinsyntax.value_decl_type(&v); has_type {
+            _, end := odinsyntax.node_range(odinsyntax.Syntax_Node(values))
+            text   := strings.concatenate({head, typed_values(values, odinsyntax.node_text(type))}, context.temp_allocator)
+            push_action(res, rc.req, title, Edit_Spec{int(decl.offset), int(end), text})
+            return
+        }
+        push_action(res, rc.req, title, Edit_Spec{int(decl.offset), int(values.offset), head})
         return
     }
     start, end := odinsyntax.node_range(decl^)
     push_action(res, rc.req, fmt.tprintf("Remove '%s'", u.name), line_deletion(rc.req.source, int(start), int(end)))
+}
+
+// The values of `list` converted to `type`: `[3]int{1, 2}` for a literal with no type, `T(v)` else.
+@(private = "file")
+typed_values :: proc(list: odinsyntax.Expr_List, type: string) -> string {
+    list  := list
+    sb    := strings.builder_make(context.temp_allocator)
+    it    := odinsyntax.expr_list_items(&list)
+    first := true
+    for value in odinsyntax.child_iter_next(&it) {
+        if !first {
+            strings.write_string(&sb, ", ")
+        }
+        first = false
+        text := odinsyntax.node_text(value)
+        if cl, is_lit := odinsyntax.as_comp_lit(value); is_lit {
+            if _, has_type := odinsyntax.comp_lit_type(&cl); !has_type {
+                strings.write_string(&sb, type)
+                strings.write_string(&sb, text)
+                continue
+            }
+        }
+        if strings.has_prefix(type, "^") {
+            fmt.sbprintf(&sb, "(%s)(%s)", type, text)
+        } else {
+            fmt.sbprintf(&sb, "%s(%s)", type, text)
+        }
+    }
+    return strings.to_string(sb)
 }
 
 // Removes the unused import on the caret's lines, and every unused import of the buffer.

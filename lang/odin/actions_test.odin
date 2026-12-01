@@ -192,6 +192,8 @@ f :: proc(xs: []int) {
     p, q := g()
     y: int
     for k in xs {}
+    arr: [3]int = {1, 2, 3}
+    h: f32 = 1
 }
 `
     root := fixture(t, "action_unused_var", {{".thor/odin-analyzer.lua", ACTION_CONFIG}})
@@ -206,6 +208,8 @@ f :: proc(xs: []int) {
         {"p, q", "Rename 'p' to '_'", "p, q := g()", "_, q := g()"},
         {"y: int", "Remove 'y'", "    y: int\n", ""},
         {"for k", "Rename 'k' to '_'", "for k in", "for _ in"},
+        {"arr:", "Assign the value of 'arr' to '_'", "arr: [3]int = {1, 2, 3}", "_ = [3]int{1, 2, 3}"},
+        {"h: f32", "Assign the value of 'h' to '_'", "h: f32 = 1", "_ = f32(1)"},
     }
     for c in cases {
         res     := actions_at(t, e, root, SRC, c.marker)
