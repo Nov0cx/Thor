@@ -473,8 +473,10 @@ parse_asm :: proc(p: ^Parser) -> Expr {
     }
     close(p)
     parse_results(p)
+    skip_newline_before(p, .Open_Bracket, .Open_Brace)
     if at(p) == .Open_Bracket {
         parse_asm_specs(p)
+        skip_newline_before(p, .Open_Brace)
     }
     if at(p) != .Open_Brace {
         error_here(p, .Expected_Token, .Open_Brace)
@@ -578,6 +580,11 @@ parse_asm_operand :: proc(p: ^Parser, allow_memory: bool) -> bool {
         return true
     case .Ident:
         parse_ident(p)
+        if next, _ := lookahead(p, 1); at(p) == .Period && next == .Ident {
+            bump(p)
+            parse_ident(p)
+            wrap(p, cp, .Selector_Expr)
+        }
     case .Mod:
         parse_asm_register(p)
     case .Integer, .Float, .Rune:

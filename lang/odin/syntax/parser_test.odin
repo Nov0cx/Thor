@@ -116,6 +116,44 @@ test_parse_nameless_range_allman :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_parse_asm_template_layout :: proc(t: ^testing.T) {
+    src := `package p
+
+wrapped :: asm(x: u64) -> (result: u64)
+[
+	x -> result = %rax,
+]
+{
+	inc result
+}
+
+call_c :: asm() [#clobber %rax, #volatile, #align_stack] {
+	call libc.rand
+}
+
+bare :: asm(x: u64)
+{
+	ret
+}
+`
+    o   := outline(t, src)
+    expect_kinds(t, o.top, {.Package_Decl, .Value_Decl, .Value_Decl, .Value_Decl})
+    expect_errors(t, o.errors, {})
+
+    result, err := parse(src)
+    if !testing.expect_value(t, err, nil) {
+        return
+    }
+    defer parse_destroy(&result)
+    tmpl := find_kind(result.tree.root, .Asm_Template)
+    if testing.expect(t, tmpl != nil) {
+        expect_kinds(t, node_kinds(tmpl), {.Param_List, .Result_List, .Asm_Spec_List, .Asm_Body})
+    }
+    sel := find_kind(result.tree.root, .Selector_Expr)
+    testing.expect(t, sel != nil, "call libc.rand: no selector operand")
+}
+
+@(test)
 test_recover_dangling_selector :: proc(t: ^testing.T) {
     o := outline(t, "package p\nf :: proc() {\n    a.\n    b := 1\n}\n")
     expect_kinds(t, o.block, {.Expr_Stmt, .Value_Decl})

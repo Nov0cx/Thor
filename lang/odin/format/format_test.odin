@@ -662,6 +662,35 @@ f :: proc() -> int {
 }
 
 @(test)
+test_asm_template_newlines_and_selector :: proc(t: ^testing.T) {
+    src     := `package p
+
+wrapped :: asm(x: u64) -> (result: u64)
+[
+	x -> result = %rax,
+]
+{
+	inc result
+}
+
+call_c :: asm() [#clobber %rax, #volatile, #align_stack] {
+	call libc.rand
+}
+`
+    out, ok := format(src, default_options())
+    defer delete(out)
+    if !testing.expect(t, ok, out) {
+        return
+    }
+    testing.expect(t, strings.contains(out, "call libc.rand"), out)
+    testing.expect(t, strings.contains(out, "inc result"), out)
+    out2, ok2 := format(out, default_options())
+    defer delete(out2)
+    testing.expect(t, ok2)
+    testing.expect_value(t, out2, out)
+}
+
+@(test)
 test_asm_body_keeps_comments :: proc(t: ^testing.T) {
     src     := `package p
 

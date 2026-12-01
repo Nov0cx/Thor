@@ -346,6 +346,22 @@ skip_newline :: proc(p: ^Parser) -> bool {
     return false
 }
 
+// Skips an implicit ';' when the next token is one of `kinds`.
+@(private)
+skip_newline_before :: proc(p: ^Parser, kinds: ..Token_Kind) -> bool {
+    if !at_newline(p) || p.toks[p.cur].kind == .EOF {
+        return false
+    }
+    next, _ := lookahead(p)
+    for k in kinds {
+        if next == k {
+            bump(p)
+            return true
+        }
+    }
+    return false
+}
+
 // Skips an implicit ';' that has `{`, `else` or `where` on the next line.
 @(private)
 skip_newline_for_literal :: proc(p: ^Parser) -> bool {
