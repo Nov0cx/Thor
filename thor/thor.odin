@@ -1340,14 +1340,18 @@ thor_window_drag_begin :: proc(thor: ^Thor) {
 // start puts the grabbed share of the current width under the cursor, which is
 // also right after a maximized window restores to a new width.
 @(private = "file")
-thor_window_drag_anchor :: proc(thor: ^Thor) {
+thor_window_drag_anchor :: proc(thor: ^Thor, restored := false) {
     d := &thor.window_drag
+    d.start_mouse = thor_desktop_mouse()
+    d.start_pos = d.start_mouse - {d.grab[0] * f32(platform.window_size().x), d.grab[1]}
+    // The window manager keeps the window where it is, so a restored window goes under the cursor first.
+    if restored {
+        platform.window_set_position(i32(math.round(d.start_pos.x)), i32(math.round(d.start_pos.y)))
+    }
     if thor_wm_begin_drag({}) {
         d.handed_off = true
         return
     }
-    d.start_mouse = thor_desktop_mouse()
-    d.start_pos = d.start_mouse - {d.grab[0] * f32(platform.window_size().x), d.grab[1]}
     d.anchored = true
 }
 
@@ -1370,7 +1374,7 @@ thor_window_drag_move :: proc(thor: ^Thor) {
     }
     // The restored size lands a frame after the toggle.
     if !d.anchored {
-        thor_window_drag_anchor(thor)
+        thor_window_drag_anchor(thor, restored = true)
         return
     }
     t      := window_drag_target(d.start_pos, d.start_mouse, thor_desktop_mouse())

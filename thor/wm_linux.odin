@@ -9,14 +9,13 @@ import "core:log"
 
 import "vendor:x11/xlib"
 
-import "../platform"
-
 // GLFW's own connection, in raylib's static library. The pointer grab of a
 // press belongs to this connection, so only it can release the grab.
 @(default_calling_convention = "c")
 foreign _ {
-    glfwGetX11Display :: proc() -> ^xlib.Display ---
-    glfwGetX11Window  :: proc(window: rawptr) -> xlib.Window ---
+    glfwGetCurrentContext :: proc() -> rawptr ---
+    glfwGetX11Display     :: proc() -> ^xlib.Display ---
+    glfwGetX11Window      :: proc(window: rawptr) -> xlib.Window ---
 }
 
 @(private = "file")
@@ -61,18 +60,26 @@ Wm_State :: struct {
 wm_state: Wm_State
 
 @(private = "file")
+x11_missing_logged: bool
+
+// GLFW's display and the X11 window of Thor. raylib's own handle is the X11 window, not the GLFWwindow, so the GLFWwindow comes from the current context.
+@(private = "file")
 thor_x11 :: proc() -> (display: ^xlib.Display, window: xlib.Window, ok: bool) {
-    // raylib's window handle on Linux is the GLFWwindow, not the X11 window.
-    handle := platform.window_native_handle()
-    if handle == nil {
+    handle := glfwGetCurrentContext()
+    if handle != nil {
+        display = glfwGetX11Display()
+    }
+    if display != nil {
+        window = glfwGetX11Window(handle)
+    }
+    if window == 0 {
+        if !x11_missing_logged {
+            x11_missing_logged = true
+            log.warn("No X11 window found; Thor moves the window itself.")
+        }
         return nil, 0, false
     }
-    display = glfwGetX11Display()
-    if display == nil {
-        return nil, 0, false
-    }
-    window = glfwGetX11Window(handle)
-    return display, window, window != 0
+    return display, window, true
 }
 
 // Whether the window manager lists _NET_WM_MOVERESIZE in _NET_SUPPORTED. Asked once.
