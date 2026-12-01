@@ -571,6 +571,7 @@ main :: proc() {
 	_ = zork_four
 	// thor:ignored is not a marker
 	_ = zork_five
+	// thor:ignore name/voilà
 }
 `
     res := live_check(e, src, root, fixture_path(root, "app/main.odin"))
@@ -586,6 +587,7 @@ main :: proc() {
             {"name/bogus", "Unknown diagnostic id 'name/bogus'", 0},
             {"zork_four", "Undeclared name: zork_four", 0},
             {"zork_five", "Undeclared name: zork_five", 0},
+            {"name/voilà", "Unknown diagnostic id 'name/voilà'", 0},
         },
     )
     codes := []string{"name/redeclared", "name/undeclared", "name/private", "", "name/undeclared", "name/undeclared"}

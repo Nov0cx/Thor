@@ -13,10 +13,10 @@ import odinsyntax "syntax"
 @(private)
 trimmed_selection :: proc(src: string, lo, hi: int) -> (int, int) {
     lo, hi := lo, hi
-    for lo < hi && strings.is_space(rune(src[lo])) {
+    for lo < hi && is_space_byte(src[lo]) {
         lo += 1
     }
-    for hi > lo && strings.is_space(rune(src[hi - 1])) {
+    for hi > lo && is_space_byte(src[hi - 1]) {
         hi -= 1
     }
     return lo, hi

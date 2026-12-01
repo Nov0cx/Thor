@@ -6,6 +6,12 @@ import "core:strings"
 
 import lang ".."
 
+// True when `b` is ASCII white space; a UTF-8 continuation byte is not.
+@(private)
+is_space_byte :: proc(b: u8) -> bool {
+    return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\v' || b == '\f'
+}
+
 // One replacement of [start, end) of the request's buffer.
 @(private)
 Edit_Spec :: struct {

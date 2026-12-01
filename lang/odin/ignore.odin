@@ -173,7 +173,7 @@ apply_ignores :: proc(rc: ^Request_Context, report: ^lang.Diagnostic_Report) {
     resize(&report.items, kept)
     for offset in unknown {
         end := offset
-        for end < len(src) && !strings.is_space(rune(src[end])) {
+        for end < len(src) && !is_space_byte(src[end]) {
             end += 1
         }
         message := fmt.aprintf("Unknown diagnostic id '%s'", src[offset:end])
@@ -215,7 +215,7 @@ read_ignore :: proc(src: string, start, end: int, out: ^[dynamic]Ignore, unknown
     case:
         return
     }
-    if body != "" && !strings.is_space(rune(body[0])) {
+    if body != "" && !is_space_byte(body[0]) {
         return
     }
     ids           := make([dynamic]string, context.temp_allocator)
@@ -227,7 +227,7 @@ read_ignore :: proc(src: string, start, end: int, out: ^[dynamic]Ignore, unknown
             break
         }
         n := 0
-        for n < len(rest) && !strings.is_space(rune(rest[n])) {
+        for n < len(rest) && !is_space_byte(rest[n]) {
             n += 1
         }
         id := rest[:n]

@@ -1,7 +1,6 @@
 // Selection ranges: the syntax ranges around the caret or selection, innermost first.
 package odin
 
-import "core:strings"
 
 import lang ".."
 import odinsyntax "syntax"
@@ -53,10 +52,10 @@ selection_range :: proc(e: ^Engine, req: ^lang.Request, res: ^lang.Result) {
 @(private = "file")
 add_range :: proc(res: ^lang.Result, text: string, start, end: int) {
     start, end := start, end
-    for start < end && strings.is_space(rune(text[start])) {
+    for start < end && is_space_byte(text[start]) {
         start += 1
     }
-    for end > start && strings.is_space(rune(text[end - 1])) {
+    for end > start && is_space_byte(text[end - 1]) {
         end -= 1
     }
     if start >= end {

@@ -3,6 +3,7 @@ package odin
 import "core:os"
 import "core:strings"
 import "core:testing"
+import "core:unicode/utf8"
 
 import lang ".."
 
@@ -190,6 +191,26 @@ test_implementations_embedding_types :: proc(t: ^testing.T) {
     res := ask(e, .Implementations, TYPES_SRC, "Base ::")
     defer free_result(&res)
     expect_names(t, &res, {"Named"})
+}
+
+// A range never ends inside a code point: `à` ends in the byte 0xA0.
+@(test)
+test_selection_range_utf8 :: proc(t: ^testing.T) {
+    e := engine_create()
+    defer engine_destroy(e)
+
+    src := "package demo\n\nf :: proc() {\n\tvoilà := 1\n\t_ = voilà\n}\n"
+    res := ask(e, .Selection_Range, src, "voilà :=")
+    defer free_result(&res)
+    testing.expect(t, res.ok)
+    if !testing.expect(t, len(res.ranges) > 0) {
+        return
+    }
+    at := strings.index(src, "voilà :=")
+    testing.expect_value(t, res.ranges[0], lang.Text_Range{at, at + len("voilà")})
+    for r in res.ranges {
+        testing.expectf(t, utf8.valid_string(src[r.start:r.end]), "range %v splits a code point", r)
+    }
 }
 
 @(test)
