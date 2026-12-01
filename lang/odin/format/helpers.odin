@@ -123,6 +123,11 @@ print_stmt_prefix :: proc(pr: ^Printer, out: ^[dynamic]Doc, ks: []Node) -> (rest
         #partial switch k.kind {
         case .Attribute:
             print_attribute(pr, out, k)
+            // A comment before the next child stays here, not in the next list.
+            if i + 1 < len(ks) {
+                next := ks[i + 1]
+                flush_before(pr, out, end_line(pr, k), true, start_line(pr, next), true, next.start)
+            }
             append(out, hard_line(0))
         case .Directive:
             if after_label {

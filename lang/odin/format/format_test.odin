@@ -1072,6 +1072,19 @@ test_stacked_attributes_keep_their_order :: proc(t: ^testing.T) {
     expect_keeps(t, "package p\n@(private)\n@(require_results)\nf :: proc() -> int {\n\treturn 1\n}\n", "@(private)\n@(require_results)\nf ::")
 }
 
+// A comment between an attribute and its declaration stays there, not in the parameter list.
+@(test)
+test_comment_after_attribute_keeps_its_place :: proc(t: ^testing.T) {
+    expect_keeps(t, "package p\n@(private)\n// doc\nfoo :: proc(x: int) {}\n", "@(private)\n// doc\nfoo :: proc(x: int)")
+    expect_keeps(t, "package p\n@(private) // why\nfoo :: proc(x: int) {}\n", "@(private) // why\nfoo :: proc(x: int)")
+    expect_keeps(
+        t,
+        "package p\n@(private)\n// one\n@(require_results)\n// two\nf :: proc() -> int {\n\treturn 1\n}\n",
+        "@(private)\n// one\n@(require_results)\n// two\nf ::",
+    )
+    expect_keeps(t, "package p\nf :: proc() {\n\t@(static)\n\t// count\n\tn: int\n}\n", "@(static)\n\t// count\n\tn: int")
+}
+
 @(test)
 test_comment_before_first_member_keeps_its_line :: proc(t: ^testing.T) {
     expect_keeps(t, "package p\nFoo :: struct {\n\t// first\n\tx: int,\n}\n", "struct {\n\t// first\n\tx: int,")
