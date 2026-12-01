@@ -191,38 +191,43 @@ file_refresh :: proc(snap: ^Snapshot, slot: ^File_Slot) {
         slot.stat_epoch = snap.epoch
         return
     }
-    file_load(snap, slot, modtime, size)
+    loaded := file_load(snap, slot, modtime, size)
     slot.stamped = true
     slot.exists = true
-    slot.modtime = modtime
+    // A failed read (a sharing violation just after a save) matches no stamp, so the next refresh reads again.
+    slot.modtime = loaded ? modtime : -1
     slot.size = size
     slot.stat_epoch = snap.epoch
 }
 
 // Reads and parses a file into new disk memos. A file under the Odin root takes its tree from the
 // tree cache when the stamp matches, a workspace file from the workspace cache when its content hash
-// does, and either leaves the parse to db_parse. A file that cannot be read keeps none.
+// does, and either leaves the parse to db_parse. A file that cannot be read keeps none and returns false.
 @(private = "file")
-file_load :: proc(snap: ^Snapshot, slot: ^File_Slot, modtime, size: i64) {
-    db := snap.db
+file_load :: proc(snap: ^Snapshot, slot: ^File_Slot, modtime, size: i64) -> (loaded: bool) {
+    db  := snap.db
+    had := slot.disk != nil
     file_slot_drop_disk(db, slot)
-    rev    := next_revision(db)
+    // A retry that fails again changes nothing, so it takes no revision.
+    defer if !loaded && had {
+        next_revision(db)
+    }
     stable := key_stable(snap, slot.key)
     if stable {
         if tree, lines, hit := cache_take(db, slot.key, modtime, size); hit {
             if data := file_data_wrap(db, tree, lines); data != nil {
                 stat_add(&db.stats.cache_hits)
-                file_set_disk(slot, data, rev)
+                file_set_disk(slot, data, next_revision(db))
                 if sync.atomic_load(&slot.holders) == 0 {
                     lru_touch_locked(db, &db.loose, u32(slot.id))
                 }
-                return
+                return true
             }
         }
     }
     text, ok := db.read(slot.path, db.allocator)
     if !ok {
-        return
+        return false
     }
     stat_add(&db.stats.reads)
     sum, n := i64(hash.fnv64a(transmute([]byte)text)), i64(len(text))
@@ -231,26 +236,26 @@ file_load :: proc(snap: ^Snapshot, slot: ^File_Slot, modtime, size: i64) {
             if data := file_data_wrap(db, tree, lines); data != nil {
                 delete(text, db.allocator)
                 stat_add(&db.stats.ws_hits)
-                file_set_disk(slot, data, rev)
+                file_set_disk(slot, data, next_revision(db))
                 if sync.atomic_load(&slot.holders) == 0 {
                     lru_touch_locked(db, &db.loose, u32(slot.id))
                 }
-                return
+                return true
             }
         }
     }
     parsed, perr := odinsyntax.parse(text, db.allocator)
     delete(text, db.allocator)
     if perr != nil {
-        return
+        return false
     }
     stat_add(&db.stats.parses)
     data := file_data_new(db, parsed)
     if data == nil {
         odinsyntax.parse_destroy(&parsed, db.allocator)
-        return
+        return false
     }
-    file_set_disk(slot, data, rev)
+    file_set_disk(slot, data, next_revision(db))
     if stable {
         cache_put(db, slot.key, modtime, size, data.tree, data.lines)
     } else {
@@ -265,6 +270,7 @@ file_load :: proc(snap: ^Snapshot, slot: ^File_Slot, modtime, size: i64) {
     if sync.atomic_load(&slot.holders) == 0 {
         lru_touch_locked(db, &db.loose, u32(slot.id))
     }
+    return true
 }
 
 // Makes `data` the disk data of a slot read at revision `rev`. The caller holds the slot.

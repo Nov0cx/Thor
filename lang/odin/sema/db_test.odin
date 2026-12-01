@@ -131,6 +131,55 @@ test_db_stat_refresh :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
+fail_reads: bool
+
+@(private = "file")
+read_flaky :: proc(path: string, allocator: mem.Allocator) -> (string, bool) {
+    if sync.atomic_load(&fail_reads) {
+        return "", false
+    }
+    return read_plain(path, allocator)
+}
+
+// A read that fails (a sharing violation just after a save) is tried again by the next snapshot.
+@(test)
+test_db_failed_read_retries :: proc(t: ^testing.T) {
+    dir, ok := fixture(t, "flaky")
+    if !ok {
+        return
+    }
+    defer os.remove_all(dir)
+    path := put(t, dir, "a.odin", "package p\n\nx :: 1\n")
+    db: Db
+    db_init(&db, read_flaky)
+    defer db_destroy(&db)
+
+    sync.atomic_store(&fail_reads, true)
+    snap: Snapshot
+    if !begin(t, &db, &snap) {
+        return
+    }
+    testing.expect(t, db_file(&snap, db_file_id(&snap, path)) == nil)
+    snapshot_end(&snap)
+    revision := sync.atomic_load(&db.revision)
+
+    if !begin(t, &db, &snap) {
+        return
+    }
+    testing.expect(t, db_file(&snap, db_file_id(&snap, path)) == nil)
+    snapshot_end(&snap)
+    testing.expect_value(t, sync.atomic_load(&db.revision), revision)
+
+    sync.atomic_store(&fail_reads, false)
+    if !begin(t, &db, &snap) {
+        return
+    }
+    defer snapshot_end(&snap)
+    testing.expect(t, db_file(&snap, db_file_id(&snap, path)) != nil)
+    testing.expect(t, has_name(db_package(&snap, db_package_id(&snap, dir)), "x"))
+}
+
+@(private = "file")
 fake_now: i64
 
 @(private = "file")
