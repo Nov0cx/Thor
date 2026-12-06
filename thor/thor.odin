@@ -208,6 +208,8 @@ Thor :: struct {
     // Panels plugins built (thor.panel) and the two docks holding them. A dock
     // shows only while one of its panels does (see plugin_panel.odin).
     plugin_panels:                 [dynamic]^Plugin_Panel,
+    // Canvas records a re-render dropped. The last draw list can still point at them, so they are freed before the next frame.
+    retired_canvases:              [dynamic]^Plugin_Panel_Canvas, // owned
     // Plugins held until the user allows the permissions they ask for, and the
     // prompt that asks for one source of them (see plugin_trust.odin).
     plugin_requests:               [dynamic]Plugin_Request,
@@ -1062,6 +1064,7 @@ run :: proc(thor: ^Thor) {
         // Loom builds the tree from the state above and hands back a draw list;
         // the backend is the only thing below that knows about raylib.
         // Loom runs the build again while a pass changes what the last one laid out.
+        thor_free_retired_canvases(thor)
         input := render.poll_input(&thor.backend)
         thor.frame_pass = 0
         for ui.frame(input) {
@@ -1237,6 +1240,8 @@ shutdown :: proc(thor: ^Thor) {
     delete(thor.plugin_buttons)
     thor_clear_plugin_panels(thor)
     delete(thor.plugin_panels)
+    thor_free_retired_canvases(thor)
+    delete(thor.retired_canvases)
     thor_clear_plugin_requests(thor)
     delete(thor.plugin_requests)
     delete(thor.plugin_setting_target)

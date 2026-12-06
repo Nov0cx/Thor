@@ -126,15 +126,25 @@ thor_plugin_dock_visible :: proc(thor: ^Thor, dock: Plugin_Dock) -> bool {
     return false
 }
 
-// Frees the rendered node tree and the canvas records that went with it.
+// Frees the rendered node tree and retires the canvas records that went with it.
 @(private = "file")
 thor_clear_plugin_panel :: proc(p: ^Plugin_Panel) {
     plugin_free_nodes(p.nodes)
     p.nodes = nil
     for canvas in p.canvases {
-        free(canvas)
+        // The draw callback reads the record; a retired one draws nothing.
+        canvas.action = -1
+        append(&p.thor.retired_canvases, canvas)
     }
     clear(&p.canvases)
+}
+
+// Frees the canvas records retired since the last frame was drawn.
+thor_free_retired_canvases :: proc(thor: ^Thor) {
+    for canvas in thor.retired_canvases {
+        free(canvas)
+    }
+    clear(&thor.retired_canvases)
 }
 
 // Drops every panel plugins built.
