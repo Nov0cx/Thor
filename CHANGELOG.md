@@ -3,6 +3,17 @@
 - Thor builds with the current Odin nightly on Windows, Linux and macOS.
 - Odin analyzer: an `asm` template with its spec list or body on the next line parses, and so does a package-qualified operand like `call libc.rand`.
 - Odin analyzer: a call to an `asm` template has the result types of the template, so hover, completion and type checks see them.
+- Windows: `thor.com` comes with `thor.exe`. `thor fmt`, `thor --version` and `thor --wait` from `cmd` or PowerShell show their output and give their exit code, and `thor <folder>` returns at once.
+- The git status letter in the explorer no longer sits under the scroll bar.
+- The welcome page centres the logo, the title and the line below it.
+- Ctrl+S on a second file while a format on save runs waits for it, instead of cancelling the first file's format and save.
+- A failed manual update check keeps the update button of an update found before it.
+- Linux and macOS: a file that gets shorter while it loads no longer crashes the editor.
+- HTML: the body of `<script>` and `<style>` stays plain, so a quote in it no longer colours the rest of the file.
+- YAML: the body of a `|` or `>` block scalar colours as a string, and `# note` in it is not a comment.
+- TOML: a line inside a multi-line array that starts with `[` is no longer a table header.
+- TOML, YAML, INI, `.env` and Dockerfile: `\"` inside a double-quoted string does not end it.
+- Dockerfile, `.env` and INI: a `#` inside a value, as in `URL=http://x/#frag`, is no longer a comment.
 
 # 2026.12.0
 
