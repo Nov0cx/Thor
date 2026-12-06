@@ -138,7 +138,10 @@ thor_check_for_updates :: proc(thor: ^Thor, manual: bool) {
         return
     }
     thor.update_inflight = true
-    thor.update_state = .Checking
+    // A found update keeps its button while the check runs.
+    if thor.update_state == .Idle {
+        thor.update_state = .Checking
+    }
 
     job := new(Update_Job)
     job.owner = thor
@@ -273,7 +276,10 @@ thor_apply_update_check :: proc(thor: ^Thor, job: ^Update_Job) {
             thor_flash_status(thor, update.status_message(.Up_To_Date))
         }
     case:
-        thor.update_state = .Idle
+        // A failed check says nothing about an update found before it.
+        if thor.update_state == .Checking {
+            thor.update_state = .Idle
+        }
         // A transient failure must not eat the day's slot, so only a real
         // answer from GitHub moves the throttle forward.
         if job.status != .No_Network && job.status != .Rate_Limited && job.status != .Cancelled {
