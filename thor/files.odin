@@ -1056,12 +1056,27 @@ thor_is_model_path :: proc(name: string) -> bool {
     return false
 }
 
+// Largest model file loaded on the main thread.
+MODEL_MAX_BYTES :: 64 * 1024 * 1024
+
 // Uploads a model file to GPU meshes on the main thread. raylib resolves the
 // materials and textures relative to the path it is given, so the absolute path
 // matters here (Thor's working directory is the executable, not the workspace).
 // On failure the tab shows the load-failed placeholder, matching a bad image.
 @(private = "file")
 thor_load_model :: proc(file: ^Open_File) {
+    // The upload blocks the frame, so a model past MODEL_MAX_BYTES opens as bytes.
+    info, stat_err := os.stat(file.path, context.temp_allocator)
+    if stat_err != nil {
+        file.load_failed = true
+        log.warnf("Could not stat model %q: %v", file.path, stat_err)
+        return
+    }
+    if info.size > MODEL_MAX_BYTES {
+        file.load_failed = true
+        log.warnf("Model %q is %d bytes, over the %d byte limit", file.path, info.size, MODEL_MAX_BYTES)
+        return
+    }
     model, ok := platform.model_load(file.path)
     if !ok {
         file.load_failed = true
