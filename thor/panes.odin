@@ -440,12 +440,14 @@ thor_pane_global_key :: proc(thor: ^Thor, event: ui.Key_Event) -> bool {
     for bind, pane in thor.focus_pane_keys {
         if thor_digit_bind_matches(bind, event, thor.chord_lead) {
             thor_focus_pane(thor, pane)
+            thor_note_action(thor, fmt.tprintf("focus_pane_%d", pane + 1))
             return true
         }
     }
     for bind, pane in thor.file_to_pane_keys {
         if thor_digit_bind_matches(bind, event, thor.chord_lead) {
             thor_file_to_pane(thor, pane)
+            thor_note_action(thor, fmt.tprintf("file_to_pane_%d", pane + 1))
             return true
         }
     }

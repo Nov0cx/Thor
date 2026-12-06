@@ -1,8 +1,10 @@
 package thor
 
+import "core:os"
 import "core:strings"
 import "core:testing"
 
+import "../lang"
 import "../setting"
 import ui "../vendor/loom/loom"
 
@@ -92,6 +94,46 @@ test_tutorial_note_action_advances :: proc(t: ^testing.T) {
     thor_tutorial_stop(thor)
     thor_note_action(thor, "select_word")
     testing.expect(t, !thor.tutorial.running, "a stopped tutorial stays stopped")
+}
+
+// Ctrl+Z of a cross-file edit set counts as the Undo step.
+@(test)
+test_tutorial_undo_of_edit_set_advances :: proc(t: ^testing.T) {
+    PATH :: "thor_tutorial_undo.tmp"
+    testing.expect(t, os.write_entire_file(PATH, "alpha :: 1\n") == nil, "could not create test file")
+    defer thor_remove_settled(PATH)
+
+    thor := new(Thor)
+    defer free(thor)
+    defer thor_clear_edit_undo(thor)
+    defer thor_clear_edit_redo(thor)
+    defer delete(thor.status_message)
+
+    edits            := []lang.Text_Edit{{path = PATH, start = 0, end = 5, old_text = "alpha", new_text = "gamma"}}
+    _, _, ok, reason := thor_apply_edits(thor, edits, "", 0)
+    if !testing.expectf(t, ok, "apply refused the edits: %s", reason) {
+        return
+    }
+
+    chapter := chapter_index("editing")
+    if !testing.expect(t, chapter >= 0, "the editing chapter exists") {
+        return
+    }
+    undo_step := -1
+    for step, i in TUTORIAL_CHAPTERS[chapter].steps {
+        if step.title == "Undo" {
+            undo_step = i
+        }
+    }
+    if !testing.expect(t, undo_step >= 0, "the editing chapter has an Undo step") {
+        return
+    }
+    thor.tutorial.running = true
+    thor.tutorial.chapter = chapter
+    thor.tutorial.step = undo_step
+
+    testing.expect(t, thor_global_key(thor, {key = .Z, mods = {.Ctrl}, action = .Repeat}), "ctrl+z took the edit set")
+    testing.expect_value(t, thor.tutorial.step, undo_step + 1)
 }
 
 // A bound action shows its chord, an unbound one the palette command that runs it.

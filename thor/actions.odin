@@ -351,13 +351,16 @@ thor_global_undo_redo :: proc(thor: ^Thor, event: ui.Key_Event) -> bool {
     case .Z:
         if (.Shift in event.mods) {
             if thor_redo_last_edits(thor) {
+                thor_note_action(thor, "redo")
                 return true
             }
         } else if thor_undo_last_edits(thor) {
+            thor_note_action(thor, "undo")
             return true
         }
     case .Y:
         if thor_redo_last_edits(thor) {
+            thor_note_action(thor, "redo")
             return true
         }
     }

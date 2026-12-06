@@ -2114,7 +2114,7 @@ thor_create_resource :: proc(path: string, overwrite, ignore_if_exists: bool) ->
             return false, "the target already exists"
         }
     }
-    if err := os.write_entire_file(path, []byte{}); err != nil {
+    if err := atomicfile.write(path, []byte{}); err != nil {
         return false, "could not create the file"
     }
     return true, ""

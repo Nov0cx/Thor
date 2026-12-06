@@ -351,19 +351,19 @@ thor_peek_view :: proc(thor: ^Thor, outer: ^editview.Editor, pane_rect: ui.Rect)
                     props = {color = thor.theme.muted_color, font_size = tk_type_size(f32(outer.font_size), .Small)},
                 },
             )
-            if ui.button("<", {key = "peek_prev"}).clicked {
+            if thor_text_button(thor, "<", {key = "peek_prev"}).clicked {
                 thor_peek_select(thor, (peek.index + len(peek.targets) - 1) % len(peek.targets))
             }
-            if ui.button(">", {key = "peek_next"}).clicked {
+            if thor_text_button(thor, ">", {key = "peek_next"}).clicked {
                 thor_peek_select(thor, (peek.index + 1) % len(peek.targets))
             }
         }
         ui.leaf({key = "peek_fill", props = {w = ui.Grow(1)}})
-        if ui.button("Open", {key = "peek_open"}).clicked {
+        if thor_text_button(thor, "Open", {key = "peek_open"}).clicked {
             thor_peek_open_target(thor)
             return
         }
-        if ui.button("x", {key = "peek_close"}).clicked {
+        if thor_text_button(thor, "x", {key = "peek_close"}).clicked {
             thor_peek_close(thor)
             return
         }

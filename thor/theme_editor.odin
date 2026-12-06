@@ -704,7 +704,7 @@ theme_color_row :: proc(thor: ^Thor, index: int) {
             thor_theme_reset_color(thor, index)
         }
     } else {
-        ui.spacer(ui.Px(24), {key = "reset-gap", props = {h = ui.Px(tk_h(.Row))}})
+        ui.spacer(ui.Px(tk_w(.Icon)), {key = "reset-gap", props = {h = ui.Px(tk_h(.Row))}})
     }
     ui.end()
     thor_tip(thor, it.id, entry.hint)
@@ -955,7 +955,7 @@ theme_preview :: proc(thor: ^Thor, p: ^theme.Theme) {
                 },
             )
             preview_part(thor, "number", fmt.tprintf("%d", n + 1), p.disabled, {}, "disabled", w = 34, align_end = true)
-            ui.spacer(ui.Px(12), {key = "gutter", props = {h = ui.Px(1)}})
+            ui.spacer(ui.Px(tk_sp(.L)), {key = "gutter", props = {h = ui.Px(1)}})
             for token, k in line {
                 ui.push_id_int(i64(k))
                 bg := ui.Color{}

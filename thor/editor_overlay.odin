@@ -263,7 +263,7 @@ thor_completion_card :: proc(thor: ^Thor, editor: ^editview.Editor) {
             },
         )
         if candidate.note != "" {
-            note_x := tk_sp(.M) + f32(font.measure(candidate.text, editor.font_size, "")) + 12
+            note_x := tk_sp(.M) + f32(font.measure(candidate.text, editor.font_size, "")) + tk_sp(.L)
             ui.leaf(
                 {
                     key = "note",
