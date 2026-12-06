@@ -39,7 +39,7 @@ find_disagreements :: proc(native, compiler: []lang.Diagnostic, path: string) ->
 
 @(private = "file")
 comparable :: proc(d: lang.Diagnostic, path: string) -> bool {
-    return d.severity == .Error && !d.lint && paths_equal(d.path, path)
+    return d.severity == .Error && !d.lint && lang.path_equal(d.path, path)
 }
 
 @(private = "file")

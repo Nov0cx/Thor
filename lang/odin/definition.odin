@@ -466,7 +466,7 @@ pkg_file_score :: proc(stem, pkg: string) -> int {
     score  := 0
     n      := min(len(stem), len(pkg))
     prefix := 0
-    for prefix < n && ascii_lower(stem[prefix]) == ascii_lower(pkg[prefix]) {
+    for prefix < n && lang.ascii_lower(stem[prefix]) == lang.ascii_lower(pkg[prefix]) {
         prefix += 1
     }
     score += prefix * 8
@@ -476,7 +476,7 @@ pkg_file_score :: proc(stem, pkg: string) -> int {
         if qi >= len(pkg) {
             break
         }
-        if ascii_lower(stem[i]) == ascii_lower(pkg[qi]) {
+        if lang.ascii_lower(stem[i]) == lang.ascii_lower(pkg[qi]) {
             score += 2 + streak
             streak += 1
             qi += 1
@@ -489,11 +489,6 @@ pkg_file_score :: proc(stem, pkg: string) -> int {
     }
     score -= abs(len(stem) - len(pkg)) / 4
     return score
-}
-
-@(private = "file")
-ascii_lower :: proc(c: u8) -> u8 {
-    return c >= 'A' && c <= 'Z' ? c + 32 : c
 }
 
 // The Odin root: ODIN_ROOT from the environment, else what `odin root` prints, else the root the

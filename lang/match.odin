@@ -23,7 +23,7 @@ symbol_matches :: proc(query, name: string) -> bool {
     return q == len(query)
 }
 
-@(private)
+// The ASCII lower case of `c`; other bytes stay.
 ascii_lower :: proc(c: u8) -> u8 {
     if c >= 'A' && c <= 'Z' {
         return c + ('a' - 'A')

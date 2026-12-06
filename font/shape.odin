@@ -370,6 +370,7 @@ tab_stop :: proc(pen, cell: f32) -> f32 {
 // Shapes one line as a single left-to-right Latin run; the returned slice is
 // valid until the next shape_line call. The draw path uses shape_place_line,
 // which itemizes the line by script and direction first.
+@(private)
 shape_line :: proc(family: ^Font_Family, line: string) -> ([^]hb.glyph_info_t, int) {
     infos, glyph_count := shape_line_run(family, line, whole_run(line))
     return infos, cast(int)glyph_count

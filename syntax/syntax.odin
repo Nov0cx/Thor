@@ -529,7 +529,6 @@ is_ignored_capture :: proc(name: string) -> bool {
 }
 
 // Leading component of a capture name ("type.builtin" -> "type").
-@(private)
 capture_head :: proc(name: string) -> string {
     if dot := strings.index_byte(name, '.'); dot >= 0 {
         return name[:dot]

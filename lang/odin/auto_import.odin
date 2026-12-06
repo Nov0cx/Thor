@@ -12,6 +12,7 @@ import "core:sync"
 import "core:thread"
 import "core:time"
 
+import lang ".."
 import odinsema "sema"
 
 // Longest time the known packages go without a walk, so a package made since then is found.
@@ -295,11 +296,7 @@ same_dir :: proc(a, b: string) -> bool {
     if ea != nil || eb != nil {
         return false
     }
-    when ODIN_OS == .Windows {
-        return strings.equal_fold(ca, cb)
-    } else {
-        return ca == cb
-    }
+    return lang.path_equal(ca, cb)
 }
 
 // Where `import "<path>"` goes in the request's buffer and the text to insert there: after its last

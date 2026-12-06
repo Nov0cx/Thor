@@ -155,7 +155,7 @@ decl_symbol :: proc(ctx: ^Request_Context, path: string, decl: int) -> (odinsema
         return {}, false
     }
     file := ctx.live.id
-    if path != ctx.req.path {
+    if !lang.path_equal(path, ctx.req.path) {
         file = odinsema.db_file_id(&ctx.snap, path)
         if file == odinsema.NO_FILE {
             return {}, false
@@ -392,7 +392,7 @@ attach_symbol :: proc(ctx: ^Request_Context, t: ^Ref_Target) {
         return
     }
     file := ctx.live.id
-    if t.path != ctx.req.path {
+    if !lang.path_equal(t.path, ctx.req.path) {
         file = odinsema.db_file_id(&ctx.snap, t.path)
         if file == odinsema.NO_FILE {
             return

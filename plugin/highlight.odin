@@ -323,20 +323,12 @@ role_for_capture :: proc(lang: ^Language, capture: string) -> string {
     if role, ok := lang.colors[capture]; ok {
         return role
     }
-    if head := capture_head(capture); head != capture {
+    if head := syntax.capture_head(capture); head != capture {
         if role, ok := lang.colors[head]; ok {
             return role
         }
     }
     return ""
-}
-
-@(private)
-capture_head :: proc(name: string) -> string {
-    if dot := strings.index_byte(name, '.'); dot >= 0 {
-        return name[:dot]
-    }
-    return name
 }
 
 // Calls a language's Lua lexer with the source and collects the returned list

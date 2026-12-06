@@ -8,6 +8,7 @@ import "core:slice"
 import "core:strconv"
 import "core:strings"
 
+import "../lang"
 import "../textedit"
 import ui "../vendor/loom/loom"
 
@@ -1014,9 +1015,9 @@ fuzzy_match :: proc(query, text: string, out: []int) -> (score: int, count: int,
     best       := -1
     best_count := 0
     hits, best_hits: [PALETTE_MARK_MAX]int
-    first := ascii_lower(query[0])
+    first := lang.ascii_lower(query[0])
     for start in 0 ..= len(text) - len(query) {
-        if ascii_lower(text[start]) != first {
+        if lang.ascii_lower(text[start]) != first {
             continue
         }
         run_score, run_count, matched := fuzzy_greedy(query, text, start, hits[:])
@@ -1046,7 +1047,7 @@ fuzzy_substring :: proc(query, text: string) -> (at: int, word: bool) {
     for start in 0 ..= len(text) - len(query) {
         hit := true
         for i in 0 ..< len(query) {
-            if ascii_lower(text[start + i]) != ascii_lower(query[i]) {
+            if lang.ascii_lower(text[start + i]) != lang.ascii_lower(query[i]) {
                 hit = false
                 break
             }
@@ -1075,7 +1076,7 @@ fuzzy_greedy :: proc(query, text: string, start: int, out: []int) -> (score: int
         if qi >= len(query) {
             break
         }
-        if ascii_lower(text[i]) == ascii_lower(query[qi]) {
+        if lang.ascii_lower(text[i]) == lang.ascii_lower(query[qi]) {
             score += 1
             if streak > 0 {
                 score += 5
@@ -1215,11 +1216,6 @@ palette_rune_end :: proc(text: string, at: int) -> int {
         i += 1
     }
     return i
-}
-
-@(private = "file")
-ascii_lower :: proc(b: u8) -> u8 {
-    return b >= 'A' && b <= 'Z' ? b + 32 : b
 }
 
 @(private = "file")

@@ -45,7 +45,7 @@ package_live_items :: proc(rc: ^Request_Context, report: ^lang.Diagnostic_Report
     read  := 0
     for name in names {
         full, jerr := filepath.join({dir, name}, context.temp_allocator)
-        if jerr != nil || paths_equal(full, rc.req.path) {
+        if jerr != nil || lang.path_equal(full, rc.req.path) {
             continue
         }
         if read >= PACKAGE_LIVE_MAX_FILES || added >= PACKAGE_LIVE_MAX_ITEMS || lang.request_cancelled(rc.req) {
@@ -96,40 +96,4 @@ sibling_items :: proc(rc: ^Request_Context, path, src: string, report: ^lang.Dia
         append(&report.items, d)
     }
     return len(part.items), true
-}
-
-// True when two paths name the same file, ignoring the separator and the case on Windows.
-@(private)
-paths_equal :: proc(a, b: string) -> bool {
-    when ODIN_OS == .Windows {
-        return slashes_equal_fold(a, b)
-    } else {
-        return a == b
-    }
-}
-
-@(private = "file")
-slashes_equal_fold :: proc(a, b: string) -> bool {
-    if len(a) != len(b) {
-        return false
-    }
-    for i in 0 ..< len(a) {
-        x, y := a[i], b[i]
-        if x == '\\' {
-            x = '/'
-        }
-        if y == '\\' {
-            y = '/'
-        }
-        if x >= 'A' && x <= 'Z' {
-            x += 32
-        }
-        if y >= 'A' && y <= 'Z' {
-            y += 32
-        }
-        if x != y {
-            return false
-        }
-    }
-    return true
 }
