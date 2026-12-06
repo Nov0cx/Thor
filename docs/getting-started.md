@@ -137,9 +137,9 @@ holds the folder. It does not restore or save the folder's session and does not
 install updates. A folder opened from it goes to a new window. Without an
 existing file, `--wait` exits with code `2`.
 
-On Windows the release build has no console of its own: git waits for it, but
-PowerShell and `cmd` do not. From a shell, use `Start-Process -Wait` or
-`start /wait`.
+On Windows, `thor` from `cmd` or PowerShell runs `thor.com`, a console program
+beside `thor.exe`. It starts the window and, under `--wait`, waits for it and
+returns its exit code.
 
 ### Formatting from the command line
 
@@ -159,9 +159,9 @@ syntax error is left as it is. A file keeps its line ending unless
 `newline_style` names one. Exit codes: `0` done, `1` `--check` found a
 difference, `2` an error, `64` a bad command line.
 
-On Windows the release build has no console of its own, so a shell does not wait
-for it: run it as `start /wait thor fmt ...` in `cmd`, or `Start-Process -Wait`
-in PowerShell, when a script needs the exit code. A debug build has no such limit.
+On Windows, `thor fmt` from `cmd` or PowerShell runs `thor.com`, so the output
+and the exit code reach the shell. A command that names `thor.exe` itself skips
+it, and `thor.exe` has no console.
 
 ## A first tour
 

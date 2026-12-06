@@ -51,6 +51,12 @@ from, so a changed pin, version or flag builds that library again. Move a pin wi
 `git ls-remote <url> HEAD`. `ODIN_VERSION` (`build.odin`) is the Odin release tag every workflow
 installs; move it with the toolchain a change needs.
 
+A Windows `-release` build also writes `thor.com` beside `thor.exe`: the same `main` with
+`-define:THOR_CONSOLE_SHIM=true` and the console subsystem. cmd runs `.com` first and waits for a
+console program, so `thor fmt` and `--version` keep their output and exit code there; a launch is
+handed on to `thor.exe` (`cli_forward`), which waits only under `--wait`. The update swap carries it
+(`LOCKED_NAMES`), and adds it to an install that has none.
+
 A push of a `v*` tag runs `.github/workflows/release.yml`: it runs the tests, then runs them again
 with the release flags (`test -release`: no bounds checks, no asserts), builds `-release` on
 all four CI platforms, packs `bin/release` (binary + `assets/`, `plugins/`, `settings/`, `docs/`) into a zip
@@ -308,7 +314,7 @@ platform files must supply — as a comment. The pairs are `shell/shell_*`, `she
 piped child process a language server runs in), `watch/watch_*`,
 `thor/windows_*` (multi-window records), `thor/wm_linux.odin` / `thor/wm_other.odin` (the desktop cursor
 and the X11 `_NET_WM_MOVERESIZE` hand-off of a titlebar or edge drag), `thor/dialogs_*` (file pickers), `thor/filemap_*` (the
-load worker's read-only mapping), `thor/reveal_*` (file-manager reveal and the browser open
+load worker's whole-file read: a mapping on Windows, `read` on POSIX, where a truncated mapping is SIGBUS), `thor/reveal_*` (file-manager reveal and the browser open
 behind Help > Documentation) and `platform/dinput_*` (the DirectInput block around window creation:
 raylib's game-controller scan reads every HID device, and one that does not answer costs seconds —
 the Windows half refuses `dinput8.dll` through its own import table for the length of `InitWindow`). `watch/` is the one three-way split —

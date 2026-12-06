@@ -76,7 +76,9 @@ Lua ABI mismatch — the unversioned `lua` formula is not 5.4.
 lands in `bin/debug` (or `bin/release`), together with a fresh copy of
 `assets/`, `plugins/` and `settings/` — Thor moves its working directory to
 the executable at startup, so it loads those from beside the binary. The
-folder it opens still comes from the directory it was started in.
+folder it opens still comes from the directory it was started in. A Windows
+release build also writes `thor.com`, the console program a shell runs for
+`thor fmt` and `thor --version`.
 
 ```bash
 odin run build.odin -file -- deps           # get and build HarfBuzz + tree-sitter, once
