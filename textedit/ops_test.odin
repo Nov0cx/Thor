@@ -869,3 +869,58 @@ test_replace_ranges_order_and_skips :: proc(t: ^testing.T) {
     testing.expect_value(t, text(&state), "abcdef")
     testing.expect_value(t, state.revision, revision)
 }
+
+// Escape keeps the cursor that was there before the extra ones were added.
+@(test)
+test_clear_selections_keeps_the_origin_cursor :: proc(t: ^testing.T) {
+    state := ops_state("aaa\nbbb\nccc", 1)
+    defer destroy(&state)
+    add_cursor_vertical(&state, 1)
+    add_cursor_vertical(&state, 1)
+    testing.expect_value(t, len(state.cursors), 3)
+    clear_selections(&state)
+    testing.expect_value(t, len(state.cursors), 1)
+    testing.expect_value(t, state.cursors[0].caret, 1)
+
+    set_single_cursor(&state, 9)
+    add_cursor_vertical(&state, -1)
+    clear_selections(&state)
+    testing.expect_value(t, state.cursors[0].caret, 9)
+
+    set_single_cursor(&state, 0)
+    select_word_or_next(&state, false)
+    select_word_or_next(&state, false)
+    testing.expect_value(t, len(state.cursors), 1) // "aaa" occurs once
+    set_text(&state, "x y x y x")
+    set_single_cursor(&state, 4)
+    select_word_or_next(&state, false)
+    select_word_or_next(&state, false)
+    select_word_or_next(&state, false)
+    testing.expect_value(t, len(state.cursors), 3)
+    clear_selections(&state)
+    testing.expect_value(t, state.cursors[0].caret, 5)
+}
+
+// Delete line on the last line takes the newline before it, so no empty line stays.
+@(test)
+test_delete_lines_on_the_last_line :: proc(t: ^testing.T) {
+    state := ops_state("a\nb", 2)
+    defer destroy(&state)
+    delete_lines(&state)
+    testing.expect_value(t, text(&state), "a")
+
+    set_text(&state, "only")
+    set_single_cursor(&state, 2)
+    delete_lines(&state)
+    testing.expect_value(t, text(&state), "")
+
+    set_text(&state, "a\nb\nc")
+    set_cursors(&state, {Cursor{caret = 2, anchor = 2}, Cursor{caret = 4, anchor = 4}})
+    delete_lines(&state)
+    testing.expect_value(t, text(&state), "a")
+
+    set_text(&state, "a\nb\n")
+    set_single_cursor(&state, 2)
+    delete_lines(&state)
+    testing.expect_value(t, text(&state), "a\n")
+}

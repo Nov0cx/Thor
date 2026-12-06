@@ -30,7 +30,9 @@ Edit_Op :: struct {
 State :: struct {
     table:          piecetable.Piece_Table, // owned
     cursors:        [dynamic]Cursor,        // owned
-    history:        Undo_Tree,              // owned
+    // Index in cursors of the cursor that was there before extra cursors were added; Escape keeps it.
+    origin:         int,
+    history:        Undo_Tree, // owned
     // Op text held by history, against MAX_UNDO_BYTES.
     undo_bytes:     int,
     // True while the current undo node can still absorb the next keystroke.
@@ -147,6 +149,7 @@ set_text :: proc(state: ^State, new_text: string) {
     tree_clear(&state.history)
     clear(&state.cursors)
     append(&state.cursors, Cursor{})
+    state.origin = 0
     state.undo_bytes = 0
     state.coalescing = false
     state.revision += 1
@@ -272,6 +275,7 @@ set_single_cursor :: proc(state: ^State, pos: int) {
     p   := clamp(pos, 0, len(txt))
     clear(&state.cursors)
     append(&state.cursors, Cursor{caret = p, anchor = p, preferred_column = cursor_column(state, txt, p)})
+    state.origin = 0
 }
 
 // Replaces the whole cursor set, clamped to the buffer (used when the content is
@@ -288,6 +292,7 @@ set_cursors :: proc(state: ^State, cursors: []Cursor) {
     if len(state.cursors) == 0 {
         append(&state.cursors, Cursor{})
     }
+    state.origin = 0
     normalize_cursors(state)
 }
 
@@ -299,18 +304,22 @@ select_range :: proc(state: ^State, lo, hi: int) {
     b   := clamp(hi, 0, len(txt))
     clear(&state.cursors)
     append(&state.cursors, Cursor{anchor = a, caret = b, preferred_column = cursor_column(state, txt, b)})
+    state.origin = 0
 }
 
+// Keeps only the origin cursor: the one that was there before extra cursors were added.
 collapse_to_primary :: proc(state: ^State) {
-    primary := primary_cursor(state)
+    kept := state.cursors[clamp(state.origin, 0, len(state.cursors) - 1)]
     clear(&state.cursors)
-    append(&state.cursors, primary)
+    append(&state.cursors, kept)
+    state.origin = 0
 }
 
 select_all :: proc(state: ^State) {
     txt := text(state)
     clear(&state.cursors)
     append(&state.cursors, Cursor{caret = len(txt), anchor = 0, preferred_column = cursor_column(state, txt, len(txt))})
+    state.origin = 0
 }
 
 // Public entry point for callers (e.g. the editor's visual movement) that set
@@ -332,6 +341,11 @@ normalize_cursors :: proc(state: ^State) {
         j := i
         for j > 0 && cursor_before(state.cursors[j], state.cursors[j - 1]) {
             state.cursors[j - 1], state.cursors[j] = state.cursors[j], state.cursors[j - 1]
+            if state.origin == j {
+                state.origin = j - 1
+            } else if state.origin == j - 1 {
+                state.origin = j
+            }
             j -= 1
         }
     }
@@ -343,6 +357,9 @@ normalize_cursors :: proc(state: ^State) {
         }
         state.cursors[i] = merged_cursor(state.cursors[i - 1], state.cursors[i], txt, tab_width(state))
         ordered_remove(&state.cursors, i - 1)
+        if state.origin >= i {
+            state.origin -= 1
+        }
     }
 }
 

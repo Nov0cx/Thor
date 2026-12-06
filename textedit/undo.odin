@@ -318,6 +318,7 @@ apply_backward :: proc(state: ^State, node: ^Undo_Node) {
     }
     clear(&state.cursors)
     append(&state.cursors, ..node.cursors_before[:])
+    state.origin = 0
     state.content_id = node.id_before
     state.revision += 1
     record_change(state, state.revision, node.ops[:], true)
@@ -336,6 +337,7 @@ apply_forward :: proc(state: ^State, node: ^Undo_Node) {
     }
     clear(&state.cursors)
     append(&state.cursors, ..node.cursors_after[:])
+    state.origin = 0
     state.content_id = node.id_after
     state.revision += 1
     record_change(state, state.revision, node.ops[:])

@@ -260,6 +260,24 @@ delete_to_line_start :: proc(state: ^State) {
 // Deletes the whole line(s) covered by each cursor (Ctrl+Shift+K).
 delete_lines :: proc(state: ^State) {
     select_line(state)
+    // The last line has no newline of its own, so the block that ends there takes the one before it.
+    txt    := text(state)
+    n      := len(state.cursors)
+    lo, hi := selection_range(state.cursors[n - 1])
+    if hi == len(txt) && hi > lo && txt[hi - 1] != '\n' {
+        for i := n - 2; i >= 0; i -= 1 {
+            plo, phi := selection_range(state.cursors[i])
+            if phi != lo {
+                break
+            }
+            lo = plo
+        }
+        if lo > 0 {
+            state.cursors[n - 1].anchor = lo - 1
+            state.cursors[n - 1].caret = hi
+            normalize_cursors(state)
+        }
+    }
     delete_backward(state)
 }
 
