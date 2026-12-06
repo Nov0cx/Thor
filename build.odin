@@ -36,7 +36,7 @@ LIB_EXT :: ".lib" when ODIN_OS == .Windows else ".a"
 EXE     :: "thor" + EXE_EXT
 
 // The Odin release tag every workflow installs. Move it with the toolchain a change needs.
-ODIN_VERSION :: "dev-2026-11a"
+ODIN_VERSION :: "dev-2026-12"
 
 HARFBUZZ_VERSION :: "12.1.0"
 // The SHA-256 of harfbuzz-<version>.tar.xz. Change it together with the version.
