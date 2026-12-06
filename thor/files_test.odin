@@ -1031,7 +1031,8 @@ test_undecodable_image_falls_back_to_hex :: proc(t: ^testing.T) {
 @(test)
 test_file_read_whole :: proc(t: ^testing.T) {
     root :: "thor_read_whole.tmp"
-    os.make_directory(root)
+    made := os.make_directory(root)
+    testing.expect(t, made == nil || made == os.General_Error.Exist, "make the test directory")
     defer os.remove_all(root)
     full, _  := filepath.join({root, "full.txt"}, context.temp_allocator)
     empty, _ := filepath.join({root, "empty.txt"}, context.temp_allocator)

@@ -5,16 +5,21 @@ import "core:mem"
 import "core:strings"
 import "core:testing"
 
+@(private = "file")
+expect_ok :: proc(t: ^testing.T, err: Error, loc := #caller_location) {
+    testing.expect_value(t, err, Error.None, loc)
+}
+
 @(test)
 test_insert_and_delete :: proc(t: ^testing.T) {
     pt, _ := piecetable_create("hello world")
     defer piecetable_destroy(&pt)
 
-    piecetable_insert(&pt, 5, ",")
+    expect_ok(t, piecetable_insert(&pt, 5, ","))
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), "hello, world")
     testing.expect_value(t, piecetable_length(&pt), 12)
 
-    piecetable_delete(&pt, 0, 7)
+    expect_ok(t, piecetable_delete(&pt, 0, 7))
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), "world")
     testing.expect_value(t, piecetable_length(&pt), 5)
 }
@@ -27,7 +32,7 @@ test_sequential_insert_compacts :: proc(t: ^testing.T) {
 
     word := "compaction"
     for i in 0 ..< len(word) {
-        piecetable_insert(&pt, i, word[i:i + 1])
+        expect_ok(t, piecetable_insert(&pt, i, word[i:i + 1]))
     }
 
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), word)
@@ -42,7 +47,7 @@ test_sequential_insert_into_original :: proc(t: ^testing.T) {
 
     head := "abc"
     for i in 0 ..< len(head) {
-        piecetable_insert(&pt, i, head[i:i + 1])
+        expect_ok(t, piecetable_insert(&pt, i, head[i:i + 1]))
     }
 
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), "abctail")
@@ -56,8 +61,8 @@ test_insert_elsewhere_does_not_merge :: proc(t: ^testing.T) {
     pt, _ := piecetable_create("ac")
     defer piecetable_destroy(&pt)
 
-    piecetable_insert(&pt, 2, "d")
-    piecetable_insert(&pt, 1, "b")
+    expect_ok(t, piecetable_insert(&pt, 2, "d"))
+    expect_ok(t, piecetable_insert(&pt, 1, "b"))
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), "abcd")
     testing.expect_value(t, len(pt.pieces), 4)
 }
@@ -68,10 +73,10 @@ test_delete_rejoins_pieces :: proc(t: ^testing.T) {
     pt, _ := piecetable_create("abcdef")
     defer piecetable_destroy(&pt)
 
-    piecetable_insert(&pt, 3, "XYZ")
+    expect_ok(t, piecetable_insert(&pt, 3, "XYZ"))
     testing.expect_value(t, len(pt.pieces), 3)
 
-    piecetable_delete(&pt, 3, 3)
+    expect_ok(t, piecetable_delete(&pt, 3, 3))
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), "abcdef")
     testing.expect_value(t, len(pt.pieces), 1)
 }
@@ -83,7 +88,7 @@ test_delete_does_not_fuse_disjoint_pieces :: proc(t: ^testing.T) {
     pt, _ := piecetable_create("abcXYZdef")
     defer piecetable_destroy(&pt)
 
-    piecetable_delete(&pt, 3, 3)
+    expect_ok(t, piecetable_delete(&pt, 3, 3))
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), "abcdef")
     testing.expect_value(t, len(pt.pieces), 2)
 }
@@ -97,12 +102,12 @@ test_type_then_backspace :: proc(t: ^testing.T) {
 
     word := "abc"
     for i in 0 ..< len(word) {
-        piecetable_insert(&pt, 1 + i, word[i:i + 1])
+        expect_ok(t, piecetable_insert(&pt, 1 + i, word[i:i + 1]))
     }
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), "(abc)")
 
     for i := 0; i < 3; i += 1 {
-        piecetable_delete(&pt, piecetable_length(&pt) - 2, 1)
+        expect_ok(t, piecetable_delete(&pt, piecetable_length(&pt) - 2, 1))
     }
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), "()")
     testing.expect_value(t, len(pt.pieces), 1)
@@ -115,7 +120,7 @@ test_set_text_from_own_view :: proc(t: ^testing.T) {
     pt, _ := piecetable_create("hello")
     defer piecetable_destroy(&pt)
 
-    piecetable_set_text(&pt, piecetable_view(&pt))
+    expect_ok(t, piecetable_set_text(&pt, piecetable_view(&pt)))
     testing.expect_value(t, piecetable_view(&pt), "hello")
     testing.expect_value(t, piecetable_length(&pt), 5)
 }
@@ -129,15 +134,15 @@ test_view_tracks_edits :: proc(t: ^testing.T) {
     testing.expect_value(t, piecetable_view(&pt), "hello world")
     testing.expect(t, !pt.stale, "a read must leave the snapshot fresh")
 
-    piecetable_insert(&pt, 5, ",")
+    expect_ok(t, piecetable_insert(&pt, 5, ","))
     testing.expect(t, pt.dirty && !pt.stale, "an edit must leave a patch, not a rebuild")
     testing.expect_value(t, piecetable_view(&pt), "hello, world")
 
-    piecetable_delete(&pt, 0, 7)
+    expect_ok(t, piecetable_delete(&pt, 0, 7))
     testing.expect(t, pt.dirty && !pt.stale, "an edit must leave a patch, not a rebuild")
     testing.expect_value(t, piecetable_view(&pt), "world")
 
-    piecetable_set_text(&pt, "replaced")
+    expect_ok(t, piecetable_set_text(&pt, "replaced"))
     testing.expect_value(t, piecetable_view(&pt), "replaced")
 }
 
@@ -152,7 +157,7 @@ test_view_reuses_snapshot :: proc(t: ^testing.T) {
     second := piecetable_view(&pt)
     testing.expect(t, raw_data(first) == raw_data(second), "an unchanged table re-materialized")
 
-    piecetable_insert(&pt, 5, "!")
+    expect_ok(t, piecetable_insert(&pt, 5, "!"))
     testing.expect_value(t, piecetable_view(&pt), "hello!")
 }
 
@@ -163,7 +168,7 @@ test_length_after_overlong_delete :: proc(t: ^testing.T) {
     pt, _ := piecetable_create("abc")
     defer piecetable_destroy(&pt)
 
-    piecetable_delete(&pt, 1, 99)
+    expect_ok(t, piecetable_delete(&pt, 1, 99))
     testing.expect_value(t, piecetable_length(&pt), 1)
     testing.expect_value(t, piecetable_view(&pt), "a")
 }
@@ -175,20 +180,20 @@ test_out_of_range_positions :: proc(t: ^testing.T) {
     pt, _ := piecetable_create("abc")
     defer piecetable_destroy(&pt)
 
-    piecetable_insert(&pt, -5, "X")
+    expect_ok(t, piecetable_insert(&pt, -5, "X"))
     testing.expect_value(t, piecetable_view(&pt), "Xabc")
     testing.expect_value(t, piecetable_length(&pt), 4)
 
-    piecetable_insert(&pt, 99, "Y")
+    expect_ok(t, piecetable_insert(&pt, 99, "Y"))
     testing.expect_value(t, piecetable_view(&pt), "XabcY")
     testing.expect_value(t, piecetable_length(&pt), 5)
 
     // The range is [pos, pos + length): only the part inside the text goes.
-    piecetable_delete(&pt, -3, 4)
+    expect_ok(t, piecetable_delete(&pt, -3, 4))
     testing.expect_value(t, piecetable_view(&pt), "abcY")
     testing.expect_value(t, piecetable_length(&pt), 4)
 
-    piecetable_delete(&pt, 99, 4)
+    expect_ok(t, piecetable_delete(&pt, 99, 4))
     testing.expect_value(t, piecetable_view(&pt), "abcY")
     testing.expect_value(t, piecetable_length(&pt), 4)
 
@@ -211,8 +216,8 @@ test_ascending_edits_resume_from_hint :: proc(t: ^testing.T) {
         if piecetable_view(&pt)[pos] != 'X' {
             continue
         }
-        piecetable_delete(&pt, pos, 1)
-        piecetable_insert(&pt, pos, "Y")
+        expect_ok(t, piecetable_delete(&pt, pos, 1))
+        expect_ok(t, piecetable_insert(&pt, pos, "Y"))
         testing.expect(t, pt.hint_index >= 0, "an ascending edit must leave a usable hint")
     }
 
@@ -224,8 +229,8 @@ test_set_text_resets :: proc(t: ^testing.T) {
     pt, _ := piecetable_create("first")
     defer piecetable_destroy(&pt)
 
-    piecetable_insert(&pt, 5, "!")
-    piecetable_set_text(&pt, "second")
+    expect_ok(t, piecetable_insert(&pt, 5, "!"))
+    expect_ok(t, piecetable_set_text(&pt, "second"))
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), "second")
     testing.expect_value(t, piecetable_length(&pt), 6)
     testing.expect_value(t, len(pt.add), 0)
@@ -259,12 +264,12 @@ test_unchecked_edits_clamp :: proc(t: ^testing.T) {
     pt, _ := piecetable_create("ab")
     defer piecetable_destroy(&pt)
 
-    piecetable_insert(&pt, 99, "c")
+    expect_ok(t, piecetable_insert(&pt, 99, "c"))
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), "abc")
-    piecetable_insert(&pt, -4, "z")
+    expect_ok(t, piecetable_insert(&pt, -4, "z"))
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), "zabc")
 
-    piecetable_delete(&pt, 2, 99)
+    expect_ok(t, piecetable_delete(&pt, 2, 99))
     testing.expect_value(t, piecetable_to_string(&pt, context.temp_allocator), "za")
     testing.expect_value(t, piecetable_length(&pt), 2)
 }
@@ -287,11 +292,11 @@ test_patched_view_matches_rebuild :: proc(t: ^testing.T) {
             pos := rand.int_max(n + 1)
             if rand.int_max(2) == 0 || n == 0 {
                 word := words[rand.int_max(len(words))]
-                piecetable_insert(&pt, pos, word)
+                expect_ok(t, piecetable_insert(&pt, pos, word))
                 inject_at(&model.buf, pos, ..transmute([]u8)word)
             } else {
                 count := min(1 + rand.int_max(4), n - pos)
-                piecetable_delete(&pt, pos, count)
+                expect_ok(t, piecetable_delete(&pt, pos, count))
                 remove_range(&model.buf, pos, pos + count)
             }
         }
@@ -310,7 +315,7 @@ test_many_edits_patch :: proc(t: ^testing.T) {
     _ = piecetable_view(&pt)
 
     for i in 0 ..< 100 {
-        piecetable_insert(&pt, i, "-")
+        expect_ok(t, piecetable_insert(&pt, i, "-"))
     }
     testing.expect(t, !pt.stale, "many edits must not mark the snapshot for a rebuild")
     testing.expect_value(t, piecetable_view(&pt), strings.concatenate({strings.repeat("-", 100, context.temp_allocator), "abc"}, context.temp_allocator))
@@ -335,11 +340,11 @@ test_batched_patch_matches_model :: proc(t: ^testing.T) {
             pos := rand.int_max(n + 1)
             if rand.int_max(2) == 0 || n == 0 {
                 word := words[rand.int_max(len(words) - (round % 3 == 0 ? 0 : 1))]
-                piecetable_insert(&pt, pos, word)
+                expect_ok(t, piecetable_insert(&pt, pos, word))
                 inject_at(&model.buf, pos, ..transmute([]u8)word)
             } else {
                 count := min(1 + rand.int_max(4000), n - pos)
-                piecetable_delete(&pt, pos, count)
+                expect_ok(t, piecetable_delete(&pt, pos, count))
                 remove_range(&model.buf, pos, pos + count)
             }
         }
@@ -357,8 +362,8 @@ test_borrowed_view_survives_edit :: proc(t: ^testing.T) {
     defer piecetable_destroy(&pt)
 
     before := piecetable_view(&pt)
-    piecetable_delete(&pt, 0, 6)
-    piecetable_insert(&pt, 0, before[6:])
+    expect_ok(t, piecetable_delete(&pt, 0, 6))
+    expect_ok(t, piecetable_insert(&pt, 0, before[6:]))
     testing.expect_value(t, before, "hello world")
     testing.expect_value(t, piecetable_view(&pt), "worldworld")
 }
