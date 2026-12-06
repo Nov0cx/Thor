@@ -354,3 +354,21 @@ test_git_view_step_selection :: proc(t: ^testing.T) {
     staged, index, _ = git_view_step_selection(&v, -1)
     testing.expect(t, !staged && index == 1, "Up returns to the unstaged list")
 }
+
+// Git names an untracked folder as "newdir/" and lists nothing inside it, so the
+// files under it take its status.
+@(test)
+test_git_untracked_folder_covers_its_files :: proc(t: ^testing.T) {
+    thor := new(Thor)
+    defer free(thor)
+    thor.git_prefix = strings.concatenate({"repo", filepath.SEPARATOR_STRING}, context.temp_allocator)
+    thor.git_status = make(map[string]Git_Status)
+    defer thor_clear_git_status(thor)
+
+    git_parse_status(thor, "?? newdir/\n M src/a.odin\n", &thor.git_status)
+    expect_git_status(t, thor.git_status, native("repo", "newdir"), .Untracked)
+    testing.expect_value(t, thor_tree_git_status(thor, native("repo", "newdir"), true), Git_Status.Untracked)
+    testing.expect_value(t, thor_tree_git_status(thor, native("repo", "newdir", "sub", "a.odin"), false), Git_Status.Untracked)
+    testing.expect_value(t, thor_tree_git_status(thor, native("repo", "src", "b.odin"), false), Git_Status.None)
+    testing.expect_value(t, thor_tree_git_status(thor, native("repo", "other.odin"), false), Git_Status.None)
+}

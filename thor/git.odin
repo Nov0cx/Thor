@@ -33,9 +33,10 @@ Git_Status_Job :: struct {
 }
 
 // --unified=0 drops context lines, leaving just the changed ranges the gutter
-// needs. Fails harmlessly (empty diff) on a repo with no commits yet.
+// needs. The prefixes and --no-ext-diff override user config that git_parse_diff
+// cannot read. Fails harmlessly (empty diff) on a repo with no commits yet.
 @(private = "file")
-GIT_DIFF_BASE :: "git --no-optional-locks diff HEAD --unified=0 --no-color"
+GIT_DIFF_BASE :: "git --no-optional-locks diff HEAD --unified=0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/"
 
 // A command line longer than this is refused by Windows, so the pathspec is
 // dropped rather than the diff.
@@ -188,6 +189,19 @@ thor_tree_git_status :: proc(data: rawptr, path: string, _: bool) -> Git_Status 
     if status, ok := thor.git_status[git_map_key(path)]; ok {
         return status
     }
+    // Git names an untracked folder, not the files in it. The nearest folder with a status decides.
+    root := strings.trim_right(thor.git_prefix, "/\\")
+    dir  := path
+    for root != "" {
+        cut := strings.last_index_any(dir, "/\\")
+        if cut <= len(root) {
+            break
+        }
+        dir = dir[:cut]
+        if status, ok := thor.git_status[git_map_key(dir)]; ok {
+            return status == .Untracked ? .Untracked : .None
+        }
+    }
     return .None
 }
 
@@ -204,10 +218,12 @@ git_path :: proc(thor: ^Thor, rel: string) -> string {
 // the key folds case there. POSIX keeps the path: case is identity. On scratch.
 @(private)
 git_map_key :: proc(path: string) -> string {
+    // A folder is one key with or without its trailing separator.
+    trimmed := strings.trim_right(path, "/\\")
     when ODIN_OS == .Windows {
-        return strings.to_lower(path, context.temp_allocator)
+        return strings.to_lower(trimmed, context.temp_allocator)
     } else {
-        return path
+        return trimmed
     }
 }
 
@@ -300,7 +316,8 @@ git_parse_status :: proc(thor: ^Thor, output: string, out: ^map[string]Git_Statu
         if arrow := strings.index(rel, " -> "); arrow >= 0 {
             rel = rel[arrow + 4:]
         }
-        rel = git_unquote_path(strings.trim_space(rel))
+        // An untracked folder reads "newdir/".
+        rel = strings.trim_right(git_unquote_path(strings.trim_space(rel)), "/")
         if rel == "" {
             continue
         }
