@@ -59,12 +59,14 @@ Watcher :: struct {
     running:     bool,
 }
 
-// The worker is platform code: watch_windows.odin blocks on
-// ReadDirectoryChangesW, watch_linux.odin on inotify, watch_posix.odin on kqueue. Each platform file
-// supplies `Platform` plus four procedures — `watch_start` opens what the worker
-// needs and reports whether the tree can be watched, `watch_worker` is the
-// worker body, `watch_stop` makes that body return, and `watch_release` frees
-// what watch_start opened.
+// The worker is platform code: watch_windows.odin (ReadDirectoryChangesW), watch_linux.odin (inotify)
+// and watch_posix.odin (kqueue) each supply:
+//
+//     Platform :: struct                     // what the worker needs
+//     watch_start   :: proc(w: ^Watcher) -> bool // opens it; false when the tree cannot be watched
+//     watch_worker  :: proc(w: ^Watcher)         // the worker body
+//     watch_stop    :: proc(w: ^Watcher)         // makes the worker body return
+//     watch_release :: proc(w: ^Watcher)         // frees what watch_start opened
 
 // Starts watching `root` recursively. Returns false when the directory can't be
 // watched; the Watcher is then inert and still safe to destroy. The worker thread

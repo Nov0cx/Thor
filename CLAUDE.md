@@ -452,7 +452,7 @@ subprocess LSP client as an optional second backend behind the same seam.
   `syntax_check.odin` (live syntax errors), `symbols.odin` (document and workspace symbols),
   `target.odin` + `definition.odin` + `references.odin` (the caret target, definition, references,
   rename and document highlight), `type_definition.odin`, `hover.odin`, `completion.odin`, `signature.odin`, `semantic.odin`, `actions.odin` (quick fixes),
-  `builtins.odin` (the universe scope), `package_doc.odin`, `config.odin` and `path_*.odin`
+  `builtins.odin` (the universe scope), `package_doc.odin` and `config.odin`
   remain, with `package_live.odin` (live diagnostics of the whole package), `telemetry.odin`
   (where `odin check` and the live check disagree), `selection.odin`, `hierarchy.odin` and `lens.odin`
   (selection range, call/type hierarchy, code lens). `sema/nil_deref.odin`, `sema/vet_cast.odin` and

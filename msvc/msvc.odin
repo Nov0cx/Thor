@@ -7,9 +7,25 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 
-// Ships with every Visual Studio since 2017, always at this path. Still under
-// "Program Files (x86)" on an ARM64 machine, where the installer also lands.
-VSWHERE :: "C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+// Ships with every Visual Studio since 2017, under "Program Files (x86)", also on an ARM64 machine.
+@(private)
+VSWHERE_SUBPATH :: "Microsoft Visual Studio/Installer/vswhere.exe"
+
+@(private)
+PROGRAM_FILES_X86 :: "C:/Program Files (x86)"
+
+// Where vswhere.exe is: below %ProgramFiles(x86)%, else below its default location. Temporary memory.
+vswhere_path :: proc() -> string {
+    base := os.get_env("ProgramFiles(x86)", context.temp_allocator)
+    if base == "" {
+        base = PROGRAM_FILES_X86
+    }
+    path, err := filepath.join({base, VSWHERE_SUBPATH}, context.temp_allocator)
+    if err != nil {
+        return strings.concatenate({PROGRAM_FILES_X86, "/", VSWHERE_SUBPATH}, context.temp_allocator)
+    }
+    return path
+}
 
 // The VC toolset components vswhere is asked for, one per architecture.
 @(private)
@@ -47,7 +63,8 @@ vsdevcmd_call :: proc(vsdevcmd: string, target_arch: string) -> string {
 // C++ tools, as vswhere reports it. ok is false when the tools are absent and on
 // a platform that has no vswhere. Temporary memory.
 find_vsdevcmd :: proc() -> (path: string, ok: bool) {
-    if !os.is_file(VSWHERE) {
+    vswhere := vswhere_path()
+    if !os.is_file(vswhere) {
         return "", false
     }
 
@@ -58,7 +75,7 @@ find_vsdevcmd :: proc() -> (path: string, ok: bool) {
         requires = {{"-requires", TOOLS_X64}, {"-requires", TOOLS_ARM64}, {"-requiresAny"}}
     }
     command := make([dynamic]string, 0, 12, context.temp_allocator)
-    append(&command, VSWHERE, "-latest", "-products", "*")
+    append(&command, vswhere, "-latest", "-products", "*")
     for group in requires {
         append(&command, ..group)
     }

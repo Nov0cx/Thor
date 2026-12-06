@@ -981,8 +981,8 @@ Behaviour that is wrong, partial, or surprising today.
 - **Workspace symbols** come from the item trees. A matching constant whose value is a name
   (`Foo :: pkg.Bar`) takes the kind the checker gives it, for the first `WORKSPACE_ALIAS_MAX` (64) of a
   query; the rest stay "constant".
-- **Path spelling.** Symlinks and Windows 8.3 short names are resolved by `path_real` as a third
-  tier. A mismatch that all three tiers miss widens a lookup instead of failing it.
+- **Path spelling.** Symlinks and Windows 8.3 short names are not resolved. A spelling mismatch
+  widens a lookup instead of failing it.
 - **Syntax.** `do` procedure bodies and `#+` tags after `package` are errors, with the compiler's
   own messages; `do` stays valid after `if`, `for`, `when` and `switch`. `core:odin/parser` is laxer than the compiler (commas between lines, `do` bodies, `#no_copy`), so
   `odin check -file` is the oracle for syntax.
