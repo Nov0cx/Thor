@@ -458,7 +458,7 @@ thor_start_file_op :: proc(thor: ^Thor, kind: File_Op_Kind, entries: [dynamic]Fi
     job.dest_label = strings.clone(dest_label)
 
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, file_op_worker)
+    job.worker = thor_spawn(job, file_op_worker)
 }
 
 // Drains a finished file operation (called from thor_process_io): reports the
@@ -466,8 +466,7 @@ thor_start_file_op :: proc(thor: ^Thor, kind: File_Op_Kind, entries: [dynamic]Fi
 // count, so a partly failed batch never reads as a clean success.
 @(private = "file")
 thor_apply_file_op :: proc(thor: ^Thor, job: ^File_Op_Job) {
-    thread.join(job.worker)
-    thread.destroy(job.worker)
+    thor_reap_worker(job.worker)
 
     verb           := job.kind == .Delete ? "delete" : job.kind == .Copy ? "copy" : "move"
     done           := 0
@@ -765,7 +764,7 @@ thor_start_load :: proc(thor: ^Thor, file: ^Open_File, image, reload, force: boo
     job.image = image
     job.reload = reload
     job.force = force
-    job.worker = thread.create_and_start_with_poly_data(job, load_worker)
+    job.worker = thor_spawn(job, load_worker)
     return job
 }
 
@@ -1265,7 +1264,7 @@ thor_save_file :: proc(thor: ^Thor, file: ^Open_File, force := false, closing :=
     job.text = thor_encode_text(job.text, file.encoding, file.bom, context.allocator)
     job.revision = file.state.revision
     job.content = textedit.checkpoint(&file.state)
-    job.worker = thread.create_and_start_with_poly_data(job, save_worker)
+    job.worker = thor_spawn(job, save_worker)
 }
 
 // Switches what the file writes on disk. A clean buffer is written out at once,
@@ -1459,8 +1458,7 @@ thor_process_io :: proc(thor: ^Thor) {
     // that names it. A restore opening many files coalesces into one refresh.
     opened := false
     for job in loads {
-        thread.join(job.worker)
-        thread.destroy(job.worker)
+        thor_reap_worker(job.worker)
 
         file      := job.file
         reload    := job.reload
@@ -1552,8 +1550,7 @@ thor_process_io :: proc(thor: ^Thor) {
     }
 
     for job in saves {
-        thread.join(job.worker)
-        thread.destroy(job.worker)
+        thor_reap_worker(job.worker)
 
         file := job.file
         file.saving = false
@@ -2244,7 +2241,7 @@ thor_md_image_start :: proc(thor: ^Thor, path: string) {
     job.allocator = context.allocator
     job.path = strings.clone(path)
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, md_image_worker)
+    job.worker = thor_spawn(job, md_image_worker)
 }
 
 @(private = "file")
@@ -2274,8 +2271,7 @@ md_image_worker :: proc(job: ^Md_Image_Job) {
 // out again. A preview that no longer names the image drops the pixels.
 @(private = "file")
 thor_apply_md_image :: proc(thor: ^Thor, job: ^Md_Image_Job) {
-    thread.join(job.worker)
-    thread.destroy(job.worker)
+    thor_reap_worker(job.worker)
     thor.inflight_jobs -= 1
     thor.md_images_running -= 1
     defer {

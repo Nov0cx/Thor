@@ -1201,7 +1201,7 @@ thor_refresh_file_index :: proc(thor: ^Thor) {
     job.root = strings.clone(thor.workspace_dir, context.allocator)
 
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, file_index_worker)
+    job.worker = thor_spawn(job, file_index_worker)
 }
 
 @(private = "file")
@@ -1219,8 +1219,7 @@ file_index_worker :: proc(job: ^File_Index_Job) {
 // while it ran makes it the wrong folder's list, so it is thrown away rather
 // than applied.
 thor_apply_file_index :: proc(thor: ^Thor, job: ^File_Index_Job) {
-    thread.join(job.worker)
-    thread.destroy(job.worker)
+    thor_reap_worker(job.worker)
 
     if job.root != thor.workspace_dir {
         for f in job.files {

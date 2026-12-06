@@ -151,7 +151,7 @@ thor_check_for_updates :: proc(thor: ^Thor, manual: bool) {
 
     thor.update_job = job
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, update_check_worker)
+    job.worker = thor_spawn(job, update_check_worker)
 }
 
 // Starts the download and staging of the release the last check found.
@@ -185,7 +185,7 @@ thor_install_update :: proc(thor: ^Thor) {
 
     thor.update_job = job
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, update_install_worker)
+    job.worker = thor_spawn(job, update_install_worker)
     thor_flash_status(thor, "Downloading the update...")
 }
 
@@ -226,8 +226,7 @@ update_install_worker :: proc(job: ^Update_Job) {
 // install would race the teardown, so an ok install only sets
 // update_swap_pending and thor_poll_update acts on it.
 thor_apply_update_job :: proc(thor: ^Thor, job: ^Update_Job) {
-    thread.join(job.worker)
-    thread.destroy(job.worker)
+    thor_reap_worker(job.worker)
 
     switch job.kind {
     case .Check:

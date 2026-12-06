@@ -74,7 +74,7 @@ thor_poll_outside_files :: proc(thor: ^Thor) {
     }
     thor.outside_stat_inflight = true
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, outside_stat_worker)
+    job.worker = thor_spawn(job, outside_stat_worker)
 }
 
 @(private = "file")
@@ -96,8 +96,7 @@ outside_stat_worker :: proc(job: ^Outside_Stat_Job) {
 // Drains a finished look (called from thor_process_io): a file whose stamp moved
 // since the last look is reloaded. The first look only records the stamp.
 thor_apply_outside_stats :: proc(thor: ^Thor, job: ^Outside_Stat_Job) {
-    thread.join(job.worker)
-    thread.destroy(job.worker)
+    thor_reap_worker(job.worker)
     thor.outside_stat_inflight = false
     thor.inflight_jobs -= 1
 

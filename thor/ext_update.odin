@@ -339,7 +339,7 @@ thor_ext_start :: proc(thor: ^Thor, kind: Ext_Job_Kind, manual: bool, items: []E
     thor.ext_inflight = true
     thor.ext_job = job
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, ext_worker)
+    job.worker = thor_spawn(job, ext_worker)
 }
 
 // Starts a check of every updatable item that is not held.
@@ -418,8 +418,7 @@ ext_worker :: proc(job: ^Ext_Job) {
 
 // Applies a finished job (called from thor_process_io).
 thor_apply_ext_job :: proc(thor: ^Thor, job: ^Ext_Job) {
-    thread.join(job.worker)
-    thread.destroy(job.worker)
+    thor_reap_worker(job.worker)
 
     switch job.kind {
     case .Check:

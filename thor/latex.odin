@@ -94,7 +94,7 @@ thor_latex_arg :: proc(job: ^Latex_Job, args: ..string) {
 thor_latex_run :: proc(thor: ^Thor, job: ^Latex_Job) {
     append(&thor.latex.jobs, job)
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, latex_worker)
+    job.worker = thor_spawn(job, latex_worker)
 }
 
 @(private = "file")
@@ -151,8 +151,7 @@ thor_reap_latex :: proc(thor: ^Thor) {
     next: ^Latex_Job
     for job := lockfree.stack_take(&thor.finished_latex); job != nil; job = next {
         next = job.queue_next
-        thread.join(job.worker)
-        thread.destroy(job.worker)
+        thor_reap_worker(job.worker)
         thor.inflight_jobs -= 1
         for j, i in thor.latex.jobs {
             if j == job {

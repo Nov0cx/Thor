@@ -155,7 +155,7 @@ thor_file_search_tick :: proc(thor: ^Thor) {
 
     thor.file_search_inflight = true
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, file_search_worker)
+    job.worker = thor_spawn(job, file_search_worker)
 }
 
 @(private = "file")
@@ -256,8 +256,7 @@ file_search_preview :: proc(text: string, offset: int, allocator: runtime.Alloca
 // Drains a finished scan (called from thor_process_io). A scan a newer query
 // overtook is dropped, and the waiting query starts on the next tick.
 thor_apply_file_search :: proc(thor: ^Thor, job: ^File_Search_Job) {
-    thread.join(job.worker)
-    thread.destroy(job.worker)
+    thor_reap_worker(job.worker)
     thor.file_search_inflight = false
     thor.inflight_jobs -= 1
     defer file_search_job_destroy(job)

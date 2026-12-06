@@ -444,7 +444,7 @@ thor_terminals_init :: proc(thor: ^Thor) {
     job.allocator = context.allocator
 
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, shell_detect_worker)
+    job.worker = thor_spawn(job, shell_detect_worker)
 }
 
 @(private = "file")
@@ -460,8 +460,7 @@ shell_detect_worker :: proc(job: ^Shell_Detect_Job) {
 // Drains a finished detection (called from thor_process_io): takes over the
 // profiles and opens the first terminal.
 thor_apply_shell_profiles :: proc(thor: ^Thor, job: ^Shell_Detect_Job) {
-    thread.join(job.worker)
-    thread.destroy(job.worker)
+    thor_reap_worker(job.worker)
     profiles := job.profiles
     free(job)
     thor.inflight_jobs -= 1

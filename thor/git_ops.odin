@@ -131,7 +131,7 @@ thor_git_op :: proc(thor: ^Thor, op: Git_Op, arg := "", arg2 := "", flag := fals
     }
 
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, git_op_worker)
+    job.worker = thor_spawn(job, git_op_worker)
 }
 
 git_op_is_mutation :: proc(op: Git_Op) -> bool {
@@ -477,8 +477,7 @@ git_run_simple :: proc(job: ^Git_Op_Job) {
 // view or an earlier workspace are freed without being applied; a mutation
 // still refreshes the tree tint, since the working tree did change.
 thor_apply_git_op :: proc(thor: ^Thor, job: ^Git_Op_Job) {
-    thread.join(job.worker)
-    thread.destroy(job.worker)
+    thor_reap_worker(job.worker)
     thor.inflight_jobs -= 1
 
     stale := job.generation != thor.git_ui_generation

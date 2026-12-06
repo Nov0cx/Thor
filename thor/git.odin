@@ -73,7 +73,7 @@ thor_refresh_git_status :: proc(thor: ^Thor) {
     job.dir = strings.clone(thor.workspace_dir)
 
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, git_status_worker)
+    job.worker = thor_spawn(job, git_status_worker)
 }
 
 // The diff command for `paths`. git_apply_diff keeps hunks for open files only,
@@ -130,8 +130,7 @@ git_status_worker :: proc(job: ^Git_Status_Job) {
 // into a fresh map and swaps it in for the old one. A failed git status keeps
 // the old map, so it does not read as a clean tree.
 thor_apply_git_status :: proc(thor: ^Thor, job: ^Git_Status_Job) {
-    thread.join(job.worker)
-    thread.destroy(job.worker)
+    thor_reap_worker(job.worker)
 
     if job.status_ok {
         thor.git_status_failed = false

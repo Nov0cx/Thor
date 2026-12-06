@@ -191,7 +191,7 @@ thor_plugin_exec_async :: proc(host: rawptr, command: string) -> u64 {
     job.command = strings.clone(command)
     job.cwd = strings.clone(thor.workspace_dir)
     thor.inflight_jobs += 1
-    job.worker = thread.create_and_start_with_poly_data(job, plugin_exec_worker)
+    job.worker = thor_spawn(job, plugin_exec_worker)
     return job.id
 }
 
@@ -211,8 +211,7 @@ plugin_exec_worker :: proc(job: ^Plugin_Exec_Job) {
 // Runs no Lua, so it is safe inside thor_process_io.
 thor_reap_plugin_execs :: proc(thor: ^Thor, jobs: []^Plugin_Exec_Job) {
     for job in jobs {
-        thread.join(job.worker)
-        thread.destroy(job.worker)
+        thor_reap_worker(job.worker)
         job.worker = nil
         append(&thor.plugin_exec_results, job)
         thor.inflight_jobs -= 1
