@@ -47,7 +47,7 @@ clipboard_key :: proc(create: bool) -> (key: Clipboard_Key, ok: bool) {
             log.errorf("Could not read %q: %v", CLIPBOARD_KEY_FILE, err)
             return
         }
-        if reason, ok := clipboard_key_unseal(sealed, &key); ok {
+        if reason, opened := clipboard_key_unseal(sealed, &key); opened {
             return key, true
         } else if !create {
             log.errorf("%q holds no key this user can open: %s", CLIPBOARD_KEY_FILE, reason)
