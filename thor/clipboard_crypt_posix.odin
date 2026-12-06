@@ -47,8 +47,8 @@ clipboard_key :: proc(create: bool) -> (key: Clipboard_Key, ok: bool) {
         }
         // A key nothing can use opens no history either, so a new one replaces it.
         log.warnf("%q holds a key of the wrong size; a new key replaces it", path)
-        if err := os.remove(path); err != nil {
-            log.errorf("Could not remove %q: %v", path, err)
+        if rm_err := os.remove(path); rm_err != nil {
+            log.errorf("Could not remove %q: %v", path, rm_err)
             return
         }
     } else if !create {
