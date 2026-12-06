@@ -19,6 +19,9 @@ main :: proc() {
     if code, handled := thor.cli_handled(os.args); handled {
         os.exit(code)
     }
+    when thor.CONSOLE_SHIM {
+        os.exit(thor.cli_forward(os.args))
+    }
 
     // Outside the debug block: a release build starts with no console, so the
     // file half of this is the only place its warnings ever land.

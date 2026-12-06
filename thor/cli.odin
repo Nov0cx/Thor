@@ -7,6 +7,10 @@ package thor
 import "core:fmt"
 import "core:os"
 
+// True in thor.com, the console twin of a Windows release thor.exe: cmd waits
+// for a console program, so a command keeps its output and its exit code.
+CONSOLE_SHIM :: #config(THOR_CONSOLE_SHIM, false)
+
 // Release version, year.month.patch. The same value the top CHANGELOG.md
 // heading carries.
 VERSION :: "2026.12.0"
@@ -99,8 +103,10 @@ thor_cli_has_file :: proc(paths: []string) -> bool {
 //
 // The platform files cli_windows.odin and cli_posix.odin supply:
 //   cli_attach_console :: proc()
+//   cli_forward :: proc(args: []string) -> int
 // Windows attaches the parent console, since a release binary links the windows
-// subsystem and starts without one. POSIX is a no-op.
+// subsystem and starts without one, and thor.com forwards a launch to thor.exe.
+// POSIX is a no-op for both.
 cli_handled :: proc(args: []string) -> (code: int, handled: bool) {
     switch thor_cli_action(args) {
     case .Version:

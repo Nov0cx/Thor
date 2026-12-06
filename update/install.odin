@@ -18,10 +18,10 @@ import "core:sync"
 @(require)
 import "../shell"
 
-// The binary and the library it loads. Locked exactly alike, so the swap moves
+// The binary, its console twin on Windows and the library it loads. Locked exactly alike, so the swap moves
 // them as one group and a failure there is the only one that needs a rollback.
 @(rodata)
-LOCKED_NAMES := [?]string{"thor" + EXE_SUFFIX, "lua54.dll"} when ODIN_OS == .Windows else [?]string{"thor" + EXE_SUFFIX}
+LOCKED_NAMES := [?]string{"thor" + EXE_SUFFIX, "thor.com", "lua54.dll"} when ODIN_OS == .Windows else [?]string{"thor" + EXE_SUFFIX}
 
 // The directories the swap replaces, each renamed aside before its new copy
 // lands. settings/ is in the list because it holds shipped defaults only — what

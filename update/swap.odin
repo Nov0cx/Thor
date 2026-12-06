@@ -64,8 +64,9 @@ drop_fresh :: proc(install: string, names: []string) {
 
 // Replaces each of `names` inside `install` with its staged copy. All or none:
 // the stage is read and every copy is made before anything moves, and a failure
-// after the first move puts every name back. `failed` names the file the swap
-// stopped on.
+// after the first move puts every name back. A name the install does not hold
+// yet is added, and a failure removes it again. `failed` names the file the
+// swap stopped on.
 swap_files :: proc(install: string, staged: string, names: []string) -> (failed: string, ok: bool) {
     sources := make([dynamic]string, 0, len(names), context.temp_allocator)
     for name in names {
@@ -101,9 +102,20 @@ swap_files :: proc(install: string, staged: string, names: []string) -> (failed:
         }
     }
 
-    // The names already renamed aside, so a failure below knows what to undo.
+    // The names already renamed aside, and the names the install did not hold,
+    // so a failure below knows what to undo.
     moved    := make([dynamic]string, 0, len(names), context.temp_allocator)
-    rollback := proc(install: string, moved: []string) {
+    added    := make([dynamic]string, 0, len(names), context.temp_allocator)
+    rollback := proc(install: string, moved: []string, added: []string) {
+        for name in added {
+            live, _, ok := swap_paths(install, name)
+            if !ok {
+                continue
+            }
+            if err := os.remove(live); err != nil && os.exists(live) {
+                log.errorf("Could not remove the new %q: %v", live, err)
+            }
+        }
         for name in moved {
             live, old, ok := swap_paths(install, name)
             if !ok {
@@ -122,21 +134,25 @@ swap_files :: proc(install: string, staged: string, names: []string) -> (failed:
     for name in names {
         live, old, paths_ok := swap_paths(install, name, context.temp_allocator)
         if !paths_ok {
-            rollback(install, moved[:])
+            rollback(install, moved[:], added[:])
             drop_fresh(install, names)
             return name, false
+        }
+        if !os.exists(live) {
+            append(&added, name)
+            continue
         }
         // A backup from an earlier update. It has to go before the rename, and
         // a failure to remove it is a failure to replace the file.
         if err := os.remove(old); err != nil && os.exists(old) {
             log.errorf("Could not remove %q: %v", old, err)
-            rollback(install, moved[:])
+            rollback(install, moved[:], added[:])
             drop_fresh(install, names)
             return name, false
         }
         if err := os.rename(live, old); err != nil {
             log.errorf("Could not move %q aside: %v", live, err)
-            rollback(install, moved[:])
+            rollback(install, moved[:], added[:])
             drop_fresh(install, names)
             return name, false
         }
@@ -148,7 +164,7 @@ swap_files :: proc(install: string, staged: string, names: []string) -> (failed:
         rename_err: os.Error = paths_ok ? os.rename(fresh_path(live), live) : .Invalid_Path
         if rename_err != nil {
             log.errorf("Could not put the new %q in place: %v", name, rename_err)
-            rollback(install, moved[:])
+            rollback(install, moved[:], added[:])
             drop_fresh(install, names)
             return name, false
         }

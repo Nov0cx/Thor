@@ -192,6 +192,29 @@ test_swap_files_replaces_an_earlier_backup :: proc(t: ^testing.T) {
     testing.expect(t, holds(install, "thor.bin" + OLD_SUFFIX, "old binary"), "the backup must be the build just replaced")
 }
 
+// A name the install does not hold yet, like thor.com on an install older than
+// it, is added beside the names that are replaced.
+@(test)
+test_swap_files_adds_a_new_name :: proc(t: ^testing.T) {
+    root, ok := scratch(t, "new_name")
+    if !ok {
+        return
+    }
+    defer drop(root)
+
+    install, staged := at(root, "install"), at(root, "staged")
+    write(t, install, "thor.bin", "old binary")
+    write(t, staged, "thor.bin", "new binary")
+    write(t, staged, "thor.com", "new twin")
+
+    failed, swapped := swap_files(install, staged, {"thor.bin", "thor.com"})
+    testing.expectf(t, swapped, "the swap must go through, stopped on %q", failed)
+    testing.expect(t, holds(install, "thor.bin", "new binary"), "the new binary must be in place")
+    testing.expect(t, holds(install, "thor.com", "new twin"), "the new name must be added")
+    testing.expect(t, !present(install, "thor.com" + OLD_SUFFIX), "a new name has no backup")
+    testing.expect(t, !present(install, "thor.com" + NEW_SUFFIX), "the staged copy must be renamed into place")
+}
+
 // A staged directory replaces its live one; one the stage does not hold is left
 // exactly as it was.
 @(test)

@@ -27,7 +27,6 @@ exec_status :: proc(exe: string, args: []string, cwd: string, timeout: time.Dura
 // the rule the C runtime parses back: an argument that is empty or holds a space,
 // tab or quote is quoted, and a run of backslashes is doubled where a quote
 // follows it, as an argument like --query-driver=C:\x y\* needs.
-@(private)
 command_line_join :: proc(exe: string, args: []string) -> string {
     builder := strings.builder_make(context.temp_allocator)
     append_argument(&builder, exe)

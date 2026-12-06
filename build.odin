@@ -174,7 +174,53 @@ build_thor :: proc() -> bool {
     if !exec_msvc(args[:]) {
         return false
     }
+    when ODIN_OS == .Windows {
+        if opt.release && !opt.profile && !build_console_shim() {
+            return false
+        }
+    }
     return copy_lua_dll() && stage_resources() && sign_binary()
+}
+
+// The console twin of a release thor.exe. cmd does not wait for a windows
+// subsystem program and finds .com before .exe, so `thor fmt` from cmd runs
+// this one and keeps its output and exit code. A launch is forwarded to thor.exe.
+SHIM :: "thor.com"
+
+// Builds SHIM into out_dir. Odin names its output .exe, so the build goes to a
+// temporary name that is then renamed.
+build_console_shim :: proc() -> bool {
+    staged := join(out_dir, "thor-console.exe")
+    args   := make([dynamic]string, context.temp_allocator)
+    append(&args, "odin", "build", "main")
+    append(&args, fmt.tprintf("-out:%s", staged))
+    append(&args, "-define:THOR_CONSOLE_SHIM=true")
+    append_common_flags(&args)
+    append_codegen_flags(&args)
+    append_link_flags(&args)
+    append_resource_flags(&args)
+    if !exec_msvc(args[:]) {
+        return false
+    }
+
+    shim := join(out_dir, SHIM)
+    if err := os.remove(shim); err != nil && os.exists(shim) {
+        fmt.eprintfln("[build] a delete of %s failed: %v", shim, err)
+        return false
+    }
+    if err := os.rename(staged, shim); err != nil {
+        fmt.eprintfln("[build] a rename of %s to %s failed: %v", staged, shim, err)
+        return false
+    }
+    // The archive packs out_dir whole, so the side files of the temporary name go.
+    for side in ([]string{"thor-console.pdb", "thor-console.exp", "thor-console.lib"}) {
+        path := join(out_dir, side)
+        if err := os.remove(path); err != nil && os.exists(path) {
+            fmt.eprintfln("[build] a delete of %s failed: %v", path, err)
+            return false
+        }
+    }
+    return true
 }
 
 // Copies the runtime resources beside the binary. Thor moves its working
@@ -653,6 +699,9 @@ sign_binary :: proc() -> bool {
             append(&args, "/p", password)
         }
         append(&args, join(out_dir, EXE))
+        if shim := join(out_dir, SHIM); os.exists(shim) {
+            append(&args, shim)
+        }
         signed := exec_msvc(args[:], secret = password)
         // exec_msvc runs the command from a generated batch file and leaves it
         // on disk, so the password would stay there in plain text. Overwrite it
