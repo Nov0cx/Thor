@@ -820,7 +820,7 @@ palette_list :: proc(thor: ^Thor) {
 
     activate := false
     {
-        list := ui.scope({key = "list", flags = {.Clickable}, props = {w = ui.Grow(1), h = ui.FIT, dir = .Column, position = .Relative}})
+        list := ui.scope({key = "list", flags = {.Clickable, .Wheel}, props = {w = ui.Grow(1), h = ui.FIT, dir = .Column, position = .Relative}})
         if list.wheel.y != 0 {
             palette_move(thor, list.wheel.y > 0 ? 1 : -1)
         }

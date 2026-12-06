@@ -542,9 +542,12 @@ thor_workspace :: proc(thor: ^Thor) {
     if narrow {
         hidden := false
         ui.panel(dock, EXPLORER_PANEL, &hidden)
+        thor_explorer_hidden(thor)
     } else if ui.panel(dock, EXPLORER_PANEL, &thor.explorer_open) {
         thor_explorer_view(thor)
         ui.end_panel()
+    } else {
+        thor_explorer_hidden(thor)
     }
     // The editor holds its place: no dock tab above its own tab strip, and no
     // drag out of the middle of the layout.
@@ -946,7 +949,7 @@ thor_tabbar :: proc(thor: ^Thor) {
         it   := ui.begin(
             {
                 key = "tab",
-                flags = {.Clickable, .Group},
+                flags = {.Clickable, .Draggable, .Group},
                 props = {
                     h = ui.Grow(1),
                     dir = .Row,

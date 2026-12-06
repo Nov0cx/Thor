@@ -57,7 +57,7 @@ Explorer :: struct {
     // from the shell lands after the frame that saw the cursor, so the answer is
     // read from here rather than hit-tested again.
     panel_rect:       ui.Rect,
-    hover_dir:        string, // borrowed from a live node, "" when nothing is hovered
+    hover_dir:        string, // owned; "" when nothing is hovered
 }
 
 thor_explorer_init :: proc(thor: ^Thor, root_path: string) {
@@ -84,6 +84,7 @@ thor_explorer_destroy :: proc(thor: ^Thor) {
     delete(e.select_anchor)
     delete(e.drag_target)
     delete(e.pending_collapse)
+    delete(e.hover_dir)
 }
 
 // Repoints the tree at another directory: the old nodes, selection and scroll
@@ -107,6 +108,7 @@ thor_explorer_set_root :: proc(thor: ^Thor, root_path: string) {
     delete(e.pending_collapse)
     e.pending_collapse = ""
     e.dragging = false
+    explorer_set_hover_dir(e, "")
 }
 
 // Re-reads the root level from disk, keeping the expansion state of
@@ -126,6 +128,24 @@ thor_explorer_refresh :: proc(thor: ^Thor) {
     explorer_load_children(e.root)
     explorer_apply_expanded(e.root, &expanded)
     e.rows_dirty = true
+    explorer_set_hover_dir(e, "")
+}
+
+// The explorer is not declared this frame: a drop cannot land in it.
+thor_explorer_hidden :: proc(thor: ^Thor) {
+    e := &thor.explorer
+    e.panel_rect = {}
+    explorer_set_hover_dir(e, "")
+}
+
+// Keeps an owned copy of `dir`, replacing the old one only when it changes.
+@(private = "file")
+explorer_set_hover_dir :: proc(e: ^Explorer, dir: string) {
+    if dir == e.hover_dir {
+        return
+    }
+    delete(e.hover_dir)
+    e.hover_dir = dir == "" ? "" : strings.clone(dir)
 }
 
 // The rows currently selected, in a temporary slice by default.
@@ -205,7 +225,8 @@ explorer_load_children :: proc(node: ^Explorer_Node) {
         child := new(Explorer_Node)
         child.name = strings.clone(info.name)
         child.path = strings.clone(info.fullpath)
-        child.is_dir = info.type == .Directory
+        // A link or junction to a folder lists as one.
+        child.is_dir = info.type == .Directory || (info.type == .Symlink && os.is_dir(info.fullpath))
         child.parent = node
         append(&node.children, child)
     }
@@ -531,7 +552,7 @@ thor_explorer_view :: proc(thor: ^Thor) {
     }
 
     e.panel_rect = panel.rect
-    e.hover_dir = hovered != nil ? explorer_drop_dir(e, hovered) : ""
+    explorer_set_hover_dir(e, hovered != nil ? explorer_drop_dir(e, hovered) : "")
 
     explorer_drag(thor, panel, hovered, released)
     if ui.focus_within(panel.node) {
