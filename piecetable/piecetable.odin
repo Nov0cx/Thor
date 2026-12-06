@@ -35,12 +35,20 @@ Piece_Table :: struct {
     hint_offset: int,
 }
 
-piecetable_create :: proc(initial_text: string = "") -> Piece_Table {
-    pt := Piece_Table{original = strings.clone(initial_text), length = len(initial_text), stale = true}
-    if len(pt.original) > 0 {
-        append(&pt.pieces, Piece{source = .Original, start = 0, length = len(pt.original)})
+// A table holding `initial_text`. On an allocation failure the table is empty and the error is .Out_Of_Memory.
+piecetable_create :: proc(initial_text: string = "") -> (Piece_Table, Error) {
+    original, clone_err := strings.clone(initial_text)
+    if clone_err != nil {
+        return Piece_Table{stale = true}, .Out_Of_Memory
     }
-    return pt
+    pt := Piece_Table{original = original, length = len(initial_text), stale = true}
+    if len(pt.original) > 0 {
+        if _, err := append(&pt.pieces, Piece{source = .Original, start = 0, length = len(pt.original)}); err != nil {
+            piecetable_destroy(&pt)
+            return Piece_Table{stale = true}, .Out_Of_Memory
+        }
+    }
+    return pt, .None
 }
 
 piecetable_destroy :: proc(pt: ^Piece_Table) {
@@ -55,11 +63,13 @@ piecetable_length :: proc(pt: ^Piece_Table) -> int {
 }
 
 // Replaces the contents with `text`. The new table is built first, because
-// `text` can borrow this table's own snapshot, which the destroy frees.
-piecetable_set_text :: proc(pt: ^Piece_Table, text: string) {
-    fresh := piecetable_create(text)
+// `text` can borrow this table's own snapshot, which the destroy frees. On
+// .Out_Of_Memory the old contents stay.
+piecetable_set_text :: proc(pt: ^Piece_Table, text: string) -> Error {
+    fresh := piecetable_create(text) or_return
     piecetable_destroy(pt)
     pt^ = fresh
+    return .None
 }
 
 // Splits the piece containing `pos` unless it is on a boundary, and returns the
@@ -125,10 +135,21 @@ piecetable_merge_at :: proc(pt: ^Piece_Table, i: int) {
     ordered_remove(&pt.pieces, i)
 }
 
+// Grows `array` so `extra` more elements fit without an allocation, doubling as append does. False when the allocation fails.
+@(private)
+piecetable_room :: proc(array: ^[dynamic]$T, extra: int) -> bool {
+    need := len(array) + extra
+    if need <= cap(array) {
+        return true
+    }
+    return reserve(array, max(need, 2 * cap(array), 8)) == nil
+}
+
 // Why a checked edit did nothing.
 Error :: enum {
     None,
     Out_Of_Range,
+    Out_Of_Memory,
 }
 
 // True when `pos` can start an edit: 0 <= pos <= length. The end is included,
@@ -143,10 +164,15 @@ piecetable_valid_range :: proc(pt: ^Piece_Table, pos, count: int) -> bool {
 }
 
 // Inserts `text` at `pos`. An out-of-range `pos` is clamped; use
-// piecetable_insert_checked for an offset from outside.
-piecetable_insert :: proc(pt: ^Piece_Table, pos: int, text: string) {
+// piecetable_insert_checked for an offset from outside. On .Out_Of_Memory the
+// table is unchanged.
+piecetable_insert :: proc(pt: ^Piece_Table, pos: int, text: string) -> Error {
     if len(text) == 0 {
-        return
+        return .None
+    }
+    // Room for the text and for a split plus a new piece, so nothing below can fail half-way.
+    if !piecetable_room(&pt.add, len(text)) || !piecetable_room(&pt.pieces, 2) {
+        return .Out_Of_Memory
     }
 
     add_start := len(pt.add)
@@ -168,21 +194,27 @@ piecetable_insert :: proc(pt: ^Piece_Table, pos: int, text: string) {
             if at_split {
                 pt.hint_offset += len(text)
             }
-            return
+            return .None
         }
     }
     inject_at(&pt.pieces, index, Piece{source = .Add, start = add_start, length = len(text)})
     if at_split {
         piecetable_set_hint(pt, index + 1, pt.hint_offset + len(text))
     }
+    return .None
 }
 
 // Deletes `delete_length` bytes at `pos`. The range must satisfy
 // piecetable_valid_range; a range that leaves the buffer removes only the part
-// inside it. Use piecetable_delete_checked for a caller-supplied range.
-piecetable_delete :: proc(pt: ^Piece_Table, pos: int, delete_length: int) {
+// inside it. Use piecetable_delete_checked for a caller-supplied range. On
+// .Out_Of_Memory the table is unchanged.
+piecetable_delete :: proc(pt: ^Piece_Table, pos: int, delete_length: int) -> Error {
     if delete_length <= 0 {
-        return
+        return .None
+    }
+    // Room for both splits, so nothing below can fail half-way.
+    if !piecetable_room(&pt.pieces, 2) {
+        return .Out_Of_Memory
     }
 
     start_index    := piecetable_split_at(pt, pos)
@@ -213,6 +245,7 @@ piecetable_delete :: proc(pt: ^Piece_Table, pos: int, delete_length: int) {
         // was clamped; the next split must rescan from the top.
         piecetable_set_hint(pt, -1, 0)
     }
+    return .None
 }
 
 // Bounds-checked piecetable_insert: an out-of-range `pos` changes nothing and
@@ -222,8 +255,7 @@ piecetable_insert_checked :: proc(pt: ^Piece_Table, pos: int, text: string) -> E
     if !piecetable_valid_offset(pt, pos) {
         return .Out_Of_Range
     }
-    piecetable_insert(pt, pos, text)
-    return .None
+    return piecetable_insert(pt, pos, text)
 }
 
 // Bounds-checked piecetable_delete: a range that leaves the buffer, or a
@@ -233,8 +265,7 @@ piecetable_delete_checked :: proc(pt: ^Piece_Table, pos: int, delete_length: int
     if !piecetable_valid_range(pt, pos, delete_length) {
         return .Out_Of_Range
     }
-    piecetable_delete(pt, pos, delete_length)
-    return .None
+    return piecetable_delete(pt, pos, delete_length)
 }
 
 // Widens the dirty span by an edit at `pos` that removes `removed` bytes of the current contents.
@@ -304,8 +335,12 @@ piecetable_copy_range :: proc(pt: ^Piece_Table, dst: []u8, from, count: int) {
 // Builds the snapshot from the pieces into a new buffer with slack at both ends.
 @(private)
 piecetable_rebuild :: proc(pt: ^Piece_Table) {
-    slack := piecetable_slack(pt.length)
-    fresh := make([]u8, pt.length + 2 * slack)
+    slack      := piecetable_slack(pt.length)
+    fresh, err := make([]u8, pt.length + 2 * slack)
+    // A wrong snapshot could be saved over the file, so no text is better than stale text.
+    if err != nil {
+        panic("piecetable: out of memory for the text snapshot")
+    }
     piecetable_copy_range(pt, fresh[slack:], 0, pt.length)
     delete(pt.buffer)
     pt.buffer, pt.front, pt.size = fresh, slack, pt.length
@@ -330,8 +365,11 @@ piecetable_patch :: proc(pt: ^Piece_Table) {
     case suffix_fits:
         copy(pt.buffer[pt.front + lo + middle:], pt.buffer[pt.front + old_n - keep:pt.front + old_n])
     case:
-        slack := piecetable_slack(new_n)
-        fresh := make([]u8, new_n + 2 * slack)
+        slack      := piecetable_slack(new_n)
+        fresh, err := make([]u8, new_n + 2 * slack)
+        if err != nil {
+            panic("piecetable: out of memory for the text snapshot")
+        }
         copy(fresh[slack:], pt.buffer[pt.front:pt.front + lo])
         copy(fresh[slack + lo + middle:], pt.buffer[pt.front + old_n - keep:pt.front + old_n])
         delete(pt.buffer)

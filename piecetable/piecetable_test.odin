@@ -1,12 +1,13 @@
 package piecetable
 
 import "core:math/rand"
+import "core:mem"
 import "core:strings"
 import "core:testing"
 
 @(test)
 test_insert_and_delete :: proc(t: ^testing.T) {
-    pt := piecetable_create("hello world")
+    pt, _ := piecetable_create("hello world")
     defer piecetable_destroy(&pt)
 
     piecetable_insert(&pt, 5, ",")
@@ -21,7 +22,7 @@ test_insert_and_delete :: proc(t: ^testing.T) {
 // Typing character by character must not add a piece per keystroke.
 @(test)
 test_sequential_insert_compacts :: proc(t: ^testing.T) {
-    pt := piecetable_create()
+    pt, _ := piecetable_create()
     defer piecetable_destroy(&pt)
 
     word := "compaction"
@@ -36,7 +37,7 @@ test_sequential_insert_compacts :: proc(t: ^testing.T) {
 // Typing at the front of existing text is contiguous in the add buffer too.
 @(test)
 test_sequential_insert_into_original :: proc(t: ^testing.T) {
-    pt := piecetable_create("tail")
+    pt, _ := piecetable_create("tail")
     defer piecetable_destroy(&pt)
 
     head := "abc"
@@ -52,7 +53,7 @@ test_sequential_insert_into_original :: proc(t: ^testing.T) {
 // text does not follow the previous run in either the document or the add buffer.
 @(test)
 test_insert_elsewhere_does_not_merge :: proc(t: ^testing.T) {
-    pt := piecetable_create("ac")
+    pt, _ := piecetable_create("ac")
     defer piecetable_destroy(&pt)
 
     piecetable_insert(&pt, 2, "d")
@@ -64,7 +65,7 @@ test_insert_elsewhere_does_not_merge :: proc(t: ^testing.T) {
 // Removing an inserted run rejoins the halves of the piece it had split.
 @(test)
 test_delete_rejoins_pieces :: proc(t: ^testing.T) {
-    pt := piecetable_create("abcdef")
+    pt, _ := piecetable_create("abcdef")
     defer piecetable_destroy(&pt)
 
     piecetable_insert(&pt, 3, "XYZ")
@@ -79,7 +80,7 @@ test_delete_rejoins_pieces :: proc(t: ^testing.T) {
 // so they must stay separate pieces.
 @(test)
 test_delete_does_not_fuse_disjoint_pieces :: proc(t: ^testing.T) {
-    pt := piecetable_create("abcXYZdef")
+    pt, _ := piecetable_create("abcXYZdef")
     defer piecetable_destroy(&pt)
 
     piecetable_delete(&pt, 3, 3)
@@ -91,7 +92,7 @@ test_delete_does_not_fuse_disjoint_pieces :: proc(t: ^testing.T) {
 // stragglers behind.
 @(test)
 test_type_then_backspace :: proc(t: ^testing.T) {
-    pt := piecetable_create("()")
+    pt, _ := piecetable_create("()")
     defer piecetable_destroy(&pt)
 
     word := "abc"
@@ -111,7 +112,7 @@ test_type_then_backspace :: proc(t: ^testing.T) {
 // table is built before the old one is freed.
 @(test)
 test_set_text_from_own_view :: proc(t: ^testing.T) {
-    pt := piecetable_create("hello")
+    pt, _ := piecetable_create("hello")
     defer piecetable_destroy(&pt)
 
     piecetable_set_text(&pt, piecetable_view(&pt))
@@ -122,7 +123,7 @@ test_set_text_from_own_view :: proc(t: ^testing.T) {
 // The snapshot is brought up to date on the first read after each edit, and only then.
 @(test)
 test_view_tracks_edits :: proc(t: ^testing.T) {
-    pt := piecetable_create("hello world")
+    pt, _ := piecetable_create("hello world")
     defer piecetable_destroy(&pt)
 
     testing.expect_value(t, piecetable_view(&pt), "hello world")
@@ -144,7 +145,7 @@ test_view_tracks_edits :: proc(t: ^testing.T) {
 // a document costs no materialization at all.
 @(test)
 test_view_reuses_snapshot :: proc(t: ^testing.T) {
-    pt := piecetable_create("hello")
+    pt, _ := piecetable_create("hello")
     defer piecetable_destroy(&pt)
 
     first  := piecetable_view(&pt)
@@ -159,7 +160,7 @@ test_view_reuses_snapshot :: proc(t: ^testing.T) {
 // that, not what was asked for.
 @(test)
 test_length_after_overlong_delete :: proc(t: ^testing.T) {
-    pt := piecetable_create("abc")
+    pt, _ := piecetable_create("abc")
     defer piecetable_destroy(&pt)
 
     piecetable_delete(&pt, 1, 99)
@@ -171,7 +172,7 @@ test_length_after_overlong_delete :: proc(t: ^testing.T) {
 // a negative length.
 @(test)
 test_out_of_range_positions :: proc(t: ^testing.T) {
-    pt := piecetable_create("abc")
+    pt, _ := piecetable_create("abc")
     defer piecetable_destroy(&pt)
 
     piecetable_insert(&pt, -5, "X")
@@ -203,7 +204,7 @@ test_out_of_range_positions :: proc(t: ^testing.T) {
 // produces (one non-mergeable split per match) turns the pass quadratic.
 @(test)
 test_ascending_edits_resume_from_hint :: proc(t: ^testing.T) {
-    pt := piecetable_create("aXaXaXaXaXa")
+    pt, _ := piecetable_create("aXaXaXaXaXa")
     defer piecetable_destroy(&pt)
 
     for pos := 0; pos < piecetable_length(&pt); pos += 1 {
@@ -220,7 +221,7 @@ test_ascending_edits_resume_from_hint :: proc(t: ^testing.T) {
 
 @(test)
 test_set_text_resets :: proc(t: ^testing.T) {
-    pt := piecetable_create("first")
+    pt, _ := piecetable_create("first")
     defer piecetable_destroy(&pt)
 
     piecetable_insert(&pt, 5, "!")
@@ -233,7 +234,7 @@ test_set_text_resets :: proc(t: ^testing.T) {
 // The checked edits reject an offset outside the buffer and leave it untouched.
 @(test)
 test_checked_edits_reject_out_of_range :: proc(t: ^testing.T) {
-    pt := piecetable_create("hello")
+    pt, _ := piecetable_create("hello")
     defer piecetable_destroy(&pt)
 
     testing.expect_value(t, piecetable_insert_checked(&pt, -1, "x"), Error.Out_Of_Range)
@@ -255,7 +256,7 @@ test_checked_edits_reject_out_of_range :: proc(t: ^testing.T) {
 // exist to catch.
 @(test)
 test_unchecked_edits_clamp :: proc(t: ^testing.T) {
-    pt := piecetable_create("ab")
+    pt, _ := piecetable_create("ab")
     defer piecetable_destroy(&pt)
 
     piecetable_insert(&pt, 99, "c")
@@ -271,7 +272,7 @@ test_unchecked_edits_clamp :: proc(t: ^testing.T) {
 // The snapshot patched in place from pending edits equals a full rebuild.
 @(test)
 test_patched_view_matches_rebuild :: proc(t: ^testing.T) {
-    pt := piecetable_create("line one\nline two\nline three\n")
+    pt, _ := piecetable_create("line one\nline two\nline three\n")
     defer piecetable_destroy(&pt)
     model := strings.builder_make(context.temp_allocator)
     strings.write_string(&model, piecetable_view(&pt))
@@ -304,7 +305,7 @@ test_patched_view_matches_rebuild :: proc(t: ^testing.T) {
 // Any number of edits between two reads patches the snapshot in place.
 @(test)
 test_many_edits_patch :: proc(t: ^testing.T) {
-    pt := piecetable_create("abc")
+    pt, _ := piecetable_create("abc")
     defer piecetable_destroy(&pt)
     _ = piecetable_view(&pt)
 
@@ -318,7 +319,7 @@ test_many_edits_patch :: proc(t: ^testing.T) {
 // Batches of up to 300 edits, which outgrow the slack at both ends, patch to what a model holds.
 @(test)
 test_batched_patch_matches_model :: proc(t: ^testing.T) {
-    pt := piecetable_create(strings.repeat("0123456789\n", 50, context.temp_allocator))
+    pt, _ := piecetable_create(strings.repeat("0123456789\n", 50, context.temp_allocator))
     defer piecetable_destroy(&pt)
     model := strings.builder_make(context.temp_allocator)
     strings.write_string(&model, piecetable_view(&pt))
@@ -352,7 +353,7 @@ test_batched_patch_matches_model :: proc(t: ^testing.T) {
 // A view borrowed before an edit stays intact until the next read.
 @(test)
 test_borrowed_view_survives_edit :: proc(t: ^testing.T) {
-    pt := piecetable_create("hello world")
+    pt, _ := piecetable_create("hello world")
     defer piecetable_destroy(&pt)
 
     before := piecetable_view(&pt)
@@ -360,4 +361,40 @@ test_borrowed_view_survives_edit :: proc(t: ^testing.T) {
     piecetable_insert(&pt, 0, before[6:])
     testing.expect_value(t, before, "hello world")
     testing.expect_value(t, piecetable_view(&pt), "worldworld")
+}
+
+@(private = "file")
+failing_alloc :: proc(_: rawptr, mode: mem.Allocator_Mode, _, _: int, _: rawptr, _: int, _ := #caller_location) -> ([]byte, mem.Allocator_Error) {
+    #partial switch mode {
+    case .Free, .Free_All:
+        return nil, .None
+    }
+    return nil, .Out_Of_Memory
+}
+
+// An edit that cannot get memory reports it and leaves the table as it was.
+@(test)
+test_out_of_memory_changes_nothing :: proc(t: ^testing.T) {
+    pt, _ := piecetable_create("hello world")
+    defer piecetable_destroy(&pt)
+    testing.expect_value(t, piecetable_view(&pt), "hello world")
+
+    // Full capacity, so the next edit has to grow both arrays.
+    shrink(&pt.add)
+    shrink(&pt.pieces)
+    saved_add, saved_pieces := pt.add.allocator, pt.pieces.allocator
+    failing := mem.Allocator{procedure = failing_alloc}
+    pt.add.allocator = failing
+    pt.pieces.allocator = failing
+
+    testing.expect_value(t, piecetable_insert(&pt, 5, ","), Error.Out_Of_Memory)
+    testing.expect_value(t, piecetable_delete(&pt, 3, 4), Error.Out_Of_Memory)
+    testing.expect_value(t, piecetable_length(&pt), 11)
+    testing.expect_value(t, len(pt.pieces), 1)
+
+    pt.add.allocator = saved_add
+    pt.pieces.allocator = saved_pieces
+    testing.expect_value(t, piecetable_view(&pt), "hello world")
+    testing.expect_value(t, piecetable_insert(&pt, 5, ","), Error.None)
+    testing.expect_value(t, piecetable_view(&pt), "hello, world")
 }

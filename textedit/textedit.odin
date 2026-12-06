@@ -145,7 +145,9 @@ destroy :: proc(state: ^State) {
 
 set_text :: proc(state: ^State, new_text: string) {
     old_len := length(state)
-    piecetable.piecetable_set_text(&state.table, new_text)
+    if piecetable.piecetable_set_text(&state.table, new_text) != .None {
+        panic("textedit: out of memory for the text")
+    }
     tree_clear(&state.history)
     clear(&state.cursors)
     append(&state.cursors, Cursor{})
@@ -234,6 +236,10 @@ Error :: enum {
 @(private)
 table_insert :: proc(state: ^State, pos: int, text: string) {
     err := piecetable.piecetable_insert_checked(&state.table, pos, text)
+    // The undo entry already holds the op, so a failed insert cannot be taken back.
+    if err == .Out_Of_Memory {
+        panic("textedit: out of memory for an insert")
+    }
     assert(err == .None, "textedit: insert offset out of range")
 }
 
@@ -241,6 +247,9 @@ table_insert :: proc(state: ^State, pos: int, text: string) {
 @(private)
 table_delete :: proc(state: ^State, pos, count: int) {
     err := piecetable.piecetable_delete_checked(&state.table, pos, count)
+    if err == .Out_Of_Memory {
+        panic("textedit: out of memory for a delete")
+    }
     assert(err == .None, "textedit: delete range out of range")
 }
 
