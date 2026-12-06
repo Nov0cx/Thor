@@ -1,5 +1,10 @@
 # 2026.12.1
 
+- Tutorial: the pane chords (focus pane, file to pane) and Ctrl+Z of a multi-file edit count for their steps.
+- A background job whose thread cannot start runs on the main thread, so closing Thor no longer waits forever.
+- A language server that cannot be resumed after start fails at once, and an unreadable buffer gives a Lua error in `thor.ts.parse_active`.
+- A code action whose edit does not decode is dropped, not offered as a bare command.
+- Visual Studio is found through `ProgramFiles(x86)`.
 - Thor builds with the current Odin nightly on Windows, Linux and macOS.
 - Odin analyzer: an `asm` template with its spec list or body on the next line parses, and so does a package-qualified operand like `call libc.rand`.
 - Odin analyzer: a call to an `asm` template has the result types of the template, so hover, completion and type checks see them.
