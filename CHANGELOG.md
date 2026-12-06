@@ -14,6 +14,19 @@
 - TOML: a line inside a multi-line array that starts with `[` is no longer a table header.
 - TOML, YAML, INI, `.env` and Dockerfile: `\"` inside a double-quoted string does not end it.
 - Dockerfile, `.env` and INI: a `#` inside a value, as in `URL=http://x/#frag`, is no longer a comment.
+- Escape after adding cursors keeps the cursor they were added to, not the last one.
+- Delete line on the last line removes it whole, without an empty line in its place.
+- A grapheme cluster too long for one step (over 64 bytes) moves one character at a time in both directions.
+- Clipboard history saves again when its key file cannot be read. A new key replaces the old one.
+- Format Selection no longer formats the line after a selection that ends at the start of a line.
+- The diff marks in the gutter show with `diff.noprefix`, `diff.mnemonicPrefix` or `diff.external` in the git config.
+- The files inside an untracked folder show as untracked in the explorer.
+- A `docs_url` in `lsp.lua` opens only when it is a web address.
+- A 3D model over 64 MiB opens as bytes and no longer blocks the editor.
+- A tab dragged onto a pane opens there again.
+- The mouse wheel scrolls the command palette.
+- The pane layout and Right Alt pickers in Settings write to the selected scope (This folder, Project).
+- A symbolic link or junction to a folder shows as a folder in the explorer.
 
 # 2026.12.0
 
