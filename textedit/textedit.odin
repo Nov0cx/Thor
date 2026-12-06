@@ -1084,8 +1084,8 @@ line_start_relative :: proc(txt: string, pos: int, delta: int) -> (start: int, f
     return start, true
 }
 
-// Bytes scanned back to find a cluster start. A cluster longer than this
-// degrades to one rune, never to a partial rune.
+// Longest cluster, in bytes, that moves as one step. A longer cluster moves one
+// rune at a time in both directions, never by a partial rune.
 @(private)
 GRAPHEME_BACKSCAN :: 64
 
@@ -1094,7 +1094,12 @@ grapheme_next :: proc(txt: string, pos: int) -> int {
     if pos >= len(txt) {
         return len(txt)
     }
-    it       := utf8.decode_grapheme_iterator_make(txt[pos:])
+    // The longest cluster and the whole rune after it, which decides where it ends.
+    end := min(len(txt), pos + GRAPHEME_BACKSCAN + utf8.UTF_MAX)
+    for end < len(txt) && txt[end] & 0xC0 == 0x80 {
+        end += 1
+    }
+    it       := utf8.decode_grapheme_iterator_make(txt[pos:end])
     // The first boundary is always 0; the second one ends this cluster. Only
     // `byte_index` is usable: the iterator's `text` is sliced by display cells.
     _, _, ok := utf8.decode_grapheme_iterate(&it)
@@ -1102,7 +1107,14 @@ grapheme_next :: proc(txt: string, pos: int) -> int {
         return len(txt)
     }
     _, next, more := utf8.decode_grapheme_iterate(&it)
-    return more ? pos + next.byte_index : len(txt)
+    if more && next.byte_index <= GRAPHEME_BACKSCAN {
+        return pos + next.byte_index
+    }
+    if !more && end == len(txt) && end - pos <= GRAPHEME_BACKSCAN {
+        return len(txt)
+    }
+    _, size := utf8.decode_rune_in_string(txt[pos:])
+    return pos + max(size, 1)
 }
 
 // Byte offset of the grapheme-cluster boundary before `pos`. Scans a bounded
@@ -1111,10 +1123,10 @@ grapheme_prev :: proc(txt: string, pos: int) -> int {
     if pos <= 0 {
         return 0
     }
-    from := max(0, pos - GRAPHEME_BACKSCAN)
-    // A window opening mid-rune would mis-segment.
-    for from < pos && txt[from] & 0xC0 == 0x80 {
-        from += 1
+    // One rune more than the longest cluster, so a cluster that starts at the window start is too long.
+    from := max(0, pos - GRAPHEME_BACKSCAN - 1)
+    for from > 0 && txt[from] & 0xC0 == 0x80 {
+        from -= 1
     }
 
     best := from
@@ -1125,6 +1137,10 @@ grapheme_prev :: proc(txt: string, pos: int) -> int {
             break
         }
         best = from + cluster.byte_index
+    }
+    if best == from && from > 0 {
+        _, size := utf8.decode_last_rune_in_string(txt[:pos])
+        return pos - max(size, 1)
     }
     return best
 }

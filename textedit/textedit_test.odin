@@ -1138,3 +1138,32 @@ test_wide_display_columns :: proc(t: ^testing.T) {
     move_vertical(&state, -1, false)
     testing.expect_value(t, primary_cursor(&state).caret, 6)
 }
+
+// A cluster longer than GRAPHEME_BACKSCAN moves one rune at a time in both directions, never by a partial rune.
+@(test)
+test_grapheme_overlong_cluster :: proc(t: ^testing.T) {
+    b: [dynamic]u8
+    defer delete(b)
+    append(&b, "ab")
+    for _ in 0 ..< 40 {
+        append(&b, "\u0301") // combining acute, two bytes
+    }
+    append(&b, "c")
+    txt := string(b[:])
+
+    testing.expect_value(t, grapheme_next(txt, 0), 1)
+    testing.expect_value(t, grapheme_next(txt, 1), 2) // one rune of the long cluster
+    testing.expect_value(t, grapheme_prev(txt, len(txt)), len(txt) - 1)
+    testing.expect_value(t, grapheme_prev(txt, len(txt) - 1), len(txt) - 3) // one mark back
+
+    for pos := 0; pos < len(txt); {
+        next := grapheme_next(txt, pos)
+        testing.expectf(t, next > pos && (next == len(txt) || utf8.rune_start(txt[next])), "forward step %d -> %d", pos, next)
+        pos = next
+    }
+    for pos := len(txt); pos > 0; {
+        prev := grapheme_prev(txt, pos)
+        testing.expectf(t, prev < pos && utf8.rune_start(txt[prev]), "backward step %d -> %d", pos, prev)
+        pos = prev
+    }
+}
