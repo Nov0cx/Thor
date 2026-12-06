@@ -397,19 +397,14 @@ thor_pane_layout_commit :: proc(data: rawptr, choice: string) {
             picked = layout
         }
     }
-    path := setting.USER_SETTINGS
+    path := thor_active_settings_path(thor, "pane_layout")
     if err := setting.persist_string(path, "pane_layout", value); err != .None {
         thor_settings_save_failed(thor, path, err)
         return
     }
-    delete(thor.config.general.pane_layout)
-    thor.config.general.pane_layout = strings.clone(value)
-    thor_settings_mark_clean(thor)
+    thor_reload_settings(thor)
     if layout, ok := picked.?; ok {
         thor_set_layout(thor, layout)
-    }
-    if thor_settings_is_open(thor) {
-        thor_populate_settings_view(thor)
     }
 }
 
@@ -449,18 +444,12 @@ thor_right_alt_commit :: proc(data: rawptr, choice: string) {
         }
     }
     value := setting.right_alt_value(picked)
-    path  := setting.USER_SETTINGS
+    path  := thor_active_settings_path(thor, "right_alt")
     if err := setting.persist_string(path, "right_alt", value); err != .None {
         thor_settings_save_failed(thor, path, err)
         return
     }
-    delete(thor.config.general.right_alt)
-    thor.config.general.right_alt = strings.clone(value)
-    thor_settings_mark_clean(thor)
-    thor_apply_right_alt(thor)
-    if thor_settings_is_open(thor) {
-        thor_populate_settings_view(thor)
-    }
+    thor_reload_settings(thor)
 }
 
 // Fold group holding the Odin analyzer's feature rows. One group per analyzer;
