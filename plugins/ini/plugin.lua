@@ -9,6 +9,23 @@ for _, w in ipairs { "true", "false", "yes", "no", "on", "off", "none", "null" }
     BOOLEANS[w] = true
 end
 
+-- Index of the quote that closes the string opened at p, or nil. Inside double
+-- quotes a backslash escapes the next byte.
+local function quoted_end(line, p, q)
+    local j = p + 1
+    while j <= #line do
+        local c = line:sub(j, j)
+        if c == "\\" and q == '"' then
+            j = j + 2
+        elseif c == q then
+            return j
+        else
+            j = j + 1
+        end
+    end
+    return nil
+end
+
 local function lex(src)
     local spans = {}
 
@@ -21,14 +38,14 @@ local function lex(src)
     -- Colours a value run (everything after the key separator).
     local function value(line, base, p)
         local len = #line
+        local start = p
         while p <= len do
             local c = line:sub(p, p)
             local s, e
             if c == '"' or c == "'" then
-                s, e = line:find("^" .. c .. "[^" .. c .. "]*" .. c, p)
-                if not s then s, e = line:find("^" .. c .. ".*$", p) end
-                push(base + s - 1, base + e, t.strings); p = e + 1
-            elseif c == "#" or c == ";" then
+                e = quoted_end(line, p, c) or len
+                push(base + p - 1, base + e, t.strings); p = e + 1
+            elseif (c == "#" or c == ";") and (p == start or line:sub(p - 1, p - 1):match("%s")) then
                 push(base + p - 1, base + len, t.comments); return
             else
                 s, e = line:find("^%-?%d+%.?%d*", p)

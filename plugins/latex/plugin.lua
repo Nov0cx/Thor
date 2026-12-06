@@ -79,7 +79,7 @@ local function lex(src)
         return nl and nl - 1 or n
     end
 
-    -- The closing delimiter of a erb whose command ends at e: the delimiter is
+    -- The closing delimiter of a \verb whose command ends at e: the delimiter is
     -- the next byte, the close the same byte later on the line. nil when absent.
     local function verb_body(e, last)
         local d = src:sub(e + 1, e + 1)

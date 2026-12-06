@@ -13,6 +13,23 @@ for _, w in ipairs {
     INSTRUCTIONS[w] = true
 end
 
+-- Index of the quote that closes the string opened at p, or nil. Inside double
+-- quotes a backslash escapes the next byte.
+local function quoted_end(line, p, q)
+    local j = p + 1
+    while j <= #line do
+        local c = line:sub(j, j)
+        if c == "\\" and q == '"' then
+            j = j + 2
+        elseif c == q then
+            return j
+        else
+            j = j + 1
+        end
+    end
+    return nil
+end
+
 local function lex(src)
     local spans = {}
 
@@ -27,12 +44,9 @@ local function lex(src)
         while p <= len do
             local c = line:sub(p, p)
             local s, e
-            if c == "#" then
-                push(base + p - 1, base + len, t.comments); return
-            elseif c == '"' or c == "'" then
-                s, e = line:find("^" .. c .. "[^" .. c .. "]*" .. c, p)
-                if not s then s, e = line:find("^" .. c .. ".*$", p) end
-                push(base + s - 1, base + e, t.strings); p = e + 1
+            if c == '"' or c == "'" then
+                e = quoted_end(line, p, c) or len
+                push(base + p - 1, base + e, t.strings); p = e + 1
             elseif c == "$" then
                 s, e = line:find("^%${[^}]*}", p)
                 if not s then s, e = line:find("^%$[%a_][%w_]*", p) end

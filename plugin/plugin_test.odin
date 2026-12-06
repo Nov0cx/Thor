@@ -705,6 +705,69 @@ test_shell_plugin_heredoc :: proc(t: ^testing.T) {
     }
 }
 
+// The pure-Lua lexers of HTML, YAML, TOML, INI, dotenv and Dockerfile on the
+// cases they read wrong before: a script body, a block scalar, a nested array,
+// an escaped quote and a `#` inside a value.
+@(test)
+test_line_lexer_edge_cases :: proc(t: ^testing.T) {
+    m: Manager
+    manager_init(&m)
+    defer manager_destroy(&m)
+    manager_load(&m)
+
+    Case :: struct {
+        needle: string,
+        want:   string,
+    }
+    check :: proc(t: ^testing.T, m: ^Manager, ext, src: string, cases: []Case) {
+        spans := highlight(m, "", src, ext, context.allocator)
+        defer {
+            for s in spans {
+                delete(s.role)
+            }
+            delete(spans)
+        }
+        for c in cases {
+            got := role_covering(spans, src, c.needle)
+            testing.expectf(t, got == c.want, "%s %q: role %q, want %q", ext, c.needle, got, c.want)
+        }
+        for i in 1 ..< len(spans) {
+            testing.expectf(t, spans[i - 1].end <= spans[i].start, "%s: spans overlap or unordered", ext)
+        }
+    }
+
+    check(
+        t,
+        &m,
+        ".html",
+        "<script>for(i=0;i<n;i++){}</script>\n<p class=\"x\">a</p>\n<STYLE>a[href=\"'\"]{}</STYLE><b id=\"y\">",
+        {{"<n;", ""}, {"</script>", "operators"}, {"class", "attributes"}, {`"x"`, "strings"}, {`"y"`, "strings"}},
+    )
+    check(
+        t,
+        &m,
+        ".yaml",
+        "run: |\n  # note\n\n  echo x\nname: thor\nmsg: \"He said \\\"hi\\\" now\"\nlist:\n  - >-\n    folded # text\n  - plain\n",
+        {{"# note", "strings"}, {"echo x", "strings"}, {"name", "attributes"}, {`now"`, "strings"}, {"folded", "strings"}, {"plain", ""}},
+    )
+    check(
+        t,
+        &m,
+        ".toml",
+        "a = [\n  [1, 2],\n  [3, 4],\n]\n[server]\nmsg = \"He said \\\"hi\\\" now\"\n",
+        {{"[1, 2]", ""}, {"[server]", "keywords"}, {`now"`, "strings"}},
+    )
+    check(t, &m, ".ini", "URL=http://x/#frag ; real\nmsg=\"a \\\"b\\\" c\"\n", {{"#frag", ""}, {"; real", "comments"}, {`c"`, "strings"}})
+    check(t, &m, ".env", "URL=http://x/#frag # real\nMSG=\"He said \\\"hi\\\" now\"\n", {{"#frag", ""}, {"# real", "comments"}, {`now"`, "strings"}})
+    check(
+        t,
+        &m,
+        ".dockerfile",
+        "RUN sed -i s#a#b# f\nENV MSG=\"He said \\\"hi\\\" now\"\n# comment\n",
+        {{"#a#b#", ""}, {`now"`, "strings"}, {"# comment", "comments"}},
+    )
+}
+
 // Loads the real plugins/json/plugin.lua and highlights JSON through its
 // pure-Lua lexer, confirming object keys, string values, numbers and literals
 // resolve to distinct roles.

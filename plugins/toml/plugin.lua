@@ -6,6 +6,23 @@ local t = thor.theme
 -- / boolean / date colouring.
 local BOOLEANS = { ["true"] = true, ["false"] = true }
 
+-- Index of the quote that closes the string opened at p, or nil. Inside double
+-- quotes a backslash escapes the next byte.
+local function quoted_end(line, p, q)
+    local j = p + 1
+    while j <= #line do
+        local c = line:sub(j, j)
+        if c == "\\" and q == '"' then
+            j = j + 2
+        elseif c == q then
+            return j
+        else
+            j = j + 1
+        end
+    end
+    return nil
+end
+
 local function lex(src)
     local spans = {}
 
@@ -16,6 +33,7 @@ local function lex(src)
     end
 
     local ml = nil -- open multi-line string delimiter (""" or '''), else nil
+    local depth = 0 -- open [ and { of a value, so an array line is not a header
 
     -- Colours a value / free run starting at p.
     local function value(line, base, p)
@@ -37,9 +55,13 @@ local function lex(src)
                     return
                 end
             elseif c == '"' or c == "'" then
-                s, e = line:find("^" .. c .. "[^" .. c .. "]*" .. c, p)
-                if not s then s, e = line:find("^" .. c .. ".*$", p) end
-                push(base + s - 1, base + e, t.strings); p = e + 1
+                e = quoted_end(line, p, c) or len
+                push(base + p - 1, base + e, t.strings); p = e + 1
+            elseif c == "[" or c == "{" then
+                depth = depth + 1; p = p + 1
+            elseif c == "]" or c == "}" then
+                if depth > 0 then depth = depth - 1 end
+                p = p + 1
             else
                 -- date / datetime (e.g. 1979-05-27T07:32:00Z)
                 s, e = line:find("^%d%d%d%d%-%d%d%-%d%d[T%d:%.%+%-Z]*", p)
@@ -82,6 +104,11 @@ local function lex(src)
 
         if line:match("^%s*#") then
             push(base, base + #line, t.comments)
+            goto next_line
+        end
+        -- A line inside a multi-line array or table holds values only.
+        if depth > 0 then
+            value(line, base, 1)
             goto next_line
         end
         -- [table] or [[array of tables]]

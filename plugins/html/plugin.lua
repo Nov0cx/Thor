@@ -15,27 +15,30 @@ local function lex(src)
         end
     end
 
-    -- Colors a tag starting at the '<' at position i and returns the index just
-    -- past it. `<!DOCTYPE ...>` arrives here through the '!' lead.
+    -- Colors a tag starting at the '<' at position i. Returns the index just past
+    -- it, the tag name and whether the tag opens an element (not `</x>`, `<x/>`
+    -- or `<!x>`). `<!DOCTYPE ...>` arrives here through the '!' lead.
     local function scan_tag(i)
         emit(i, i, t.operators)
         local j = i + 1
         local name_role = t.tags
+        local opens = true
         local lead = src:sub(j, j)
         if lead == "/" then
-            emit(j, j, t.operators); j = j + 1
+            emit(j, j, t.operators); j = j + 1; opens = false
         elseif lead == "!" or lead == "?" then
-            emit(j, j, t.operators); j = j + 1; name_role = t.keywords
+            emit(j, j, t.operators); j = j + 1; name_role = t.keywords; opens = false
         end
+        local name = ""
         local s, e = src:find("^[%w_:%-%.]+", j)
-        if s then emit(s, e, name_role); j = e + 1 end
+        if s then emit(s, e, name_role); j = e + 1; name = src:sub(s, e):lower() end
 
         while j <= n do
             local c = src:sub(j, j)
             if c == ">" then
-                emit(j, j, t.operators); return j + 1
+                emit(j, j, t.operators); return j + 1, name, opens
             elseif (c == "/" or c == "?") and src:sub(j + 1, j + 1) == ">" then
-                emit(j, j + 1, t.operators); return j + 2
+                emit(j, j + 1, t.operators); return j + 2, name, false
             elseif c:match("%s") then
                 j = j + 1
             elseif c == '"' or c == "'" then
@@ -50,8 +53,11 @@ local function lex(src)
                 if as then emit(as, ae, t.attributes); j = ae + 1 else j = j + 1 end
             end
         end
-        return j
+        return j, name, false
     end
+
+    -- Lower-cased once, to find the end of a script or style body.
+    local lower = nil
 
     local i = 1
     while i <= n do
@@ -61,7 +67,13 @@ local function lex(src)
             emit(i, last, t.comments)
             i = last + 1
         elseif src:sub(i, i) == "<" then
-            i = scan_tag(i)
+            local name, opens
+            i, name, opens = scan_tag(i)
+            -- A script or style body is not HTML: it stays plain up to its end tag.
+            if opens and (name == "script" or name == "style") then
+                lower = lower or src:lower()
+                i = lower:find("</" .. name, i, true) or (n + 1)
+            end
         elseif src:sub(i, i) == "&" then
             local s, e = src:find("^&[#%w]+;", i)
             if s then emit(s, e, t.conflict); i = e + 1 else i = i + 1 end
