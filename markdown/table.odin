@@ -24,8 +24,9 @@ table_at :: proc(lines: []string, at: int) -> bool {
 // table is wider than the column the columns share it and their cells wrap.
 @(private)
 emit_table :: proc(b: ^Build, lines: []string, x, w: f32) {
-    aligns, _ := table_delimiter(lines[1])
-    cols      := len(aligns)
+    aligns, ok := table_delimiter(lines[1])
+    assert(ok, "emit_table takes only lines that table_at accepted")
+    cols := len(aligns)
 
     rows := make([dynamic][]string, context.temp_allocator)
     append(&rows, table_cells(lines[0])[:])

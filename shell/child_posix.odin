@@ -2,6 +2,7 @@
 package shell
 
 import "core:c"
+import "core:log"
 import "core:strings"
 import "core:sys/posix"
 
@@ -35,7 +36,10 @@ child_start :: proc(spec: Child_Spec) -> (^Child, bool) {
     }
 
     // A write to a child that already exited must fail, not end the editor.
-    posix.signal(.SIGPIPE, auto_cast posix.SIG_IGN)
+    if rawptr(posix.signal(.SIGPIPE, auto_cast posix.SIG_IGN)) == posix.SIG_ERR {
+        log.errorf("shell: could not ignore SIGPIPE: %v", posix.errno())
+        return nil, false
+    }
 
     limit := fd_limit()
     in_fds, out_fds, err_fds, status_fds: [2]posix.FD

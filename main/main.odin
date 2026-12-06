@@ -31,7 +31,9 @@ main :: proc() {
 
     // A profile build only; user/ exists once log_init ran.
     when prof.ENABLED {
-        prof.init(thor.profile_file_path(context.temp_allocator))
+        if !prof.init(thor.profile_file_path(context.temp_allocator)) {
+            log.error("Cannot start the profiler; this run writes no trace")
+        }
     }
     defer prof.destroy()
 

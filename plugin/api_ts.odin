@@ -269,7 +269,13 @@ api_ts_parse_active :: proc "c"(L: ^lua.State) -> c.int {
         m.ts_state.language = lang
     }
 
-    source, _ := m.read_proc(m.host, path) // host-owned; taken over by Ts_Tree below, or freed on failure
+    source, read := m.read_proc(m.host, path) // host-owned; taken over by Ts_Tree below, or freed on failure
+    if !read {
+        delete(source)
+        lua.pushnil(L)
+        lua.pushstring(L, "cannot read the active buffer")
+        return 2
+    }
     if len(source) >= LARGE_SOURCE_BYTES {
         delete(source)
         lua.pushnil(L)

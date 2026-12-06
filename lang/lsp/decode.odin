@@ -1180,14 +1180,9 @@ decode_code_actions :: proc(ask: ^Ask, value: json.Value, res: ^lang.Result) {
             command = strings.clone(command),
             arguments = strings.clone(arguments),
         }
-        decode_action_edit(ask, object, &action.edits, &action.resource_ops)
-        if len(action.edits) == 0 && len(action.resource_ops) == 0 && action.command == "" {
-            delete(action.title)
-            delete(action.kind)
-            delete(action.edits)
-            delete(action.resource_ops)
-            delete(action.command)
-            delete(action.arguments)
+        edit_ok            := decode_action_edit(ask, object, &action.edits, &action.resource_ops)
+        if !edit_ok || len(action.edits) == 0 && len(action.resource_ops) == 0 && action.command == "" {
+            lang.code_action_free(action)
             continue
         }
         slice.sort_by(action.edits[:], proc(a, b: lang.Text_Edit) -> bool {
@@ -1234,7 +1229,7 @@ decode_action_command :: proc(object: json.Object) -> (command, arguments: strin
 
 // The edit for one code action: inline if present, otherwise fetched with
 // codeAction/resolve on this worker's own connection — the shared conn_lock
-// covers the whole request, so a second call here is safe.
+// covers the whole request, so a second call here is safe. false when an edit is there but does not decode.
 @(private)
 decode_action_edit :: proc(ask: ^Ask, object: json.Object, out: ^[dynamic]lang.Text_Edit, ops: ^[dynamic]lang.Resource_Op) -> bool {
     if edit, has_edit := object["edit"]; has_edit {
@@ -1243,24 +1238,27 @@ decode_action_edit :: proc(ask: ^Ask, object: json.Object, out: ^[dynamic]lang.T
         }
     }
     if !ask.server.caps.resolve_actions {
-        return false
+        return true
     }
     params := json_text(object, context.temp_allocator)
     if params == "" {
-        return false
+        return true
     }
     value, err := conn_call(ask.conn, "codeAction/resolve", params, DEADLINE_INTERACTIVE, ask.req.cancel)
     defer conn_free_value(ask.conn, value)
     if err != .None {
-        return false
+        return true
     }
     resolved, is_object := value.(json.Object)
     if !is_object {
-        return false
+        return true
     }
     edit, has_edit := resolved["edit"]
     if !has_edit {
-        return false
+        return true
+    }
+    if _, is_null := edit.(json.Null); is_null {
+        return true
     }
     return decode_workspace_edit(ask, edit, out, ops)
 }

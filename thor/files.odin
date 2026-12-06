@@ -1995,7 +1995,9 @@ thor_delete_tree :: proc(path: string) -> os.Error {
         return open_err
     }
     infos, dir_err := os.read_dir(handle, -1, context.allocator)
-    _ = os.close(handle) // an open handle blocks the remove of the directory itself
+    if cerr := os.close(handle); cerr != nil { // an open handle blocks the remove of the directory itself
+        log.warnf("Cannot close %q: %v", path, cerr)
+    }
     if dir_err != nil {
         return dir_err
     }
@@ -2075,7 +2077,9 @@ thor_copy_tree :: proc(src, dst: string) -> os.Error {
     if open_err != nil {
         return open_err
     }
-    defer os.close(handle)
+    defer if cerr := os.close(handle); cerr != nil {
+        log.warnf("Cannot close %q: %v", src, cerr)
+    }
 
     infos, dir_err := os.read_dir(handle, -1, context.allocator)
     if dir_err != nil {

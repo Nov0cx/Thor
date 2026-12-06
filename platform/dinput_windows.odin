@@ -148,7 +148,9 @@ dinput_restore :: proc() {
     if dinput.slot == nil {
         return
     }
-    write_slot(rawptr(dinput.original))
+    if !write_slot(rawptr(dinput.original)) {
+        log.error("Cannot restore the DirectInput import; later DirectInput calls fail")
+    }
     dinput.slot = nil
     if !dinput.refused {
         log.debug("GLFW did not ask for DirectInput; the block changed nothing")

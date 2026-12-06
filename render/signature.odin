@@ -58,5 +58,6 @@ hash_value :: proc(state: ^xxhash.XXH3_state, tag: u8, value: $T) {
 
 @(private = "file")
 hash_bytes :: proc(state: ^xxhash.XXH3_state, data: []u8) {
-    _ = xxhash.XXH3_64_update(state, data)
+    err := xxhash.XXH3_64_update(state, data)
+    assert(err == .None, "xxhash update fails only on a nil state")
 }

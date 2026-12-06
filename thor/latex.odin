@@ -115,7 +115,9 @@ latex_worker :: proc(job: ^Latex_Job) {
         return
     }
     defer if job.out_png != "" {
-        _ = os.remove(job.out_png)
+        if rerr := os.remove(job.out_png); rerr != nil && rerr != .Not_Exist {
+            log.warnf("Cannot remove %q: %v", job.out_png, rerr)
+        }
     }
     if !job.ok || job.code != 0 {
         job.ok = false

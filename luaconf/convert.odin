@@ -51,7 +51,9 @@ write_converted :: proc(json_path, lua_path, text: string, expect: json.Value = 
     }
     bak := strings.concatenate({json_path, ".bak"}, context.temp_allocator)
     if os.exists(bak) {
-        _ = os.remove(bak)
+        if berr := os.remove(bak); berr != nil {
+            log.warnf("Cannot remove the old %q: %v", bak, berr)
+        }
     }
     if rerr := os.rename(json_path, bak); rerr != nil {
         log.warnf("Converted %q, but cannot move it aside: %v", json_path, rerr)

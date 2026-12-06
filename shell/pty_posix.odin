@@ -121,7 +121,9 @@ pty_start :: proc(profile: Profile, cwd: string, cols, rows: int) -> (^Pty, bool
     }
 
     size := Winsize{ws_row = u16(rows), ws_col = u16(cols)}
-    ioctl(master, TIOCSWINSZ, &size)
+    if ioctl(master, TIOCSWINSZ, &size) < 0 {
+        log.warnf("shell: could not set the terminal size: %v", posix.errno())
+    }
 
     pid := posix.fork()
     if pid < 0 {

@@ -2,6 +2,7 @@ package thor
 
 import "base:runtime"
 import "core:fmt"
+import "core:log"
 import "core:os"
 import "core:path/filepath"
 import "core:strconv"
@@ -212,16 +213,24 @@ git_op_worker :: proc(job: ^Git_Op_Job) {
     lockfree.stack_push(&job.owner.finished_git_ops, job)
 }
 
+// Runs `cmd` into aux slot `slot`. A command that does not run stores code -1.
+@(private = "file")
+git_run_aux :: proc(job: ^Git_Op_Job, slot: int, cmd: string) {
+    output, code, ok := shell.run_status(cmd, job.cwd, GIT_LOCAL_TIMEOUT)
+    job.aux[slot] = output
+    job.aux_codes[slot] = ok ? code : -1
+}
+
 // Snapshot slots: aux[0] = rev-parse --abbrev-ref HEAD, aux[1] = short HEAD
 // hash (only when detached), aux[2] = upstream ahead/behind counts.
 @(private = "file")
 git_run_snapshot :: proc(job: ^Git_Op_Job) {
     job.output, job.code, job.ok = shell.run_status("git --no-optional-locks status --porcelain -z", job.cwd, GIT_LOCAL_TIMEOUT)
-    job.aux[0], job.aux_codes[0], _ = shell.run_status("git rev-parse --abbrev-ref HEAD", job.cwd, GIT_LOCAL_TIMEOUT)
+    git_run_aux(job, 0, "git rev-parse --abbrev-ref HEAD")
     if strings.trim_space(job.aux[0]) == "HEAD" {
-        job.aux[1], job.aux_codes[1], _ = shell.run_status("git rev-parse --short HEAD", job.cwd, GIT_LOCAL_TIMEOUT)
+        git_run_aux(job, 1, "git rev-parse --short HEAD")
     }
-    job.aux[2], job.aux_codes[2], _ = shell.run_status("git rev-list --left-right --count @{upstream}...HEAD", job.cwd, GIT_LOCAL_TIMEOUT)
+    git_run_aux(job, 2, "git rev-list --left-right --count @{upstream}...HEAD")
 }
 
 // Refs slots: output = local branches, aux[0] = remote branches, aux[1] =
@@ -229,23 +238,23 @@ git_run_snapshot :: proc(job: ^Git_Op_Job) {
 @(private = "file")
 git_run_refs :: proc(job: ^Git_Op_Job) {
     job.output, job.code, job.ok = shell.run_status("git branch --format=%(refname:short)%09%(HEAD)", job.cwd, GIT_LOCAL_TIMEOUT)
-    job.aux[0], job.aux_codes[0], _ = shell.run_status("git branch -r --format=%(refname:short)", job.cwd, GIT_LOCAL_TIMEOUT)
-    job.aux[1], job.aux_codes[1], _ = shell.run_status("git tag --list", job.cwd, GIT_LOCAL_TIMEOUT)
-    job.aux[2], job.aux_codes[2], _ = shell.run_status("git stash list --format=%gd%x09%gs", job.cwd, GIT_LOCAL_TIMEOUT)
+    git_run_aux(job, 0, "git branch -r --format=%(refname:short)")
+    git_run_aux(job, 1, "git tag --list")
+    git_run_aux(job, 2, "git stash list --format=%gd%x09%gs")
 }
 
 // Config slots: output = --local -z, aux[0] = --global -z.
 @(private = "file")
 git_run_config_list :: proc(job: ^Git_Op_Job) {
     job.output, job.code, job.ok = shell.run_status("git config --list --local -z", job.cwd, GIT_LOCAL_TIMEOUT)
-    job.aux[0], job.aux_codes[0], _ = shell.run_status("git config --list --global -z", job.cwd, GIT_LOCAL_TIMEOUT)
+    git_run_aux(job, 0, "git config --list --global -z")
 }
 
 // Probe slots: output = gh --version, aux[0] = glab --version.
 @(private = "file")
 git_run_cli_probe :: proc(job: ^Git_Op_Job) {
     job.output, job.code, job.ok = shell.run_status("gh --version", job.cwd, GIT_LOCAL_TIMEOUT)
-    job.aux[0], job.aux_codes[0], _ = shell.run_status("glab --version", job.cwd, GIT_LOCAL_TIMEOUT)
+    git_run_aux(job, 0, "glab --version")
 }
 
 // LFS slots: output = git lfs version, aux[0] = tracked file names, aux[1] =
@@ -256,8 +265,8 @@ git_run_lfs_probe :: proc(job: ^Git_Op_Job) {
     if !job.ok || job.code != 0 {
         return
     }
-    job.aux[0], job.aux_codes[0], _ = shell.run_status("git lfs ls-files -n", job.cwd, GIT_LOCAL_TIMEOUT)
-    job.aux[1], job.aux_codes[1], _ = shell.run_status("git lfs track", job.cwd, GIT_LOCAL_TIMEOUT)
+    git_run_aux(job, 0, "git lfs ls-files -n")
+    git_run_aux(job, 1, "git lfs track")
 }
 
 @(private = "file")
@@ -310,7 +319,9 @@ git_run_commit :: proc(job: ^Git_Op_Job) {
         job.code = -1
         return
     }
-    defer os.remove(msg_path)
+    defer if rerr := os.remove(msg_path); rerr != nil {
+        log.warnf("git: cannot remove %q: %v", msg_path, rerr)
+    }
 
     quoted, quote_ok := git_quote_path(msg_path)
     if !quote_ok {

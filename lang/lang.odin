@@ -1636,24 +1636,7 @@ result_release :: proc(res: ^Result) {
     }
     delete(res.resource_ops)
     for action in res.actions {
-        delete(action.title)
-        delete(action.kind)
-        delete(action.command)
-        delete(action.arguments)
-        delete(action.prompt)
-        delete(action.prompt_default)
-        delete(action.origin)
-        for edit in action.edits {
-            delete(edit.path)
-            delete(edit.old_text)
-            delete(edit.new_text)
-        }
-        delete(action.edits)
-        for op in action.resource_ops {
-            delete(op.path)
-            delete(op.new_path)
-        }
-        delete(action.resource_ops)
+        code_action_free(action)
     }
     delete(res.actions)
     delete(res.tokens) // no owned strings on a token; the array is the whole allocation
@@ -1678,6 +1661,28 @@ result_release :: proc(res: ^Result) {
     delete(res.related)
     delete(res.progress.message)
     delete(res.message.text)
+}
+
+// Frees the owned strings and arrays of one code action.
+code_action_free :: proc(action: Code_Action) {
+    delete(action.title)
+    delete(action.kind)
+    delete(action.command)
+    delete(action.arguments)
+    delete(action.prompt)
+    delete(action.prompt_default)
+    delete(action.origin)
+    for edit in action.edits {
+        delete(edit.path)
+        delete(edit.old_text)
+        delete(edit.new_text)
+    }
+    delete(action.edits)
+    for op in action.resource_ops {
+        delete(op.path)
+        delete(op.new_path)
+    }
+    delete(action.resource_ops)
 }
 
 // True while any request is still being worked. Used by manager_destroy and

@@ -1,6 +1,7 @@
 #+build windows
 package shell
 
+import "core:log"
 import "core:strings"
 import win32 "core:sys/windows"
 
@@ -86,7 +87,12 @@ child_start :: proc(spec: Child_Spec) -> (^Child, bool) {
         win32.CloseHandle(child.job)
         child.job = nil
     }
-    win32.ResumeThread(pi.hThread)
+    if win32.ResumeThread(pi.hThread) == max(win32.DWORD) {
+        log.errorf("shell: could not resume %q: %v", spec.exe, win32.GetLastError())
+        win32.TerminateProcess(pi.hProcess, 1)
+        child_destroy(child)
+        return nil, false
+    }
     return child, true
 }
 
