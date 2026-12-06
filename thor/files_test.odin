@@ -1025,3 +1025,28 @@ test_undecodable_image_falls_back_to_hex :: proc(t: ^testing.T) {
 
     thor_close_file(thor, 0)
 }
+
+// A whole-file read gives the bytes, an empty slice for an empty file, and
+// fails on a folder.
+@(test)
+test_file_read_whole :: proc(t: ^testing.T) {
+    root :: "thor_read_whole.tmp"
+    os.make_directory(root)
+    defer os.remove_all(root)
+    full, _  := filepath.join({root, "full.txt"}, context.temp_allocator)
+    empty, _ := filepath.join({root, "empty.txt"}, context.temp_allocator)
+    testing.expect(t, os.write_entire_file(full, transmute([]u8)string("one\ntwo\n")) == nil, "write full.txt")
+    testing.expect(t, os.write_entire_file(empty, nil) == nil, "write empty.txt")
+
+    data, ok := file_read_whole(full, context.allocator)
+    defer delete(data)
+    testing.expect(t, ok, "read full.txt")
+    testing.expect_value(t, string(data), "one\ntwo\n")
+
+    none, none_ok := file_read_whole(empty, context.allocator)
+    testing.expect(t, none_ok, "read empty.txt")
+    testing.expect_value(t, len(none), 0)
+
+    _, dir_ok := file_read_whole(root, context.allocator)
+    testing.expect(t, !dir_ok, "a folder does not read")
+}

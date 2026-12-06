@@ -2,18 +2,14 @@
 package thor
 
 import "core:c"
+import "core:mem"
 import "core:strings"
 import "core:sys/posix"
 
-// A whole file mapped read-only. A load worker opens one and the main thread
-// closes it once the bytes are in the piece table, so the read costs no heap.
-File_Map :: struct {
-    data: []u8, // the mapping, page-aligned; empty when the file was
-}
-
-// Maps `path` and hands back its bytes. An empty file maps to an empty slice
-// and still succeeds. The slice is valid until file_map_close.
-file_map_open :: proc(m: ^File_Map, path: string) -> ([]u8, bool) {
+// Reads the whole of `path` into a buffer from `allocator`. An empty file gives
+// an empty slice and still succeeds. A plain read, not a mapping: a file that
+// is truncated while it is read gives fewer bytes, where a mapping gives SIGBUS.
+file_read_whole :: proc(path: string, allocator: mem.Allocator) -> (data: []u8, ok: bool) {
     path_c := strings.clone_to_cstring(path, context.temp_allocator)
 
     // Read-only is the empty flag set: O_RDONLY is zero.
@@ -21,7 +17,6 @@ file_map_open :: proc(m: ^File_Map, path: string) -> ([]u8, bool) {
     if fd < 0 {
         return nil, false
     }
-    // The mapping keeps the file alive on its own, so the descriptor can go.
     defer posix.close(fd)
 
     info: posix.stat_t
@@ -33,25 +28,45 @@ file_map_open :: proc(m: ^File_Map, path: string) -> ([]u8, bool) {
     if !posix.S_ISREG(info.st_mode) {
         return nil, false
     }
-    // A zero-length mapping is an error; a directory or a device fails at mmap.
     if info.st_size <= 0 {
         return nil, true
     }
 
-    size    := cast(int)info.st_size
-    address := posix.mmap(nil, c.size_t(size), {.READ}, {.PRIVATE}, fd, 0)
-    if address == posix.MAP_FAILED {
+    size        := int(info.st_size)
+    buffer, err := make([]u8, size, allocator)
+    if err != nil {
         return nil, false
     }
-
-    m.data = (cast([^]u8)address)[:size]
-    return m.data, true
-}
-
-// Releases the mapping. Safe on a map that never opened, and on one opened twice.
-file_map_close :: proc(m: ^File_Map) {
-    if len(m.data) > 0 {
-        posix.munmap(raw_data(m.data), c.size_t(len(m.data)))
+    got := 0
+    for got < size {
+        n := posix.read(fd, &buffer[got], c.size_t(size - got))
+        if n < 0 {
+            if posix.errno() == .EINTR {
+                continue
+            }
+            delete(buffer, allocator)
+            return nil, false
+        }
+        if n == 0 {
+            break
+        }
+        got += int(n)
     }
-    m.data = nil
+    if got == size {
+        return buffer, true
+    }
+
+    // The file got shorter after the fstat.
+    if got == 0 {
+        delete(buffer, allocator)
+        return nil, true
+    }
+    short, short_err := make([]u8, got, allocator)
+    if short_err != nil {
+        delete(buffer, allocator)
+        return nil, false
+    }
+    copy(short, buffer[:got])
+    delete(buffer, allocator)
+    return short, true
 }

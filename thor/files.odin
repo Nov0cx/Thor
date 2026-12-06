@@ -207,9 +207,8 @@ Load_Job :: struct {
     decoded:          platform.Image,
     data:             [^]u8,
     size:             int,
-    mapping:          File_Map, // closed by the worker; closed again on reap is a no-op
-    // The worker's copy of the mapped bytes, and the allocator it came from —
-    // the worker runs under the default context, not the main thread's.
+    // The file's bytes, and the allocator they came from — the worker runs
+    // under the default context, not the main thread's.
     buffer:           []u8,
     buffer_allocator: mem.Allocator,
     // Line-ending prep, done on the worker so the reap does not re-scan the
@@ -328,6 +327,9 @@ thor_to_disk_text :: proc(text: string, ending: Line_Ending, allocator := contex
     return allocated ? out : strings.clone(text, allocator)
 }
 
+// Reads a file on a worker. The platform files filemap_windows.odin and
+// filemap_posix.odin supply:
+//   file_read_whole :: proc(path: string, allocator: mem.Allocator) -> (data: []u8, ok: bool)
 @(private = "file")
 load_worker :: proc(job: ^Load_Job) {
     prof.thread_scope("file load")
@@ -336,23 +338,12 @@ load_worker :: proc(job: ^Load_Job) {
         lockfree.stack_push(&job.owner.finished_loads, job)
     }
 
-    bytes, ok := file_map_open(&job.mapping, job.path)
-    if !ok {
+    job.buffer_allocator = context.allocator
+    read_ok: bool
+    job.buffer, read_ok = file_read_whole(job.path, job.buffer_allocator)
+    if !read_ok {
         return
     }
-    // Copy and unmap here: while the mapping lives, the program that owns the
-    // file cannot truncate it, and a save that reloads is exactly when it tries.
-    if len(bytes) > 0 {
-        err: mem.Allocator_Error
-        job.buffer_allocator = context.allocator
-        job.buffer, err = make([]u8, len(bytes), job.buffer_allocator)
-        if err != nil {
-            file_map_close(&job.mapping)
-            return
-        }
-        copy(job.buffer, bytes)
-    }
-    file_map_close(&job.mapping)
     job.data = raw_data(job.buffer)
     job.size = len(job.buffer)
 
@@ -361,7 +352,7 @@ load_worker :: proc(job: ^Load_Job) {
         return
     }
 
-    bytes = job.buffer
+    bytes         := job.buffer
     encoding, bom := thor_detect_encoding(bytes)
     job.encoding = encoding
     job.bom = bom > 0
@@ -1499,7 +1490,6 @@ thor_process_io :: proc(thor: ^Thor) {
             log.warnf("Failed to load %q", job.path)
         }
 
-        file_map_close(&job.mapping)
         // job.text may alias job.buffer (nothing needed collapsing), so every
         // read of it above must happen before buffer is freed here.
         if job.text_allocated {
