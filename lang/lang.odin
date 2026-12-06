@@ -2,8 +2,8 @@
 // layer whose backends run either in-client (a native analyzer on a bounded
 // pool of worker threads) or out-of-process (a subprocess LSP client).
 // The editor only ever talks to the Manager; every backend answers through the
-// same async reap the file loader uses (worker appends to a mutex-guarded
-// queue, drained on the main thread once per frame).
+// same async reap the file loader uses (a worker pushes onto a lockfree.Stack,
+// drained on the main thread once per frame).
 package lang
 
 import "base:runtime"

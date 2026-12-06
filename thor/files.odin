@@ -728,9 +728,8 @@ thor_open_file_tab :: proc(thor: ^Thor, path: string, activate: bool) -> ^Open_F
     textedit.init(&file.state)
     append(&thor.open_files, file)
 
-    // A model uploads straight to the GPU on the main thread (raylib exports
-    // no file->CPU-mesh loader, so it cannot be split like an image); an image
-    // and everything else go through the async load worker.
+    // A model uploads to the GPU on the main thread (platform has no CPU-side model load);
+    // an image and everything else go through the async load worker.
     if thor_is_image_path(file.name) {
         file.is_image = true
         thor_start_load(thor, file, image = true, reload = false, force = false)
@@ -1039,8 +1038,7 @@ thor_is_image_path :: proc(name: string) -> bool {
 }
 
 // Recognized 3D model extensions, matched case-insensitively on the name.
-// These are exactly what raylib's LoadModel reads; FBX has no Odin binding, so
-// it stays a binary file. A .mtl beside an .obj is still just text.
+// These are what platform.model_load reads; an FBX stays a binary file. A .mtl beside an .obj is text.
 @(private = "file")
 thor_is_model_path :: proc(name: string) -> bool {
     dot := strings.last_index_byte(name, '.')
@@ -1058,9 +1056,8 @@ thor_is_model_path :: proc(name: string) -> bool {
 // Largest model file loaded on the main thread.
 MODEL_MAX_BYTES :: 64 * 1024 * 1024
 
-// Uploads a model file to GPU meshes on the main thread. raylib resolves the
-// materials and textures relative to the path it is given, so the absolute path
-// matters here (Thor's working directory is the executable, not the workspace).
+// Uploads a model file to GPU meshes on the main thread. Materials and textures resolve
+// relative to the path, so it must be absolute (the working directory is the executable's).
 // On failure the tab shows the load-failed placeholder, matching a bad image.
 @(private = "file")
 thor_load_model :: proc(file: ^Open_File) {
@@ -1087,10 +1084,8 @@ thor_load_model :: proc(file: ^Open_File) {
     file.model_loaded = true
 }
 
-// Reuploads a model after an external change, on the main thread where the GL
-// context lives — raylib exports no file->CPU-mesh loader, so a model cannot be
-// decoded off-thread the way an image is. The old handle is unloaded and its
-// flag cleared first, so a failure mid-reload never marks a freed handle live.
+// Reuploads a model after an external change, on the main thread where the GL context lives.
+// The old handle is unloaded and its flag cleared first, so a failed reload never marks a freed handle live.
 @(private = "file")
 thor_reload_gpu_asset :: proc(thor: ^Thor, file: ^Open_File) {
     if file.model_loaded {

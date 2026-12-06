@@ -405,16 +405,12 @@ parse_tree :: proc(h: ^Highlighter, path, source, lang_id: string, entry: Langua
     return treecache.for_source(&h.trees, h.parser, path, lang_id, source)
 }
 
-// Package names an Odin file's imports bind: the alias when given, else the
-// path's last segment (`import "core:mem"` -> "mem"). Odin's highlights query
-// only tags a qualifier inside a type (`mem.Tracking_Allocator`), so without
-// this the same package reads as a plain variable in `mem.foo(...)`. Empty for
-// every other grammar. Uses the temp allocator.
-// How far into a file package_names looks for imports. Generous for any real
-// header, and what keeps the scan off the declaration count of a large buffer.
+// How far into a file package_names looks for imports.
 @(private)
 IMPORT_SCAN_BYTES :: 64 * 1024
 
+// Package names an Odin file's imports bind: the alias when given, else the
+// path's last segment (`import "core:mem"` -> "mem"). Empty for every other grammar. Uses the temp allocator.
 @(private)
 package_names :: proc(root: ts.Node, source, lang_id: string) -> map[string]bool {
     if lang_id != "odin" {

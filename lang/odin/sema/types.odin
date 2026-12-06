@@ -433,8 +433,9 @@ Type_Key :: struct {
     pad:  [6]u8,
 }
 
-// The types of one analysis. Structural types are interned; a named or distinct type is unique by
-// its symbol. Every slice and string a type holds is a copy in `allocator`. A failed allocation sets
+// The types of one analysis. A type built from element types (pointer, slice, array, map, bit_set,
+// matrix, ...) is interned; a struct, union, enum, bit_field, proc or tuple literal is not, and a named
+// or distinct type is unique by its symbol. Every slice and string a type holds is a copy in `allocator`. A failed allocation sets
 // `err` and gives INVALID_TYPE.
 Type_Table :: struct {
     allocator: mem.Allocator,

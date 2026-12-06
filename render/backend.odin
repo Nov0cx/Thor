@@ -1,6 +1,6 @@
-// The Loom backend: it answers Loom's five text and platform callbacks from the
-// font package, and turns a frame's draw list into raylib calls. It owns no
-// window — the application makes the window and drives the loop.
+// The Loom backend: it answers Loom's text, cursor and clipboard callbacks from
+// the font and platform packages, and replays a frame's draw list through platform.
+// It owns no window; the application makes the window and drives the loop.
 package render
 
 
@@ -17,8 +17,8 @@ Options :: struct {
     right_alt:    Right_Alt,
 }
 
-// A key raylib reports as held. The physical key is what raylib answers about;
-// the mapped one is what the user's layout prints on the cap.
+// A key the platform reports as held. The physical key is what the platform answers
+// about; the mapped one is what the user's layout prints on the cap.
 Held_Key :: struct {
     physical: platform.Scancode,
     mapped:   ui.Key,

@@ -800,9 +800,8 @@ init :: proc() -> ^Thor {
     }
     platform.window_set_target_fps(60)
 
-    // Loom draws through the raylib backend and nothing below it knows about
-    // raylib. The fonts register after the async load, which needs the GL
-    // context, so the handles are taken further down.
+    // Loom draws through the render backend. The fonts register after the async load,
+    // which needs the GL context, so the handles are taken further down.
     ui.init(&thor.ui_context, ui.Config{backend = render.init(&thor.backend)})
     plugin.manager_init(&thor.plugins)
     // Plugins are loaded later (after the console exists and the host services
@@ -1061,9 +1060,8 @@ run :: proc(thor: ^Thor) {
         prof.zone_end(plugin_zone)
         thor_sync_active_pane(thor)
 
-        // Loom builds the tree from the state above and hands back a draw list;
-        // the backend is the only thing below that knows about raylib.
-        // Loom runs the build again while a pass changes what the last one laid out.
+        // Loom builds the tree from the state above and hands back a draw list.
+        // It runs the build again while a pass changes what the last one laid out.
         thor_free_retired_canvases(thor)
         input := render.poll_input(&thor.backend)
         thor.frame_pass = 0
@@ -1075,7 +1073,7 @@ run :: proc(thor: ^Thor) {
         list := ui.draw_list()
 
         if thor_frame_unchanged(thor, list) {
-            // The window keeps the last frame. raylib polls the input in EndDrawing, so poll it here.
+            // The window keeps the last frame. frame_end polls the input, so poll it here.
             prof.scope("idle")
             platform.poll_events()
             if wait := FRAME_TIME - (platform.time() - frame_start); wait > 0 {
@@ -1307,7 +1305,7 @@ Window_Drag :: struct {
 }
 
 // The cursor in desktop coordinates. A window that moves under a still cursor
-// keeps raylib's last mouse event, so the OS answer comes first.
+// keeps the last mouse event platform saw, so the OS answer comes first.
 @(private = "file")
 thor_desktop_mouse :: proc() -> [2]f32 {
     if pos, ok := thor_cursor_screen(); ok {

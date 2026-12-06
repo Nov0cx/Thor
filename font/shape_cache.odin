@@ -3,9 +3,8 @@ package font
 import "core:slice"
 import "core:strings"
 
-// Bounds cache memory regardless of file size or session length. Only preloaded
-// (family, size) combinations reach the cache path at all, so this capacity
-// bounds distinct line content — many screens across every open pane.
+// Bounds cache memory regardless of file size or session length: the number of
+// distinct shaped lines over every family and baked size.
 SHAPE_CACHE_CAPACITY :: 4096
 
 // Cache key: content-addressed, so an edited line becomes a different key rather

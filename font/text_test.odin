@@ -76,9 +76,8 @@ test_pack_glyph_atlas_rows_do_not_overlap :: proc(t: ^testing.T) {
 }
 
 // Runs manifest loading plus the full async CPU rasterization pipeline
-// headlessly (the texture upload is skipped by raylib when no GPU is ready).
-// Guards against the raylib 6.0 LoadFontData binding regression that
-// corrupted memory. Run from the repository root: odin test ui
+// headlessly (the texture upload is skipped when no GPU is ready).
+// Run from the repository root: odin test font
 // One test proc: both phases share the global font state, and the test runner
 // runs separate tests in parallel.
 @(test)

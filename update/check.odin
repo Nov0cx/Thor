@@ -10,10 +10,7 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sync"
 
-// The check writes the API reply beside the executable only when it may also
-// install; otherwise it uses the system temporary directory, so a Thor in a
-// read-only directory still learns that an update exists. The thread id keeps
-// the app check and a plugin check apart.
+// The file name of the API reply in scratch_dir. The thread id keeps the app check and a plugin check apart.
 @(private = "file")
 API_FILE_FORMAT :: "thor-update-api-%d.json"
 

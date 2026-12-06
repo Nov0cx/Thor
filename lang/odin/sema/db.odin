@@ -74,8 +74,8 @@ Db_Stats :: struct {
 
 // The query database: memoized file data, parses, build selection, imports and package scopes,
 // refreshed by stat and shared by every snapshot.
-// Lock order: workspace slot, package slot, file slot, then Db.lock, Db.lru_mutex or
-// Db.type_mutex. The three are leaves; a file slot never takes a package slot.
+// Lock order: workspace slot, package slot, file slot, then Db.lock, Db.lru_mutex, Db.type_mutex or
+// Db.cache.mutex. The four are leaves; a file slot never takes a package slot.
 Db :: struct {
     allocator:          mem.Allocator, // must be safe to use from every worker thread
     read:               Read_Proc,

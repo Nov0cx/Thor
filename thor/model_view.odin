@@ -3,7 +3,7 @@
 // shading shader are owned here.
 //
 // The 3D pass cannot run inside the draw list — render.draw holds an unflushed
-// rlgl batch and an active scissor across it — so it renders into an off-screen
+// batch and an active scissor across it — so it renders into an off-screen
 // target in thor_render_model, before the list is replayed, and the tree shows
 // that target as an ordinary image node.
 package thor
@@ -500,7 +500,7 @@ thor_model_draw_model :: proc(view: ^Model_View, camera: platform.Camera) {
     platform.draw_model(view.file.model, view.shader)
 }
 
-// Diffuse headlight over whatever the material already supplies. raylib fills
+// Diffuse headlight over whatever the material already supplies. platform.draw_model fills
 // mvp/matNormal/texture0/colDiffuse by name; only viewDir is ours.
 @(private = "file")
 MODEL_VS :: `#version 330
@@ -539,8 +539,7 @@ void main()
 }
 `
 
-// Loads the shader once. A failure leaves id 0 and the draw falls back to
-// raylib's unlit default.
+// Loads the shader once. A failure leaves id 0 and the draw falls back to the unlit default shader.
 @(private = "file")
 thor_model_load_shader :: proc(view: ^Model_View) {
     if view.shader_tried {

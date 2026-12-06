@@ -4,8 +4,7 @@ import "core:path/filepath"
 import "core:strings"
 import "core:time"
 
-// Shared fake host for exercising the plugins/*-setup/plugin.lua family
-// without a real shell or disk: `path_bins` answers `where`/`command -v`,
+// A fake host that runs a plugin without a real shell or disk: `path_bins` answers `where`/`command -v`,
 // `files` stands in for the workspace and is what thor.read/thor.write/
 // thor.exists-style checks touch, `docs` is what thor.doc renders.
 Fake_Env :: struct {

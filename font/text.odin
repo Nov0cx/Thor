@@ -487,7 +487,7 @@ finish_async_load :: proc() {
     }
 
     if len(families) == 0 {
-        log.warn("No font families registered, using raylib default font")
+        log.warn("No font families registered, using the built-in font")
     }
 }
 
@@ -711,8 +711,7 @@ measure :: proc(text: string, font_size: i32, family := "", tab_origin: i32 = 0,
     source := text
 
     for line in strings.split_lines_iterator(&source) {
-        // Shaped path first, exactly like draw: a ligature has one advance
-        // instead of the sum raylib measures per codepoint.
+        // Shaped path first, like draw: a ligature has one advance, not the sum of its codepoints.
         width, shaped := measure_line_shaped(fam, font, font_size, line, origin)
         if !shaped {
             width = fallback_line(font, line, 0, 0, origin, font_size, {}, false)
@@ -752,8 +751,7 @@ draw :: proc(text: string, x, y, font_size: i32, color: platform.Color, family :
     origin := cast(f32)tab_origin
 
     for line in strings.split_lines_iterator(&source) {
-        // Shaped path first (ligatures); falls back to raylib's codepoint path
-        // for sizes without shaping data.
+        // Shaped path first (ligatures); the codepoint path for sizes without shaping data.
         if !draw_line_shaped(fam, font, font_size, line, x, cast(i32)line_y, color, origin, synthetic) {
             // The codepoint path has no glyph quads to shear, so it keeps bold only.
             passes := .Bold in synthetic ? bold_extra(font_size) : 0

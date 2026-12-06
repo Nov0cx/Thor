@@ -1,5 +1,4 @@
-// The formatter's option schema, read from `<workspace>/.thor/odin-formatter.lua`
-// (parsing lives in lang/odin/formatter.odin — this package stays JSON-free).
+// The formatter's option schema, read from `<workspace>/.thor/odin-formatter.lua` by lang/odin/formatter.odin.
 package odinfmt
 
 Brace_Style :: enum {

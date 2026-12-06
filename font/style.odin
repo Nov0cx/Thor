@@ -2,8 +2,8 @@ package font
 
 import "../platform"
 
-// A synthetic face variant. The families ship one Regular file, so bold is the
-// glyph drawn again beside itself and italic is the glyph sheared.
+// A face variant. A family's own face draws it when the manifest names one
+// (register_variants); else bold is the glyph drawn again beside itself and italic is the glyph sheared.
 Style_Flag :: enum u8 {
     Bold,
     Italic,

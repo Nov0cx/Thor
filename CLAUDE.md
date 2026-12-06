@@ -175,7 +175,7 @@ be tested headlessly.
   and the generator. Colours are `ui.Color`. A theme file is Lua keyed by role id (`COLORS[i].role`);
   `load_json` reads the old shape for the converter only.
 - `snippet`, `search`, `markdown` — leaves: the LSP snippet grammar, the find engine (case folding,
-  whole word, regex), and the markdown parse and layout. The host answers three callbacks: text width, line height and image size.
+  whole word, regex), and the markdown parse and layout. The host answers four callbacks: text width, line height, image size and code highlight.
 - `editview` — the editor's state and behaviour with no drawing: folding, soft-wrap visual rows,
   the completion lifecycle, live snippet sessions, key handling. An `Editor` *borrows* a
   `textedit.State` and never owns document data. The view drives it through intents
@@ -216,10 +216,10 @@ be tested headlessly.
   query DB (`db*.odin`). A request reads through a `Snapshot` (`snapshot_begin`/`snapshot_end`):
   `db_file`, `db_parse`, `db_package`, `db_workspace` give refcounted values pinned until
   `snapshot_end` (`db_parse_release` drops one parse early). Lock order: workspace slot, package
-  slot, file slot, then `Db.lock`, `Db.lru_mutex` or `Db.type_mutex`. It imports only
+  slot, file slot, then `Db.lock`, `Db.lru_mutex`, `Db.type_mutex` or `Db.cache.mutex`. It imports only
   `odinsyntax` and `core:`.
-  The type layer: `types.odin` (the `Type_Table`; structural types are interned, a named type is
-  unique by its `Symbol`), `check.odin` (`Checker`, `decl_type`, `type_expr`, `lookup_name`),
+  The type layer: `types.odin` (the `Type_Table`; a type built from element types is interned, a struct,
+  union, enum, bit_field, proc or tuple literal is not, and a named type is unique by its `Symbol`), `check.odin` (`Checker`, `decl_type`, `type_expr`, `lookup_name`),
   `const.odin`, `expr.odin` + `call.odin` + `builtins_check.odin` (`expr_type`, calls, groups,
   generics) and `query.odin` (`expected_type_at`, `type_members`, `selector_symbol`,
   `symbol_range`, `expr_under`). A `Checker` owns its arena, borrows a `Snapshot` and must be
@@ -239,8 +239,8 @@ be tested headlessly.
 - `update` — the self-updater: release check, download, checksum and the file swap. Imports `shell`.
 - `thor` — the application: owns `Thor` (all state), declares the whole tree once a frame
   (`thor_frame`, `thor/view.odin`), and hosts everything else. It reaches the window, the GPU and
-  the clipboard through `platform` alone. `main` only sets
-  up the debug tracking allocator and calls `thor.init/run/shutdown`.
+  the clipboard through `platform` alone. `main` answers the CLI (`thor fmt`, `--version`), starts
+  the log and the profiler, sets up the debug tracking allocator and calls `thor.init/run/shutdown`.
 
 `Thor.run` is a plain per-frame loop: poll (dropped files, watcher, settings, IO) → reap async
 results → plugin ticks (`plugin.manager_dispatch_tick`, throttled to `TICK_INTERVAL`) →
@@ -388,9 +388,10 @@ device reports a program asks for. Sixel and DCS payloads are read and dropped. 
 content and does not reflow a wrapped line.
 
 Byte offsets in, bytes out: `term_feed` takes what the reader read, `term_take_reply` gives back what
-the emulator owes the shell (a cursor report, a colour answer), and the host writes it. Every state
-the host needs — the cursor, the title, the working directory, a bell, an OSC 52 clipboard, an OSC
-133 command end — is read and cleared through a `term_take_*` call.
+the emulator owes the shell (a cursor report, a colour answer), the host writes it and calls
+`term_clear_reply`. A bell, an OSC 52 clipboard and an OSC 133 command end are read and cleared
+through a `term_take_*` call; the cursor (`cur`), `title` and `cwd` are `Term` fields
+the host reads.
 
 `thor/terminal.odin` is the editor side: a `Terminal` owns its `Console`, its pty and its reader
 thread, and `thor_active_console` is **nil until the first terminal opens and again when the last one
