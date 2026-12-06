@@ -1,6 +1,7 @@
 package thor
 
 import "core:fmt"
+import "core:log"
 import "core:strings"
 
 import "../lang"
@@ -369,6 +370,12 @@ thor_lsp_confirm_install :: proc(data: rawptr) {
 thor_lsp_open_docs :: proc(thor: ^Thor, id: string) {
     status, found := lsp.client_server_status(thor.lsp_client, id, context.temp_allocator, probe = false)
     if !found || status.docs_url == "" {
+        return
+    }
+    // The URL comes from lsp.lua, which a workspace can supply.
+    if !thor_link_scheme_allowed(status.docs_url) {
+        log.warnf("Not opening the docs_url of %q: %q is not a web address", id, status.docs_url)
+        thor_flash_status(thor, "The documentation link is not a web address", is_error = true)
         return
     }
     if !thor_open_in_browser(status.docs_url) {
