@@ -300,7 +300,7 @@ highlight_range :: proc(h: ^Highlighter, path, source, lang_id: string, range_st
         for i in 0 ..< int(match.capture_count) {
             c    := match.captures[i]
             name := ts.query_capture_name_for_id(query, c.index)
-            if capture_head(name) == "variable" && is_qualifier(c.node) && ts.node_text(c.node, source) in packages {
+            if capture_head(name) == "variable" && len(packages) > 0 && ts.node_text(c.node, source) in packages && is_qualifier(c.node) {
                 name = "namespace"
             }
             start := int(ts.node_start_byte(c.node))

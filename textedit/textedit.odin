@@ -960,10 +960,12 @@ line_table :: proc(state: ^State) -> Line_Table {
     }
 
     txt := text(state)
-    if change, ok := changes_since(state, state.lines_revision); state.lines_valid && ok {
-        patch_line_table(state, txt, change)
-        state.lines_revision = state.revision
-        return Line_Table{state.lines[:], state.lines_shift_at, state.lines_shift}
+    if state.lines_valid {
+        if change, ok := changes_since(state, state.lines_revision); ok {
+            patch_line_table(state, txt, change)
+            state.lines_revision = state.revision
+            return Line_Table{state.lines[:], state.lines_shift_at, state.lines_shift}
+        }
     }
     clear(&state.lines)
     append(&state.lines, 0)

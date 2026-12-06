@@ -444,13 +444,13 @@ thor_lsp_health_destroy :: proc(thor: ^Thor) {
 // need a mirror already, `.Closed` ends it. A save sends the pending text first,
 // so the server saves what it last saw.
 thor_lang_notify :: proc(thor: ^Thor, file: ^Open_File, event: lang.Doc_Event) {
-    ext := thor_lang_key(thor, file.name)
     switch event {
     case .Opened:
         if file.lang_open || !file.loaded || thor_big_file(file) {
             return
         }
         file.lang_open = true
+        ext := thor_lang_key(thor, file.name)
         file.lang_revision = file.state.revision
         // textedit.text borrows the buffer snapshot; manager_notify copies what
         // it keeps before returning, so the slice never outlives this call.
@@ -460,18 +460,21 @@ thor_lang_notify :: proc(thor: ^Thor, file: ^Open_File, event: lang.Doc_Event) {
             return
         }
         file.lang_revision = file.state.revision
+        ext := thor_lang_key(thor, file.name)
         lang.manager_notify(&thor.lang_manager, .Changed, file.path, ext, textedit.text(&file.state), file.state.revision)
     case .Saved:
         if !file.lang_open {
             return
         }
         thor_lang_notify(thor, file, .Changed)
+        ext := thor_lang_key(thor, file.name)
         lang.manager_notify(&thor.lang_manager, .Saved, file.path, ext, "", file.state.revision)
     case .Closed:
         if !file.lang_open {
             return
         }
         file.lang_open = false
+        ext := thor_lang_key(thor, file.name)
         lang.manager_notify(&thor.lang_manager, .Closed, file.path, ext, "", file.state.revision)
     }
 }
