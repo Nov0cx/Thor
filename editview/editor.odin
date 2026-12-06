@@ -3471,6 +3471,7 @@ editor_drag :: proc(editor: ^Editor, pos: ui.Vec2) -> bool {
     if editor == nil || editor.state == nil || editor.suppress_drag {
         return editor != nil
     }
+    editor_sync(editor)
     if editor.select_by_word {
         editor_word_select_to(editor, pos)
     } else {
@@ -3481,12 +3482,14 @@ editor_drag :: proc(editor: ^Editor, pos: ui.Vec2) -> bool {
 
 editor_release :: proc(editor: ^Editor) {
     if editor != nil {
+        editor_sync(editor)
         editor.suppress_drag = false
     }
 }
 
 editor_hover :: proc(editor: ^Editor, pos: ui.Vec2, mods: ui.Mod_Set, now: f64) {
     if editor != nil && editor.state != nil {
+        editor_sync(editor)
         editor_handle_hover(editor, pos, .Ctrl in mods, now)
     }
 }
@@ -3497,6 +3500,7 @@ editor_leave :: proc(editor: ^Editor) {
     if editor == nil {
         return
     }
+    editor_sync(editor)
     editor_clear_hover(editor)
     editor.hover_probe_offset = -1
 }
@@ -3538,6 +3542,7 @@ editor_wheel_x :: proc(editor: ^Editor, delta: f32) -> bool {
     if editor == nil || editor.state == nil || delta == 0 || editor.wrap {
         return false
     }
+    editor_sync(editor)
     editor_clear_hover(editor)
     editor.hover_probe_offset = -1
     editor.scroll_x -= delta * cast(f32)font.measure("0", editor.font_size) * 6
