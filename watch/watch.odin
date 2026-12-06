@@ -39,11 +39,8 @@ Subscriber :: struct {
     data:     rawptr,
 }
 
-// Recursive async watch of one directory tree. A worker thread collects changes
-// and hands them to the main thread, which drains them in watcher_poll and fans
-// them out to subscribers. Deliberately generic: the explorer, the open-file
-// buffers and (later) the language backend each subscribe without the watcher
-// knowing about them.
+// Recursive async watch of one directory tree. A worker thread collects changes; the main thread
+// drains them in watcher_poll and hands them to each subscriber.
 Watcher :: struct {
     root:        string, // owned, absolute directory watched recursively
     allocator:   runtime.Allocator,

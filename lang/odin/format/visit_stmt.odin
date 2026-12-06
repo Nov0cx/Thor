@@ -414,9 +414,7 @@ print_case_clause :: proc(pr: ^Printer, out: ^[dynamic]Doc, cc: Node) {
         return
     }
     out_body: [dynamic]Doc
-    // No flush here: the enclosing print_brace_body bounds any trailing
-    // comment against the next case (or the switch's close) on its own next
-    // separator call — flushing here would consume comments belonging to it.
+    // No flush: the enclosing print_brace_body bounds a trailing comment against the next case.
     // Counted from the colon: a wrapped case list ends on a later line than `case`.
     head_line := start_line(pr, ks[colon])
     print_stmt_list(pr, &out_body, body, head_line, true)

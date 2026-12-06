@@ -49,11 +49,8 @@ State :: struct {
     indent_style:   Indent_Style,
     // Comment and string syntax for bracket matching. Borrowed.
     lexical:        Lexical,
-    // Byte offset of every line start, so a line query is a binary search and not
-    // a scan from byte 0. Patched from the change log at the first query after a
-    // content change, like the text snapshot, and rebuilt when the log no longer
-    // reaches back. Offsets, not
-    // slices, so an edit cannot leave it pointing into dead text.
+    // Byte offset of every line start. Patched from the change log at the first query after an edit,
+    // rebuilt when the log no longer reaches back.
     lines:          [dynamic]int, // owned
     lines_revision: u64,
     lines_valid:    bool,

@@ -292,13 +292,9 @@ draw_image :: proc(b: ^Backend, cmd: ui.Cmd_Image) {
     platform.draw_texture(tex, src, cmd.rect, tint)
 }
 
+// Pushes the intersection of `r` and the current clip. A scissor is axis-aligned, so Cmd_Push_Clip.radius is dropped.
 @(private)
-push_clip :: proc(
-    // A scissor is axis-aligned, so Cmd_Push_Clip.radius is dropped: a rounded
-    // panel clips its contents to the bounding box, not to the corner.
-    b: ^Backend,
-    r: ui.Rect,
-) {
+push_clip :: proc(b: ^Backend, r: ui.Rect) {
     next := r
     if len(b.clip) > 0 {
         p := b.clip[len(b.clip) - 1]
@@ -324,10 +320,8 @@ pop_clip :: proc(b: ^Backend) {
     }
 }
 
+// `r` is in screen coordinates, the same space as every draw call.
 @(private)
-apply_clip :: proc(
-    // The rect is in screen coordinates, the same space as every draw call; the backend scales it to the framebuffer.
-    r: ui.Rect,
-) {
+apply_clip :: proc(r: ui.Rect) {
     platform.scissor_begin(r)
 }

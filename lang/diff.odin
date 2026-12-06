@@ -1,18 +1,9 @@
-// Minimal line-based diff between an original source and a formatted result:
-// ascending, non-overlapping byte-range spans — exactly the shape
-// textedit.replace_ranges wants, so cursors outside a changed region never
-// move. A whole-buffer single edit would work too, but it drags every
-// cursor to the end of the file; a formatter that only reindented one
-// function should not touch anyone's cursor two screens away. Shared by
-// every backend that reconstructs a whole-file formatting result and needs
-// it turned back into minimal Text_Edits: lang/odin/formatter.odin and
-// lang/lsp/decode.odin.
+// Minimal line-based diff between a source and its formatted result: ascending, non-overlapping
+// byte spans, the shape textedit.replace_ranges wants, so a cursor outside a changed region stays.
 package lang
 
-// Lines beyond this on either side of a still-unmatched middle collapse the
-// whole middle into one span instead of running the O(n*m) LCS — a diff
-// that large is not "minimal edits" anyway, and the cap keeps a huge
-// (near-total) rewrite from allocating an equally huge DP table.
+// Lines beyond this on either side of an unmatched middle collapse the middle into one span
+// instead of running the O(n*m) LCS.
 @(private)
 DIFF_LINE_CAP :: 1500
 

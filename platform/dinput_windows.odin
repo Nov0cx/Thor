@@ -1,16 +1,9 @@
 #+build windows
 package platform
 
-// Windows half of the DirectInput block around window creation.
-//
-// raylib asks GLFW for the game controllers while it makes the window, GLFW
-// asks DirectInput, and DirectInput reads a product string out of every HID
-// device on the machine. A device that does not answer costs seconds of timeout
-// each, with no window up yet to show what is happening — 40 s on the author's
-// machine (see docs/troubleshooting.md). Thor reads no gamepad, so the one
-// LoadLibraryA("dinput8.dll") GLFW makes is refused for the length of
-// InitWindow: GLFW skips the scan and keeps the XInput pads. The import entry
-// goes back the moment the window stands.
+// Windows half of the DirectInput block around window creation. GLFW's controller scan reads every
+// HID device and a silent one costs seconds (docs/troubleshooting.md), so its LoadLibraryA("dinput8.dll")
+// is refused until the window stands. XInput pads still work.
 
 import "core:log"
 import win32 "core:sys/windows"

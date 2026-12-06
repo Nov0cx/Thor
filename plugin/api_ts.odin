@@ -63,10 +63,10 @@ TS_QUERY_MAX :: 32
 @(private)
 Ts_Tree :: struct {
     tree:    ts.Tree,
-    source:  string, // owned
-    lang_id: string, // owned
-    owner:   int,    // plugin that parsed it, for .scm lookups
-    m:       ^Manager,
+    source:  string,   // owned
+    lang_id: string,   // owned
+    owner:   int,      // plugin that parsed it, for .scm lookups
+    m:       ^Manager, // borrowed
 }
 
 // A node. `ts.Node` is a value, so the userdata only has to keep its tree alive;
@@ -74,7 +74,7 @@ Ts_Tree :: struct {
 @(private)
 Ts_Node :: struct {
     node: ts.Node,
-    m:    ^Manager,
+    m:    ^Manager, // borrowed
 }
 
 ts_init :: proc(m: ^Manager) {
@@ -229,11 +229,8 @@ api_ts_parse :: proc "c"(L: ^lua.State) -> c.int {
     return 1
 }
 
-// thor.ts.parse_active(grammar): parses the active buffer, sharing the resident
-// tree the editor colors that buffer with when the grammar is the buffer's own —
-// the source comes from the host, never a caller-supplied string, so it cannot
-// poison that cache. Needs the read permission, since it reads buffer content
-// like thor.read does.
+// thor.ts.parse_active(grammar): parses the active buffer, sharing the editor's resident tree
+// when the grammar is the buffer's own. Needs the read permission.
 @(private)
 api_ts_parse_active :: proc "c"(L: ^lua.State) -> c.int {
     context = runtime.default_context()
@@ -282,9 +279,7 @@ api_ts_parse_active :: proc "c"(L: ^lua.State) -> c.int {
         lua.pushstring(L, "source too large")
         return 2
     }
-    // The highlighter's entry for this path holds a tree of the buffer's own
-    // grammar. Asking it for another grammar makes the two re-parse the file
-    // whole in turn, every keystroke, so a mismatch goes to the plugin cache.
+    // Another grammar than the buffer's own goes to the plugin cache, so the two never re-parse each other.
     cache := &m.ts_state.trees
     key   := plugin_tree_key(index, lang_id)
     if buffer_grammar(m, path) == lang_id {

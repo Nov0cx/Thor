@@ -205,14 +205,9 @@ flush_trailing :: proc(pr: ^Printer, out: ^[dynamic]Doc, line: int, next_start :
     return last_line
 }
 
-// Flushes any trailing comment clinging to prev's last line, then every
-// own-line comment that falls before next's line (or, with has_next false,
-// every comment left), preserving blank-line gaps throughout. Does not add
-// the final gap up to `next` itself — see separator, which adds that on top
-// for the common "print next right after" case; a caller that supplies its
-// own fixed newline before what comes next (a closing brace) wants this one
-// instead, or its own hard_line(0) would double up with the gap this leaves
-// behind.
+// Flushes any trailing comment on prev's last line, then every own-line comment before next's line
+// (every comment left when has_next is false), keeping blank-line gaps. Unlike separator it adds no
+// gap up to `next`, for a caller that prints its own newline (a closing brace).
 @(private)
 flush_before :: proc(pr: ^Printer, out: ^[dynamic]Doc, prev_line: int, has_prev: bool, next_line: int, has_next: bool, next_start := max(int)) -> (
     last_line: int,

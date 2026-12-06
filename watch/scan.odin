@@ -43,10 +43,7 @@ scan_tree :: proc(s: ^Scan, root: string, allocator: runtime.Allocator) {
     scan_finish(s)
 }
 
-// Prepares `s` for a fresh walk: fresh buffers the first time (a zero Scan),
-// else the existing ones are cleared and reused. The poll worker ping-pongs
-// two Scans across passes instead of destroying and remaking one every
-// interval, so steady state allocates nothing.
+// Prepares `s` for a fresh walk: new buffers for a zero Scan, else the old ones cleared.
 @(private)
 scan_reset :: proc(s: ^Scan, allocator: runtime.Allocator) {
     if s.entries == nil {

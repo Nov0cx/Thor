@@ -89,9 +89,7 @@ thor_bind_editor :: proc(thor: ^Thor, editor: ^editview.Editor, file: ^Open_File
             switch {
             case file.load_failed:
                 editor.placeholder = "Could not open file"
-            // A model loads synchronously (thor_load_model), so this text is
-            // never actually seen mid-load; an image loads on the async
-            // worker now (thor_apply_image), so it can be.
+            // Only an image loads async; a model loads synchronously.
             case file.is_image:
                 editor.placeholder = file.texture_loaded ? "Image" : "Loading image..."
             case file.is_model:

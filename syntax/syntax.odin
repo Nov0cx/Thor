@@ -78,8 +78,8 @@ ODIN_ALIASES :: `
 // beside the built-in one for the same grammar.
 @(private)
 Query_Key :: struct {
-    lang_id: string,
-    source:  string,
+    lang_id: string, // owned when a key of Highlighter.queries
+    source:  string, // owned when a key of Highlighter.queries
 }
 
 Highlighter :: struct {
@@ -166,11 +166,8 @@ highlighter_create :: proc() -> Highlighter {
     h.languages["cpp"] = Language_Entry{ts_cpp.tree_sitter_cpp(), ts_cpp.HIGHLIGHTS}
     h.languages["go"] = Language_Entry{ts_go.tree_sitter_go(), ts_go.HIGHLIGHTS}
     h.languages["jai"] = Language_Entry{ts_jai.tree_sitter_jai(), ts_jai.HIGHLIGHTS}
-    // The JS/TS grammars share a highlights base: the typescript and tsx queries
-    // only add type/keyword rules and rely on the javascript query for the rest,
-    // so the base is prepended (later patterns win, letting the specific queries
-    // override). tsx and js also need the JSX rules, which typescript must omit
-    // since its grammar has no JSX nodes (an unknown node type fails the query).
+    // The typescript and tsx queries add to the javascript highlights base, which is prepended.
+    // tsx and js also take the JSX rules; typescript has no JSX nodes, so it must omit them.
     h.languages["javascript"] = Language_Entry{ts_js.tree_sitter_javascript(), ts_js.HIGHLIGHTS + "\n" + ts_js.HIGHLIGHTS_JSX}
     h.languages["typescript"] = Language_Entry{ts_ts.tree_sitter_typescript(), ts_js.HIGHLIGHTS + "\n" + ts_ts.HIGHLIGHTS}
     h.languages["tsx"] = Language_Entry{ts_tsx.tree_sitter_tsx(), ts_js.HIGHLIGHTS + "\n" + ts_js.HIGHLIGHTS_JSX + "\n" + ts_tsx.HIGHLIGHTS}

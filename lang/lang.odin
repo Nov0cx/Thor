@@ -1170,10 +1170,8 @@ dispatch_owned :: proc(
     return id
 }
 
-// Abandons the request `id`: its backend stops at the next cancellation check
-// and its result is dropped instead of handed to the editor. Returns false when
-// the id is unknown (already reaped, or never dispatched). Safe to call on a
-// job that has already finished — the flag is simply never read again.
+// Abandons the request `id`: its backend stops at the next cancellation check and its result is
+// dropped. false when the id is unknown (already reaped, or never dispatched).
 manager_cancel :: proc(m: ^Manager, id: u64) -> bool {
     // A debounced request that hasn't been dispatched yet is cancelled by
     // dropping its slot; its reserved id never reaches a worker.
@@ -1192,12 +1190,8 @@ manager_cancel :: proc(m: ^Manager, id: u64) -> bool {
     return true
 }
 
-// Cancels every in-flight request of `kind` — the "latest wins" primitive for
-// the kinds the editor re-triggers as the user types. Cancelling by kind rather
-// than by a remembered id also catches requests the caller lost track of, and a
-// debounced request of `kind` is dropped too, so an explicit trigger cannot be
-// overtaken by the typing-driven one it replaced. Returns how many were
-// cancelled.
+// Cancels every in-flight and debounced request of `kind`: the "latest wins" primitive for the kinds
+// the editor re-triggers as the user types. Returns how many were cancelled.
 manager_cancel_kind :: proc(m: ^Manager, kind: Request_Kind) -> int {
     n := 0
     if pending_clear(m, kind) {
@@ -1212,10 +1206,7 @@ manager_cancel_kind :: proc(m: ^Manager, kind: Request_Kind) -> int {
     return n
 }
 
-// Cancels every in-flight request, whatever its kind. Used at shutdown; also the
-// right call when the workspace changes under the editor and no answer computed
-// against the old tree is worth having. Debounced requests still waiting are
-// dropped as well. Returns how many were cancelled.
+// Cancels every in-flight and debounced request, whatever its kind. Returns how many were cancelled.
 manager_cancel_all :: proc(m: ^Manager) -> int {
     n := 0
     for kind in Request_Kind {

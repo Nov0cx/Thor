@@ -52,7 +52,8 @@ Underline :: enum u8 {
     Dashed,
 }
 
-Cell_Flag :: enum u8 { // The left half of a double-width character.
+Cell_Flag :: enum u8 {
+    // The left half of a double-width character.
     Wide,
     // The column a double-width character covers but does not draw in.
     Spacer,

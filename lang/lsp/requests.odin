@@ -131,10 +131,7 @@ request_answer :: proc(s: ^Server, req: ^lang.Request, res: ^lang.Result) {
         }
     }
 
-    // A server that advertises prepareProvider gets one veto before the rename
-    // itself: a null (or defaultBehavior:false) reply means "not renameable
-    // here", and sending textDocument/rename anyway would ask a question the
-    // server already answered.
+    // A null prepareRename reply means "not renameable here", so the rename is not sent.
     if req.kind == .Rename && s.caps.prepare_rename && !prepare_rename_ok(&ask) {
         return
     }

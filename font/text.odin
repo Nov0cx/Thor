@@ -60,13 +60,9 @@ Glyph_Bitmap :: struct {
     height: i32,
 }
 
-// Row-packs rasterized glyphs into a new grayscale atlas (raylib packMethod 0),
-// sized from their total area and grown taller on a row wrap that runs out of
-// room. A glyph taller than the nominal row height grows the atlas further
-// still; one wider than the atlas itself is skipped with a zero rect rather
-// than packed, which would overrun into the next row or past the buffer
-// entirely. The atlas is allocated with `allocator`, the rects with
-// context.allocator. Returns a nil atlas when an allocation fails.
+// Row-packs rasterized glyphs into a new grayscale atlas, sized from their total area and grown
+// taller when it runs out of rows. A glyph wider than the atlas gets a zero rect. The atlas is
+// allocated with `allocator`, the rects with context.allocator. nil when an allocation fails.
 @(private)
 pack_glyph_atlas :: proc(bitmaps: []Glyph_Bitmap, size: i32, family_name: string, allocator := context.allocator) -> (
     atlas: []u8,
@@ -112,9 +108,7 @@ pack_glyph_atlas :: proc(bitmaps: []Glyph_Bitmap, size: i32, family_name: string
     for b, k in bitmaps {
         gw, gh := b.width, b.height
 
-        // Wider than a whole row: no wrap ever fits it, and packing it anyway
-        // would overrun into the next row or past the buffer. Leaves a zero
-        // rect, so this glyph draws nothing instead of corrupting the atlas.
+        // Wider than a row: a zero rect, so the glyph draws nothing.
         if gw + 2 * PADDING > atlas_w {
             log.warnf("font %s: glyph %d is %dpx wide, wider than the %dpx atlas; skipped", family_name, b.value, gw, atlas_w)
             continue
@@ -127,10 +121,7 @@ pack_glyph_atlas :: proc(bitmaps: []Glyph_Bitmap, size: i32, family_name: string
         }
         row_h = max(row_h, gh)
 
-        // Grow past whichever is taller: the nominal row height or this
-        // glyph's own bitmap (an accent or icon glyph can exceed size).
-        // Loops since one doubling may still be short for a very tall glyph;
-        // checked every row, not only a wrap, so a tall first glyph is covered.
+        // Grow past the taller of the row height and this glyph's bitmap.
         for offset_y + row_h + PADDING > atlas_h {
             new_h           := atlas_h * 2
             grown, grow_err := make([]u8, int(atlas_w * new_h), allocator)

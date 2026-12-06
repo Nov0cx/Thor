@@ -245,12 +245,8 @@ push_sandbox_env :: proc(m: ^Manager, index: int) {
     lua.createtable(L, 0, 32)
     env := lua.gettop(L)
 
-    // Copy the surviving globals. A table (`string`, `table`, `math`, `os`,
-    // `coroutine`, `utf8`) is cloned one level deep, so a plugin mutating its own
-    // copy — `string.format = ...` — cannot reach any other plugin or the host,
-    // which would otherwise share that exact table object. Non-table values
-    // (functions, numbers) stay shared: a function value cannot be mutated in
-    // place, and each plugin already has its own binding for the name.
+    // Copy the surviving globals. A table is cloned one level deep, so a plugin cannot mutate
+    // another plugin's or the host's copy; functions and numbers stay shared.
     lua.rawgeti(L, lua.REGISTRYINDEX, lua.RIDX_GLOBALS)
     globals := lua.gettop(L)
     lua.pushnil(L)

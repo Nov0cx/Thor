@@ -621,9 +621,7 @@ editor_set_state :: proc(editor: ^Editor, state: ^textedit.State) {
     editor.diff_lines = nil
     editor.occurrences = nil
     editor.recenter_caret = -1
-    // Rows were built from the previous buffer; drop them so layout/draw rebuild
-    // against the new one. A bare revision check can miss the swap when the two
-    // buffers happen to share a revision number.
+    // The rows belong to the previous buffer; two buffers can share a revision number.
     clear(&editor.visual_rows)
     // Fold regions belong to the previous buffer; drop them (the owner pushes the
     // new file's regions via editor_set_folds right after) and its collapsed set.
@@ -1071,7 +1069,7 @@ editor_line_indent :: proc(editor: ^Editor, text: string, line: int) -> (col: in
     start := textedit.state_line_start(editor.state, line)
     end   := textedit.line_end(text, start)
     at    := start
-    for at < end && (text[at] == ' ' || text[at] == '	') {
+    for at < end && (text[at] == ' ' || text[at] == '\t') {
         at += 1
     }
     return textedit.display_width(text[start:at], textedit.tab_width(editor.state)), at < end
@@ -1167,10 +1165,8 @@ editor_wrap_cols :: proc(editor: ^Editor) -> int {
     return max(1, cast(int)(editor_text_width(editor) / cast(f32)char_width))
 }
 
-// Rebuilds the rows only when the buffer, the wrap width or the fold set moved
-// since the last build, and reports whether it did. Layout, draw, scrolling and
-// vertical movement all reach the rows through this, so a still buffer costs one
-// comparison per call.
+// Rebuilds the rows when the buffer, the wrap width or the fold set changed since the last build,
+// and reports whether it did.
 editor_ensure_visual_rows :: proc(editor: ^Editor) -> bool {
     if editor.state == nil {
         return false
@@ -1181,9 +1177,7 @@ editor_ensure_visual_rows :: proc(editor: ^Editor) -> bool {
         editor_apply_top(editor)
         return false
     }
-    // A hidden line owns no row, so a caret left on one has no row to draw or
-    // move by. Every mover other than the fold procs (a jump, undo, an edit that
-    // shifts lines) reaches the rows through here, so the fixup belongs here too.
+    // A caret on a hidden line has no row, so it moves out of the fold.
     if len(editor.folded) > 0 {
         editor_carets_out_of_folds(editor)
     }
@@ -2575,23 +2569,13 @@ editor_pending_jump :: proc(editor: ^Editor) -> (count: int, up: bool, active: b
 HOVER_DWELL_SECS :: 0.45
 HOVER_MOVE_TOL   :: 3
 
-// Per-frame hover tick: tracks dwell and resolves one hover once the cursor has
-// been still long enough. Movement, or toggling the modifier, resets the dwell
-// and hides any popup.
+// Per-frame hover tick: resolves one hover once the cursor has been still long enough. Movement,
+// or toggling `mod` (ctrl: the symbol under the cursor, else a diagnostic), resets the dwell and hides any popup.
 @(private = "file")
-editor_handle_hover :: proc(
-    // `mod` is ctrl: held, the owner resolves the symbol under the cursor;
-    // released, a diagnostic under it explains itself.
-    editor: ^Editor,
-    mouse: ui.Vec2,
-    mod: bool,
-    now: f64,
-) {
+editor_handle_hover :: proc(editor: ^Editor, mouse: ui.Vec2, mod: bool, now: f64) {
     pointer_moved := mouse != editor.hover_last_mouse
     editor.hover_last_mouse = mouse
-    // Runs before the dwell bookkeeping — over the popup there is no text to
-    // describe, and moving inside it must not restart the dwell. A resting pointer
-    // selects nothing, so the keys keep the selection.
+    // Over the completion popup a moving pointer selects a row and the dwell does not restart.
     if row := editor_completion_row_at(editor, mouse); row >= 0 {
         if pointer_moved {
             editor.completion_selected = row
@@ -3143,10 +3127,7 @@ editor_pos_at :: proc(editor: ^Editor, position: ui.Vec2) -> (int, bool) {
     swatch_count := editor_scan_swatches(row_text, swatches[:])
     span         := editor_swatch_span(editor)
 
-    // Grapheme-cluster byte offsets in the row, so the hit test below can binary
-    // search instead of re-measuring the growing prefix at every byte —
-    // O(row length * log row length) instead of O(row length squared). Clusters,
-    // not runes, so a click never lands inside one.
+    // Grapheme-cluster byte offsets in the row, for a binary-search hit test.
     boundaries := make([dynamic]int, 0, len(row_text) + 1, context.temp_allocator)
     append(&boundaries, row.start)
     for p := row.start; p < row.end; {
@@ -3344,10 +3325,6 @@ editor_clamp_scroll :: proc(editor: ^Editor) {
         editor.scroll_y = max_scroll
     }
 }
-
-//
-// The view owns hit testing, scrolling and painting; these are the intents it
-// turns a pointer or a key into. Each reports whether the editor took it.
 
 // Brings a live snippet session up to date with whatever the last frame did to
 // the buffer, or ends it when that cannot be followed. Every intent below syncs

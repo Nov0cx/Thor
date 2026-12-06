@@ -1,12 +1,6 @@
-// Resident tree-sitter trees, one per buffer, so re-parsing a buffer costs only
-// what the last edit touched. The seam callers work against hands them a full
-// source snapshot rather than an edit delta, so the edit is recovered by diffing
-// against the source the cached tree came from.
-//
-// Shared by every consumer of the vendored grammars — the highlighter and the
-// language engine parse the same buffers, and one strategy for both keeps their
-// trees from drifting apart. Depends on the tree-sitter binding alone, never on
-// a grammar, so linking it costs a caller nothing it does not already link.
+// Resident tree-sitter trees, one per buffer, re-parsed incrementally. The edit is recovered by
+// diffing the new source against the one the cached tree came from. Shared by the highlighter and the
+// language engine; depends on the tree-sitter binding alone.
 package treecache
 
 import "base:runtime"
@@ -201,14 +195,8 @@ free_entry :: proc(c: ^Cache, entry: ^Entry) {
     free(entry, c.alloc)
 }
 
-// The one byte span that turns `old` into `new`, found by trimming the common
-// prefix and suffix. A keystroke is a contiguous run, so this recovers it
-// exactly; a wider change (multi-cursor, a reload) collapses into one span
-// covering them all — still truthful, tree-sitter reuses whatever falls outside
-// it. Being diff-based it assumes no ordering: sources arriving out of revision
-// order still describe a correct old->new edit. Both ends are pulled onto UTF-8
-// rune boundaries. The points come from the prefix scan and the changed spans,
-// never from a second scan of the prefix.
+// The one byte span that turns `old` into `new`, found by trimming the common prefix and suffix.
+// Several changes collapse into one span that covers them all. Both ends are on UTF-8 rune boundaries.
 source_edit :: proc(old, new: string) -> ts.Input_Edit {
     limit := min(len(old), len(new))
 

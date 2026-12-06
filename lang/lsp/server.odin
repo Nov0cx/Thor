@@ -1,23 +1,13 @@
 // One language server: its process, its handshake, its documents and its death.
 //
-// Three threads meet here. The main thread queues document events and never
-// blocks on a server. A worker thread inside `resolve` waits for a start, then
-// sends its request. And one pump thread per server does everything that can
-// block on a pipe — it spawns the child, runs the handshake, drains the outbox
-// and restarts a server that died. State the other two read is published with
-// `sync.atomic_store`: `state` while it runs, and `caps`, which is written before
-// `state` becomes .Ready and never again, so `supports` reads it with no lock.
+// Three threads meet here: the main thread only queues document events; a worker in `resolve` waits
+// for a start, then sends its request; one pump thread per server spawns, handshakes, drains the
+// outbox and restarts. `state` and `caps` are published with `sync.atomic_store`; `caps` is written
+// once before .Ready, so `supports` reads it with no lock.
 //
-// Two locks let a worker share the connection with the pump. `conn_lock` is held
-// shared for a whole round trip and taken outright by the pump when it replaces a
-// dead connection, so `conn` cannot be freed under a request. `docs_mutex` guards
-// the document list both of them read. A worker takes `conn_lock` first and
-// `docs_mutex` second; nothing takes them the other way round. A send under
-// either lock only queues: the connection's writer thread does the pipe write,
-// so a server that stops reading holds no lock. `push_mutex` is
-// independent of both and is never held with either. `status_mutex` is a leaf:
-// it guards the three fields a status read takes and is never held while any
-// other lock here is.
+// Lock order: `conn_lock` (shared for a whole round trip, exclusive when the pump replaces a dead
+// connection), then `docs_mutex`. A send under either only queues. `push_mutex` is never held with
+// either; `status_mutex` is a leaf.
 package lsp
 
 import "base:runtime"

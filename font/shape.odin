@@ -339,10 +339,8 @@ ligatures_enabled :: proc() -> bool {
     return ligatures_enabled
 }
 
-// Display cells per tab stop, pushed down from the tab_width setting. A cell is
-// the font's space advance. Deliberately not part of the shape cache key: a tab
-// is placed as a marker and resolved when the placement is walked, so a width
-// change needs no shape_cache_clear. Main thread only.
+// Display cells per tab stop, from the tab_width setting; a cell is the space advance. Not in the
+// shape cache key: a tab is resolved when the placement is walked. Main thread only.
 @(private = "file")
 tab_width_cells := 4
 

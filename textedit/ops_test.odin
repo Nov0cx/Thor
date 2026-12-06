@@ -46,7 +46,7 @@ test_copy_payload_multi_caret :: proc(t: ^testing.T) {
 
 @(test)
 test_select_word_and_next :: proc(t: ^testing.T) {
-    state := ops_state("foo bar foo baz foo", 9) // inside first... second "foo"? caret 9 = inside "foo" at 8
+    state := ops_state("foo bar foo baz foo", 9) // caret inside the second "foo"
     defer destroy(&state)
 
     select_word_or_next(&state, true)

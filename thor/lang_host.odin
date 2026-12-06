@@ -1305,10 +1305,7 @@ thor_undo_last_edits :: proc(thor: ^Thor) -> bool {
     return true
 }
 
-// Re-applies the edit set the last cross-file undo took back, across every file
-// it touched. Refuses the whole thing on the same terms thor_undo_last_edits
-// does, so ctrl+shift+z falls through to the focused buffer when the set no
-// longer fits.
+// Re-applies the edit set the last cross-file undo took back, on the terms of thor_undo_last_edits.
 thor_redo_last_edits :: proc(thor: ^Thor) -> bool {
     if !thor_edit_set_owns_focus(thor, thor.edit_redo[:]) || !thor_edits_still_apply(thor, thor.edit_redo[:], forward = false) {
         return false

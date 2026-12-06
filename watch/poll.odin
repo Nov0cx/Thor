@@ -16,14 +16,8 @@ SCAN_INTERVAL :: 1 * time.Second
 @(private)
 SLEEP_SLICE :: 100 * time.Millisecond
 
-// Snapshots the tree until `stopping` is set, emitting what moved between two
-// snapshots. The caller supplies the flag its own watch_stop writes.
-//
-// Two owned snapshots are ping-ponged by swapping which pointer is `previous`
-// and which is `current`, instead of destroying and remaking one every
-// interval: each is a separate allocation, so resetting one for the next
-// walk never invalidates the entry paths scan_diff is about to read from the
-// other, and steady state allocates nothing.
+// Snapshots the tree until `stopping` is set, emitting what moved between two snapshots. The caller
+// supplies the flag its own watch_stop writes. Two owned snapshots swap roles, so steady state allocates nothing.
 @(private)
 poll_worker :: proc(w: ^Watcher, stopping: ^bool) {
     a, b: Scan
