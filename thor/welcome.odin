@@ -119,9 +119,12 @@ thor_welcome_view :: proc(thor: ^Thor) {
         },
     )
 
-    thor_logo_image(thor, "logo", tk(WELCOME_LOGO_HEIGHT))
-    ui.label("Thor", {key = "title", props = {color = thor.theme.foreground, font_size = tk_font(thor, .Display), text_wrap = .None}})
-    ui.label("Open a folder to start, or pick a file.", {key = "sub", props = {color = thor.theme.muted_color, text_wrap = .None}})
+    {
+        ui.scope({key = "head", props = {w = ui.Grow(1), h = ui.FIT, dir = .Column, align = .Center, gap = tk_gap(.None, .M)}})
+        thor_logo_image(thor, "logo", tk(WELCOME_LOGO_HEIGHT))
+        ui.label("Thor", {key = "title", props = {color = thor.theme.foreground, font_size = tk_font(thor, .Display), text_wrap = .None}})
+        ui.label("Open a folder to start, or pick a file.", {key = "sub", props = {color = thor.theme.muted_color, text_wrap = .None}})
+    }
 
     {
         ui.scope({key = "actions", props = {w = ui.Grow(1), h = ui.FIT, dir = .Row, gap = tk_gap(.M, .None), margin = {t = tk_sp(.S)}}})

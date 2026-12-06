@@ -490,6 +490,8 @@ thor_explorer_view :: proc(thor: ^Thor) {
     // the drag runs and read once on the release.
     hovered: ^Explorer_Node
     released := false
+    // Loom draws the scroll bar over the rows, so a row keeps clear of it.
+    overflow := f32(len(rows)) * tk_h(.Row) > panel.rect.h
 
     {
         first, last := ui.virtual(len(rows), tk_h(.Row))
@@ -498,7 +500,7 @@ thor_explorer_view :: proc(thor: ^Thor) {
         for index in first ..< last {
             row := rows[index]
             ui.push_id_int(i64(index))
-            it := explorer_row(thor, row.node, row.depth)
+            it := explorer_row(thor, row.node, row.depth, overflow)
             ui.pop_id()
 
             if it.hovered {
@@ -538,7 +540,7 @@ thor_explorer_view :: proc(thor: ^Thor) {
 }
 
 @(private = "file")
-explorer_row :: proc(thor: ^Thor, node: ^Explorer_Node, depth: int) -> ui.Interaction {
+explorer_row :: proc(thor: ^Thor, node: ^Explorer_Node, depth: int, overflow: bool) -> ui.Interaction {
     e    := &thor.explorer
     on   := node.path in e.multi_selected
     drop := e.dragging && e.drag_target == node.path
@@ -553,7 +555,7 @@ explorer_row :: proc(thor: ^Thor, node: ^Explorer_Node, depth: int) -> ui.Intera
                 dir = .Row,
                 align = .Center,
                 gap = tk_gap(.XS, .None),
-                pad = {l = tk_sp(.S) + f32(depth) * tk_sp(.XL), r = tk_sp(.S)},
+                pad = {l = tk_sp(.S) + f32(depth) * tk_sp(.XL), r = tk_sp(.S) + (overflow ? ui.BAR_W : 0)},
                 bg = on ? thor.theme.selection_background : ui.Color{0, 0, 0, 0},
                 border = {width = ui.all(drop ? 1 : 0), color = thor.theme.accent_color},
                 cursor = .Pointer,
