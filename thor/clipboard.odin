@@ -187,9 +187,8 @@ thor_clipboard_history_load :: proc(thor: ^Thor) {
 // Writes the entries that are not private, encrypted. With the setting off, wipes the file instead.
 thor_clipboard_history_save :: proc(thor: ^Thor) {
     prof.proc_scope()
-    // The old bytes are zeroed first: the replace only unlinks them.
-    clipboard_file_wipe(CLIPBOARD_FILE)
     if !setting.clipboard_history_save(&thor.config) {
+        clipboard_file_wipe(CLIPBOARD_FILE)
         return
     }
     if !os.is_dir("sessions") {
@@ -203,6 +202,8 @@ thor_clipboard_history_save :: proc(thor: ^Thor) {
         log.errorf("No clipboard key; %q is not written", CLIPBOARD_FILE)
         return
     }
+    // The old bytes are zeroed first: the replace only unlinks them.
+    clipboard_file_wipe(CLIPBOARD_FILE)
     clipboard_file_restrict()
     data   := clipboard_history_format(thor.clipboard_history[:])
     sealed := clipboard_seal(&key, transmute([]byte)data)

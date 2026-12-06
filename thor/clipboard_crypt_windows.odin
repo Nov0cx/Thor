@@ -2,6 +2,7 @@
 package thor
 
 import "core:crypto"
+import "core:fmt"
 import "core:log"
 import "core:mem"
 import "core:os"
@@ -46,22 +47,16 @@ clipboard_key :: proc(create: bool) -> (key: Clipboard_Key, ok: bool) {
             log.errorf("Could not read %q: %v", CLIPBOARD_KEY_FILE, err)
             return
         }
-        blob_in := win.DATA_BLOB{cbData = win.DWORD(len(sealed)), pbData = raw_data(sealed)}
-        blob_out: win.DATA_BLOB
-        if !CryptUnprotectData(&blob_in, nil, nil, nil, nil, CRYPTPROTECT_UI_FORBIDDEN, &blob_out) {
-            log.errorf("Could not unseal %q: error %d", CLIPBOARD_KEY_FILE, win.GetLastError())
+        if reason, ok := clipboard_key_unseal(sealed, &key); ok {
+            return key, true
+        } else if !create {
+            log.errorf("%q holds no key this user can open: %s", CLIPBOARD_KEY_FILE, reason)
             return
+        } else {
+            // A key nothing can use opens no history either, so a new one replaces it.
+            log.warnf("%q holds no key this user can open (%s); a new key replaces it", CLIPBOARD_KEY_FILE, reason)
         }
-        defer win.LocalFree(blob_out.pbData)
-        defer mem.zero_explicit(blob_out.pbData, int(blob_out.cbData))
-        if int(blob_out.cbData) != len(key) {
-            log.errorf("%q holds a key of the wrong size", CLIPBOARD_KEY_FILE)
-            return
-        }
-        copy(key[:], blob_out.pbData[:blob_out.cbData])
-        return key, true
-    }
-    if !create {
+    } else if !create {
         return
     }
 
@@ -80,4 +75,21 @@ clipboard_key :: proc(create: bool) -> (key: Clipboard_Key, ok: bool) {
         return
     }
     return key, true
+}
+
+// Opens a sealed key into `key`. On failure, says why.
+@(private = "file")
+clipboard_key_unseal :: proc(sealed: []byte, key: ^Clipboard_Key) -> (reason: string, ok: bool) {
+    blob_in := win.DATA_BLOB{cbData = win.DWORD(len(sealed)), pbData = raw_data(sealed)}
+    blob_out: win.DATA_BLOB
+    if !CryptUnprotectData(&blob_in, nil, nil, nil, nil, CRYPTPROTECT_UI_FORBIDDEN, &blob_out) {
+        return fmt.tprintf("unseal error %d", win.GetLastError()), false
+    }
+    defer win.LocalFree(blob_out.pbData)
+    defer mem.zero_explicit(blob_out.pbData, int(blob_out.cbData))
+    if int(blob_out.cbData) != len(key) {
+        return "a key of the wrong size", false
+    }
+    copy(key[:], blob_out.pbData[:blob_out.cbData])
+    return "", true
 }

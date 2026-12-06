@@ -37,14 +37,21 @@ clipboard_key :: proc(create: bool) -> (key: Clipboard_Key, ok: bool) {
             return
         }
         defer mem.zero_explicit(raw_data(data), len(data))
-        if len(data) != len(key) {
+        if len(data) == len(key) {
+            copy(key[:], data)
+            return key, true
+        }
+        if !create {
             log.errorf("%q holds a key of the wrong size", path)
             return
         }
-        copy(key[:], data)
-        return key, true
-    }
-    if !create {
+        // A key nothing can use opens no history either, so a new one replaces it.
+        log.warnf("%q holds a key of the wrong size; a new key replaces it", path)
+        if err := os.remove(path); err != nil {
+            log.errorf("Could not remove %q: %v", path, err)
+            return
+        }
+    } else if !create {
         return
     }
 
