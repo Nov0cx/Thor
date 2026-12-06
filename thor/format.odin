@@ -68,6 +68,16 @@ thor_format_file :: proc(thor: ^Thor, file: ^Open_File) -> bool {
     return true
 }
 
+// The selection [lo, hi) widened to whole lines. A selection that ends at the
+// start of a line does not take that line.
+thor_format_line_range :: proc(source: string, lo, hi: int) -> (int, int) {
+    end := hi
+    if end > lo && end == textedit.line_start(source, end) {
+        end -= 1
+    }
+    return textedit.line_start(source, lo), textedit.line_end(source, end)
+}
+
 // Format Selection: dispatches a Format_Range request over the caret's
 // selection, aligned to whole lines — a half-line range makes most servers
 // produce nonsense. With no selection this falls through to thor_format_file,
@@ -84,11 +94,10 @@ thor_format_selection :: proc(thor: ^Thor, file: ^Open_File) -> bool {
     if !lang.manager_allows(&thor.lang_manager, ext, .Format_Range) {
         return false
     }
-    source := textedit.text(&file.state)
-    lo, hi := textedit.selection_range(cursor)
-    lo = textedit.line_start(source, lo)
-    hi = textedit.line_end(source, hi)
-    id := lang.manager_request_latest(
+    source         := textedit.text(&file.state)
+    sel_lo, sel_hi := textedit.selection_range(cursor)
+    lo, hi         := thor_format_line_range(source, sel_lo, sel_hi)
+    id             := lang.manager_request_latest(
         &thor.lang_manager,
         .Format_Range,
         file.path,
