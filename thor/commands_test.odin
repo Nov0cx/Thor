@@ -184,6 +184,61 @@ test_terminal_lets_the_settings_chord_through :: proc(t: ^testing.T) {
     testing.expect(t, thor_terminal_owns_key(&thor, ui.Key_Event{key = .Comma}), "a bare comma belongs to the shell")
 }
 
+// A save while a format on save is in flight waits in the queue, once, and does
+// not dispatch a format that would cancel the one in flight.
+@(test)
+test_save_waits_for_the_format_in_flight :: proc(t: ^testing.T) {
+    thor: Thor
+    defer {
+        for path in thor.format_save_queue {
+            delete(path)
+        }
+        delete(thor.format_save_queue)
+    }
+    thor.config.general.format_on_save = true
+    thor.format_save_pending = true
+    thor.format_request_id = 7
+    thor.format_path = "a.odin"
+
+    a := Open_File{path = "a.odin", loaded = true, saved_revision = 1}
+    a.state.revision = 2
+    b := Open_File{path = "b.odin", loaded = true, saved_revision = 1}
+    b.state.revision = 2
+
+    thor_save_explicit(&thor, &b)
+    thor_save_explicit(&thor, &b)
+    thor_save_explicit(&thor, &a)
+
+    testing.expect_value(t, thor.format_request_id, 7)
+    testing.expect_value(t, len(thor.format_save_queue), 1)
+    if len(thor.format_save_queue) == 1 {
+        testing.expect_value(t, thor.format_save_queue[0], "b.odin")
+    }
+}
+
+// A check that fails keeps the update a check before it found, and its button.
+@(test)
+test_failed_update_check_keeps_a_found_update :: proc(t: ^testing.T) {
+    thor: Thor
+    thor.update_state = .Found
+    thor.update_version = "2099.1.0"
+    thor.update_inflight = true
+    thor.inflight_jobs = 1
+
+    job := new(Update_Job)
+    job.owner = &thor
+    job.kind = .Check
+    job.status = .No_Network
+    job.worker = thread.create_and_start(proc() {})
+    thor.update_job = job
+    thor_apply_update_job(&thor, job)
+
+    testing.expect_value(t, thor.update_state, Update_State.Found)
+    _, _, shown := thor_update_button_state(&thor)
+    testing.expect(t, shown, "the button stays after a failed check")
+    testing.expect(t, !thor.update_inflight, "the check is no longer in flight")
+}
+
 // The title bar button names the install step, and the percent follows the bytes on disk.
 @(test)
 test_update_button_shows_the_install_step :: proc(t: ^testing.T) {

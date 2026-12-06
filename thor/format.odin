@@ -15,7 +15,6 @@ import "../textedit"
 // format (files.odin sets format_save_pending before dispatching), then, for
 // a Save All in progress, pops and dispatches the next queued file — one at
 // a time, since .Format has a single consumer slot like every other kind.
-@(private = "file")
 thor_finish_pending_format_save :: proc(thor: ^Thor) {
     if thor.format_save_pending {
         thor.format_save_pending = false
@@ -170,6 +169,20 @@ thor_save_explicit :: proc(thor: ^Thor, file: ^Open_File) {
         thor_save_file(thor, file)
         return
     }
+    // .Format has one slot: a second dispatch would cancel the format in flight
+    // and strand its save, so this file waits its turn.
+    if thor.format_request_id != 0 || thor.format_save_pending {
+        if thor.format_save_pending && file.path == thor.format_path {
+            return
+        }
+        for queued in thor.format_save_queue {
+            if queued == file.path {
+                return
+            }
+        }
+        append(&thor.format_save_queue, strings.clone(file.path))
+        return
+    }
     if thor_format_file(thor, file) {
         thor.format_save_pending = true
         return
@@ -181,6 +194,10 @@ thor_save_explicit :: proc(thor: ^Thor, file: ^Open_File) {
 thor_format_document :: proc(thor: ^Thor) {
     file := thor_active_open_file(thor)
     if file == nil {
+        return
+    }
+    if thor.format_save_pending {
+        thor_flash_status(thor, "Wait for the format on save to finish")
         return
     }
     if !thor_format_file(thor, file) {
@@ -197,6 +214,10 @@ thor_cmd_format_document :: proc(data: rawptr) {
 thor_format_selection_command :: proc(thor: ^Thor) {
     file := thor_active_open_file(thor)
     if file == nil {
+        return
+    }
+    if thor.format_save_pending {
+        thor_flash_status(thor, "Wait for the format on save to finish")
         return
     }
     if !thor_format_selection(thor, file) {

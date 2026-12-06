@@ -1308,13 +1308,13 @@ thor_update_files :: proc(thor: ^Thor) {
     thor_apply_pending_goto(thor)
 
     // Orphan-save insurance: a .Format result cancelled before thor_apply_format
-    // would strand format_save_pending forever. With no format left in flight,
-    // flush it unformatted rather than wait.
-    if thor.format_save_pending && thor.format_request_id == 0 {
-        thor.format_save_pending = false
-        if file := thor_open_file_at(thor, thor.format_path); file != nil {
-            thor_save_file(thor, file)
-        }
+    // would strand format_save_pending and the save queue forever. With no format
+    // left in flight, the pending file saves unformatted and the queue moves on.
+    if thor.format_request_id != 0 && !lang.manager_has_request(&thor.lang_manager, thor.format_request_id) {
+        thor.format_request_id = 0
+    }
+    if thor.format_request_id == 0 && (thor.format_save_pending || len(thor.format_save_queue) > 0) {
+        thor_finish_pending_format_save(thor)
     }
 
     // The same insurance for the classification slot, which holds one request at
