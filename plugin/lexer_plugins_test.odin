@@ -198,6 +198,46 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             },
             {2, 4},
         },
+        {
+            ".py",
+            "def f(a: Node, b: int) -> typing.Optional:\n" +
+                "    x: Item = type(a)\n" +
+                "    m = re.match(r'(\\')(\"', b'\\x41(') + rb'\\d'\n" +
+                "    match x:\n" +
+                "        case \"a\":\n" +
+                "            pass\n" +
+                "    type Alias = int\n" +
+                "    s = f'{x:#x} {d[\"k\"]:>{w}} {(lambda v: v)(1)}'\n" +
+                "    d = {\n" +
+                "        logging.DEBUG: lg.EVENT_TYPE,\n" +
+                "    }\n" +
+                "    return (m)\n",
+            {
+                {"Node", "warning"},
+                {"Optional", "warning"},
+                {"Item", "warning"},
+                {"type(a)", "functions"},
+                {"match(r", "functions"},
+                {"r'(", "strings"},
+                {"\"', b", "strings"},
+                {"b'", "strings"},
+                {"41(", "conflict"},
+                {"rb'", "strings"},
+                {"\\d", "strings"},
+                {"match x", "keywords"},
+                {"case", "keywords"},
+                {"\"a\"", "strings"},
+                {"type Alias", "keywords"},
+                {":#x", "strings"},
+                {"\"k\"", "strings"},
+                {":>", "strings"},
+                {"lambda", "keywords"},
+                {"v)(1)", ""},
+                {"EVENT_TYPE", ""},
+                {"return", "keywords"},
+            },
+            {0, 11},
+        },
         {"BUILD", "cc_library(\n    name = \"x\",\n)\n", {{"cc_library", "functions"}, {"name", "variables"}, {"\"x\"", "strings"}}, {0, 2}},
         {
             ".rb",
