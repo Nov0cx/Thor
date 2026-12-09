@@ -1,49 +1,52 @@
--- TSX syntax highlighting. Uses the compiled-in tree-sitter "tsx" grammar
--- (javascript highlights + JSX + typescript rules) and maps its capture names
--- to theme color roles. Capture names are matched by their head too, so
--- "type.builtin" falls back to "type".
-
-local t = thor.theme
+-- TSX: TypeScript with JSX tags. Keywords, built-in types, constants,
+-- decorators, strings, template strings with `${ }` fields, comments, JSX tags,
+-- upper-case type names and function names at a call or a definition.
 
 thor.register_language {
     name       = "TSX",
     extensions = { ".tsx" },
-    grammar    = "tsx",
-    colors = {
-        keyword      = t.keywords,
-        conditional  = t.keywords,
-        ["repeat"]   = t.keywords,
-        include      = t.keywords,
-        exception    = t.keywords,
-        label        = t.keywords,
-
-        ["function"] = t.functions,
-        method       = t.functions,
-        constructor  = t.functions,
-
-        type         = t.warning,
-        tag          = t.tags,
-
-        constant     = t.conflict,
-        boolean      = t.conflict,
-        character    = t.conflict,
-
-        number       = t.numbers,
-        float        = t.numbers,
-
-        string       = t.strings,
-        escape       = t.strings,
-        comment      = t.comments,
-        operator     = t.operators,
-
-        namespace    = t.accent_secondary,
-        module       = t.accent_secondary,
-
-        parameter    = t.parameters,
-        variable     = t.variables,
-        field        = t.variables,
-        property     = t.variables,
-
-        attribute    = t.attributes,
+    grammar    = thor.lexer {
+        ident     = { first = "a-zA-Z_$", rest = "a-zA-Z0-9_$" },
+        keywords  = {
+            keyword  = {
+                "abstract", "accessor", "as", "asserts", "async", "await", "break", "case", "catch", "class",
+                "const", "continue", "debugger", "declare", "default", "delete", "do", "else", "enum",
+                "export", "extends", "finally", "for", "from", "function", "get", "if", "implements",
+                "import", "in", "infer", "instanceof", "interface", "is", "keyof", "let", "module",
+                "namespace", "new", "of", "override", "private", "protected", "public", "readonly",
+                "return", "satisfies", "set", "static", "switch", "throw", "try", "type", "typeof",
+                "unique", "var", "void", "while", "with", "yield",
+            },
+            type     = {
+                "any", "bigint", "boolean", "never", "number", "object", "string", "symbol", "unknown",
+            },
+            constant = { "true", "false", "null", "undefined", "NaN", "Infinity", "this", "super", "arguments" },
+        },
+        numbers   = "rust",
+        strings   = {
+            { '"', escape = "\\" },
+            { "'", escape = "\\" },
+            { "`", escape = "\\", multiline = true, interpolate = { { open = "${", close = "}" } } },
+        },
+        comments  = { line = "//", doc = "///", block = { "/*", "*/" } },
+        operators = {
+            ">>>=", "...", "===", "!==", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=", "=>", "?.", "??",
+            "**", "++", "--", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=",
+            "&=", "|=", "^=", "+", "-", "*", "/", "%", "&", "|", "^", "~", "!", "=", "<", ">", "?", ":",
+        },
+        brackets  = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
+        calls     = true,
+        declares  = {
+            ["function"] = "function", class = "type", interface = "type", type = "type", enum = "type",
+            namespace = "namespace",
+        },
+        patterns  = {
+            { match = [=[(</?)([A-Za-z][\w.\-]*)[\s/>]]=], captures = { "punctuation", "tag" }, lookahead = true },
+            { match = [=[(</?)([A-Za-z][\w.\-]*)$]=], captures = { "punctuation", "tag" } },
+            { match = [=[@[A-Za-z_$][\w$.]*]=], scope = "attribute" },
+            { match = [=[[A-Z][A-Z0-9_]+\b]=], scope = "constant" },
+            { match = [=[[A-Z][A-Za-z0-9_$]*\b]=], scope = "type" },
+            { match = [=[([A-Za-z_$][\w$]*)\s*[:=]\s*(async\s+)?(function|\([^)]*\)\s*=>)]=], captures = { "function" }, lookahead = true },
+        },
     },
 }
