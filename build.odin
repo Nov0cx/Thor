@@ -69,7 +69,7 @@ STAMP :: "thor.stamp"
 // third-party bindings under vendor/, which this repository cannot correct.
 // Add a package here when it is new.
 VET_PACKAGES :: "main,thor,atomicfile,lockfree,editview,font,input,lang,lsp,luaconf,odin,odinfmt,odinsema,odinsyntax,syntaxgen,markdown,msvc,piecetable," +
-    "platform,plugin,prof,profreport,render,search,setting,shell,snippet,syntax,textedit,theme,treecache," +
+    "platform,plugin,prof,profreport,render,search,setting,shell,snippet,syntax,lexer,textedit,theme,treecache," +
     "update,vt,watch"
 
 ICON_FILE    :: "assets/branding/thor.ico"
@@ -361,6 +361,7 @@ run_tests :: proc() -> bool {
         "shell",
         "snippet",
         "syntax",
+        "syntax/lexer",
         "textedit",
         "theme",
         "thor",

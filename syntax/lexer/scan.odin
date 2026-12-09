@@ -1,0 +1,707 @@
+package lexer
+
+import "base:intrinsics"
+import "core:log"
+import "core:simd"
+import "core:strings"
+import "core:text/regex"
+import "core:unicode/utf8"
+
+// Runs a Lua hook for one token: the token end, its scope and the new hook state.
+Hook_Proc :: #type proc(data: rawptr, hook: int, src: string, pos: int, state: u16) -> (end: int, scope: Scope, new_state: u16, ok: bool)
+
+// The input of one lex call. Tokens are appended to `tokens`.
+Lex :: struct {
+    src:       string,
+    tokens:    ^[dynamic]Token,
+    hook:      Hook_Proc,
+    hook_data: rawptr,
+}
+
+@(private)
+Scan :: struct {
+    g:          ^Grammar,
+    lx:         ^Lex,
+    ls, le:     int, // the line, newline excluded
+    seg_end:    int,
+    pos:        int,
+    piece:      int, // start of the open span's piece on this line
+    stack:      Stack,
+    depth:      u16,
+    delim:      u16,
+    embed:      u16,
+    line_start: bool, // only white space before pos on the line
+    prev_word:  string,
+    open_tok:   int,  // the token that opened a span on this line, -1 for none
+    from_prev:  bool, // the open span began on an earlier line
+    pending:    int,  // a heredoc that begins on the next line, -1 for none
+    pend_delim: u16,
+    pend_tok:   int,
+}
+
+// Lexes the line [start, end) of `lx.src`, `end` before its newline, from the
+// checkpoint `in_state`. Returns the checkpoint of the next line.
+lex_line :: proc(g: ^Grammar, lx: ^Lex, start, end: int, in_state: Line_State) -> Line_State {
+    return lex_range(g, lx, start, end, start, end, in_state)
+}
+
+@(private)
+lex_range :: proc(g: ^Grammar, lx: ^Lex, ls, le, seg_start, seg_end: int, in_state: Line_State) -> Line_State {
+    sc := Scan{
+        g = g,
+        lx = lx,
+        ls = ls,
+        le = le,
+        seg_end = seg_end,
+        pos = seg_start,
+        piece = seg_start,
+        stack = stack_of(g, in_state.ctx),
+        depth = in_state.depth,
+        delim = in_state.delim,
+        embed = in_state.embed,
+        open_tok = -1,
+        pending = -1,
+        pend_tok = -1,
+    }
+    if sc.stack.n == 0 {
+        sc.stack.n = 1
+    }
+    sc.line_start = true
+    for i in ls ..< seg_start {
+        b := lx.src[i]
+        if b != ' ' && b != '\t' {
+            sc.line_start = false
+            break
+        }
+    }
+    sc.from_prev = top_frame(&sc) >= FRAME_SPAN && top_frame(&sc) < FRAME_INTERP && seg_start == ls
+
+    for sc.pos < sc.seg_end {
+        top := top_frame(&sc)
+        if sc.embed != 0 {
+            scan_embedded(&sc)
+            continue
+        }
+        if top >= FRAME_INTERP {
+            scan_interp(&sc, int(top - FRAME_INTERP))
+            continue
+        }
+        if top >= FRAME_SPAN {
+            scan_span(&sc, int(top - FRAME_SPAN))
+            continue
+        }
+        st := &g.states[top]
+        if st.embed != "" {
+            if _, id := registry_find(g.registry, st.embed); id != 0 {
+                sc.embed = id
+                sc.delim = 0
+                continue
+            }
+        }
+        scan_token(&sc, st)
+    }
+
+    // A span opened at the end of the range has a piece the loop never reached.
+    if top := top_frame(&sc); top >= FRAME_SPAN && top < FRAME_INTERP && sc.piece < sc.seg_end && sc.embed == 0 {
+        emit(&sc, sc.piece, sc.seg_end, sc.g.spans[int(top - FRAME_SPAN)].scope)
+    }
+    if seg_end == le {
+        end_line(&sc)
+    }
+    return Line_State{ctx = stack_id(g, sc.stack), depth = sc.depth, delim = sc.delim, embed = sc.embed}
+}
+
+@(private)
+top_frame :: #force_inline proc(sc: ^Scan) -> u8 {
+    return sc.stack.f[sc.stack.n - 1]
+}
+
+@(private)
+push_frame :: proc(sc: ^Scan, frame: u8) -> bool {
+    if int(sc.stack.n) >= MAX_DEPTH {
+        if !sc.g.depth_warned {
+            sc.g.depth_warned = true
+            log.warnf("grammar %q: the state stack is deeper than %d, a push is ignored", sc.g.name, MAX_DEPTH)
+        }
+        return false
+    }
+    sc.stack.f[sc.stack.n] = frame
+    sc.stack.n += 1
+    return true
+}
+
+@(private)
+pop_frame :: proc(sc: ^Scan) {
+    if sc.stack.n > 1 {
+        sc.stack.n -= 1
+        sc.stack.f[sc.stack.n] = 0
+    }
+}
+
+@(private)
+emit :: proc(sc: ^Scan, start, end: int, scope: Scope, flags: Token_Flags = {}) {
+    if end <= start {
+        return
+    }
+    s := start
+    for end - s > 0xFFFF {
+        append(sc.lx.tokens, Token{start = u32(s), len = 0xFFFF, scope = scope, flags = flags - {.Span_Close}})
+        s += 0xFFFF
+    }
+    append(sc.lx.tokens, Token{start = u32(s), len = u16(end - s), scope = scope, flags = flags})
+}
+
+@(private)
+end_line :: proc(sc: ^Scan) {
+    top := top_frame(sc)
+    if top >= FRAME_INTERP {
+        rule := &sc.g.spans[sc.g.interps[int(top - FRAME_INTERP)].span]
+        if !rule.multiline {
+            pop_frame(sc)
+            pop_frame(sc)
+        }
+    } else if top >= FRAME_SPAN {
+        rule := &sc.g.spans[int(top - FRAME_SPAN)]
+        if !rule.multiline {
+            pop_frame(sc)
+        } else if sc.open_tok >= 0 && sc.open_tok < len(sc.lx.tokens) {
+            sc.lx.tokens[sc.open_tok].flags += {.Span_Open}
+        }
+    }
+    if sc.pending >= 0 && push_frame(sc, u8(FRAME_SPAN + sc.pending)) {
+        sc.delim = sc.pend_delim
+        if sc.pend_tok >= 0 && sc.pend_tok < len(sc.lx.tokens) {
+            sc.lx.tokens[sc.pend_tok].flags += {.Span_Open}
+        }
+    }
+}
+
+// Lexes inside an embedded grammar up to the text that ends it.
+@(private)
+scan_embedded :: proc(sc: ^Scan) {
+    g         := sc.g
+    top       := top_frame(sc)
+    until     := ""
+    is_interp := top >= FRAME_INTERP
+    if is_interp {
+        until = g.interps[int(top - FRAME_INTERP)].close
+    } else if top < FRAME_SPAN {
+        until = g.states[top].until
+    }
+    src := sc.lx.src
+    idx := until != "" ? strings.index(src[sc.pos:sc.seg_end], until) : -1
+    seg := idx < 0 ? sc.seg_end : sc.pos + idx
+    if inner := registry_get(g.registry, sc.embed); inner != nil && inner != g && seg > sc.pos {
+        out := lex_range(inner, sc.lx, sc.ls, sc.le, sc.pos, seg, Line_State{ctx = sc.delim})
+        sc.delim = out.ctx
+    }
+    sc.pos = seg
+    if idx < 0 {
+        return
+    }
+    sc.embed = 0
+    sc.delim = 0
+    sc.line_start = false
+    if is_interp {
+        emit(sc, sc.pos, sc.pos + len(until), .Punctuation)
+        sc.pos += len(until)
+        pop_frame(sc)
+        sc.piece = sc.pos
+    } else if sc.stack.n > 1 {
+        pop_frame(sc)
+    } else {
+        sc.pos += len(until)
+    }
+}
+
+@(private)
+scan_interp :: proc(sc: ^Scan, i: int) {
+    rule := &sc.g.interps[i]
+    src  := sc.lx.src
+    if rule.lang != "" {
+        if _, id := registry_find(sc.g.registry, rule.lang); id != 0 {
+            sc.embed = id
+            sc.delim = 0
+            return
+        }
+    }
+    for sc.pos < sc.seg_end && (src[sc.pos] == ' ' || src[sc.pos] == '\t') {
+        sc.pos += 1
+    }
+    if sc.pos >= sc.seg_end {
+        return
+    }
+    if strings.has_prefix(src[sc.pos:sc.seg_end], rule.close) {
+        emit(sc, sc.pos, sc.pos + len(rule.close), .Punctuation)
+        sc.pos += len(rule.close)
+        pop_frame(sc)
+        sc.piece = sc.pos
+        return
+    }
+    scan_token(sc, &sc.g.states[0])
+}
+
+// Finds the first of three bytes; 0 matches nothing for `b` and `c`.
+@(private)
+find3 :: proc(s: string, a, b, c: u8) -> int {
+    i := 0
+    when ODIN_ARCH == .amd64 || ODIN_ARCH == .arm64 {
+        va := (#simd [16]u8)(a)
+        vb := (#simd [16]u8)(b != 0 ? b : a)
+        vc := (#simd [16]u8)(c != 0 ? c : a)
+        for ; i + 16 <= len(s); i += 16 {
+            v := intrinsics.unaligned_load(cast(^#simd [16]u8)raw_data(s[i:]))
+            m := simd.lanes_eq(v, va) | simd.lanes_eq(v, vb) | simd.lanes_eq(v, vc)
+            if simd.reduce_or(m) != 0 {
+                break
+            }
+        }
+    }
+    for ; i < len(s); i += 1 {
+        x := s[i]
+        if x == a || (b != 0 && x == b) || (c != 0 && x == c) {
+            return i
+        }
+    }
+    return -1
+}
+
+@(private)
+span_flags :: proc(sc: ^Scan) -> Token_Flags {
+    return sc.from_prev && sc.open_tok < 0 ? {.Span_Close} : {}
+}
+
+@(private)
+close_span :: proc(sc: ^Scan, end: int, scope: Scope) {
+    emit(sc, sc.piece, end, scope, span_flags(sc))
+    pop_frame(sc)
+    sc.pos = end
+    sc.piece = end
+    sc.delim = 0
+    sc.depth = 0
+    sc.open_tok = -1
+    sc.from_prev = false
+    sc.line_start = false
+}
+
+@(private)
+interp_at :: proc(sc: ^Scan, rule: ^Span_Rule, j: int) -> (index: int, ok: bool) {
+    src := sc.lx.src[j:sc.seg_end]
+    for i in rule.interps {
+        if strings.has_prefix(src, sc.g.interps[i].open) {
+            return i, true
+        }
+    }
+    return -1, false
+}
+
+// Emits the string piece before `j` and starts the interpolation `i` at `j`.
+@(private)
+start_interp :: proc(sc: ^Scan, rule: ^Span_Rule, i, j: int) {
+    ir  := &sc.g.interps[i]
+    src := sc.lx.src
+    emit(sc, sc.piece, j, rule.scope)
+    end := j + len(ir.open)
+    if ir.close == "" {
+        for end < sc.seg_end && is_word_byte(src[end]) {
+            end += 1
+        }
+        emit(sc, j, end, .Variable)
+        sc.pos = end
+        sc.piece = end
+        return
+    }
+    emit(sc, j, end, .Punctuation)
+    sc.pos = end
+    sc.piece = end
+    if !push_frame(sc, u8(FRAME_INTERP + i)) {
+        return
+    }
+}
+
+@(private)
+scan_span :: proc(sc: ^Scan, k: int) {
+    g    := sc.g
+    rule := &g.spans[k]
+    src  := sc.lx.src
+    switch rule.kind {
+    case .String:
+        interp_first: u8 = 0
+        if len(rule.interps) > 0 {
+            interp_first = g.interps[rule.interps[0]].open[0]
+        }
+        esc_first: u8 = 0
+        if rule.escape != "" {
+            esc_first = rule.escape[0]
+        }
+        i := sc.pos
+        for i < sc.seg_end {
+            off := find3(src[i:sc.seg_end], rule.close[0], esc_first, interp_first)
+            if off < 0 {
+                break
+            }
+            j    := i + off
+            rest := src[j:sc.seg_end]
+            if rule.escape != "" && strings.has_prefix(rest, rule.escape) {
+                emit(sc, sc.piece, j, rule.scope)
+                e := j + len(rule.escape)
+                if e < sc.seg_end {
+                    _, size := utf8.decode_rune(src[e:sc.seg_end])
+                    e += max(size, 1)
+                }
+                emit(sc, j, e, .Escape)
+                sc.piece = e
+                i = e
+                continue
+            }
+            if strings.has_prefix(rest, rule.close) {
+                close_span(sc, j + len(rule.close), rule.scope)
+                return
+            }
+            if len(rule.interps) > 0 {
+                if ii, ok := interp_at(sc, rule, j); ok {
+                    start_interp(sc, rule, ii, j)
+                    return
+                }
+            }
+            i = j + 1
+        }
+        emit(sc, sc.piece, sc.seg_end, rule.scope)
+        sc.pos = sc.seg_end
+        sc.piece = sc.seg_end
+    case .Block_Comment:
+        i := sc.pos
+        nested_first: u8 = rule.nested ? rule.open[0] : 0
+        for i < sc.seg_end {
+            off := find3(src[i:sc.seg_end], rule.close[0], nested_first, 0)
+            if off < 0 {
+                break
+            }
+            j    := i + off
+            rest := src[j:sc.seg_end]
+            if strings.has_prefix(rest, rule.close) {
+                if sc.depth > 1 {
+                    sc.depth -= 1
+                    i = j + len(rule.close)
+                    continue
+                }
+                close_span(sc, j + len(rule.close), rule.scope)
+                return
+            }
+            if rule.nested && strings.has_prefix(rest, rule.open) {
+                sc.depth += 1
+                i = j + len(rule.open)
+                continue
+            }
+            i = j + 1
+        }
+        emit(sc, sc.piece, sc.seg_end, rule.scope)
+        sc.pos = sc.seg_end
+        sc.piece = sc.seg_end
+    case .Raw:
+        fill  := delim_text(g, sc.delim)
+        close := strings.concatenate({rule.close, fill, rule.close_end}, context.temp_allocator)
+        if close != "" {
+            if idx := strings.index(src[sc.pos:sc.seg_end], close); idx >= 0 {
+                close_span(sc, sc.pos + idx + len(close), rule.scope)
+                return
+            }
+        }
+        emit(sc, sc.piece, sc.seg_end, rule.scope)
+        sc.pos = sc.seg_end
+        sc.piece = sc.seg_end
+    case .Heredoc:
+        full   := delim_text(g, sc.delim)
+        strip  := len(full) > 0 && full[0] == 's'
+        quoted := len(full) > 1 && full[1] == 'q'
+        tag    := len(full) > 2 ? full[2:] : ""
+        if sc.pos == sc.ls {
+            line := src[sc.ls:sc.le]
+            off  := 0
+            if strip {
+                for off < len(line) && (line[off] == '\t' || line[off] == ' ') {
+                    off += 1
+                }
+            }
+            if strings.trim_right(line[off:], "\r") == tag {
+                sc.piece = sc.ls + off
+                close_span(sc, sc.ls + off + len(tag), .Tag)
+                sc.pos = sc.seg_end
+                return
+            }
+        }
+        if !quoted && len(rule.interps) > 0 {
+            first := g.interps[rule.interps[0]].open[0]
+            i     := sc.pos
+            for i < sc.seg_end {
+                off := strings.index_byte(src[i:sc.seg_end], first)
+                if off < 0 {
+                    break
+                }
+                j := i + off
+                if ii, ok := interp_at(sc, rule, j); ok {
+                    start_interp(sc, rule, ii, j)
+                    return
+                }
+                i = j + 1
+            }
+        }
+        emit(sc, sc.piece, sc.seg_end, rule.scope)
+        sc.pos = sc.seg_end
+        sc.piece = sc.seg_end
+    }
+}
+
+// Starts a span or a line comment at sc.pos. False when the opener does not apply.
+@(private)
+scan_open :: proc(sc: ^Scan, o: Opener) -> bool {
+    src := sc.lx.src
+    if o.span < 0 {
+        emit(sc, sc.pos, sc.seg_end, o.scope)
+        sc.pos = sc.seg_end
+        return true
+    }
+    k    := o.span
+    rule := &sc.g.spans[k]
+    switch rule.kind {
+    case .String, .Block_Comment:
+        sc.open_tok = len(sc.lx.tokens)
+        sc.piece = sc.pos
+        if !push_frame(sc, u8(FRAME_SPAN + k)) {
+            return false
+        }
+        sc.from_prev = false
+        sc.depth = rule.kind == .Block_Comment ? 1 : 0
+        sc.pos += len(rule.open)
+        return true
+    case .Raw:
+        j := sc.pos + len(rule.open)
+        for j < sc.seg_end && rule.fill[src[j]] {
+            j += 1
+        }
+        if !strings.has_prefix(src[j:sc.seg_end], rule.mid) {
+            return false
+        }
+        fill := src[sc.pos + len(rule.open):j]
+        if !push_frame(sc, u8(FRAME_SPAN + k)) {
+            return false
+        }
+        sc.open_tok = len(sc.lx.tokens)
+        sc.piece = sc.pos
+        sc.from_prev = false
+        sc.delim = delim_id(sc.g, fill)
+        sc.pos = j + len(rule.mid)
+        return true
+    case .Heredoc:
+        j     := sc.pos + len(rule.open)
+        strip := false
+        if rule.strip != 0 && j < sc.seg_end && src[j] == rule.strip {
+            strip = true
+            j += 1
+        }
+        op_end := j
+        for j < sc.seg_end && (src[j] == ' ' || src[j] == '\t') {
+            j += 1
+        }
+        quote: u8 = 0
+        if j < sc.seg_end && rule.quotes != "" && strings.index_byte(rule.quotes, src[j]) >= 0 {
+            quote = src[j]
+            j += 1
+        }
+        tag_start := j
+        for j < sc.seg_end && is_word_byte(src[j]) {
+            j += 1
+        }
+        if j == tag_start {
+            return false
+        }
+        tag := src[tag_start:j]
+        if quote != 0 {
+            if j >= sc.seg_end || src[j] != quote {
+                return false
+            }
+            j += 1
+        }
+        emit(sc, sc.pos, op_end, .Operator)
+        sc.pend_tok = len(sc.lx.tokens)
+        emit(sc, op_end, j, .Tag)
+        key := strings.concatenate({strip ? "s" : "-", quote != 0 ? "q" : "-", tag}, context.temp_allocator)
+        sc.pending = k
+        sc.pend_delim = delim_id(sc.g, key)
+        sc.pos = j
+        sc.prev_word = ""
+        return true
+    }
+    return false
+}
+
+@(private)
+apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
+    src := sc.lx.src
+    e   := end
+    if rule.hook >= 0 && sc.lx.hook != nil {
+        he, scope, ns, ok := sc.lx.hook(sc.lx.hook_data, rule.hook, src, start, sc.delim)
+        if ok && he > start {
+            e = min(he, sc.seg_end)
+            emit(sc, start, e, scope)
+            sc.delim = ns
+        }
+    } else if rule.has_regex {
+        cap, matched := regex.match(rule.regex, src[start:end], context.temp_allocator)
+        if matched {
+            for i in 1 ..< len(cap.pos) {
+                if i - 1 >= len(rule.captures) {
+                    break
+                }
+                p := cap.pos[i]
+                if p[1] > p[0] {
+                    emit(sc, start + p[0], start + p[1], rule.captures[i - 1])
+                }
+            }
+        } else {
+            emit(sc, start, end, rule.scope)
+        }
+    } else {
+        emit(sc, start, end, rule.scope)
+    }
+    sc.pos = e
+    sc.prev_word = ""
+    if rule.pop {
+        pop_frame(sc)
+    }
+    if rule.set >= 0 {
+        sc.stack.f[sc.stack.n - 1] = u8(rule.set)
+    }
+    if rule.push >= 0 {
+        push_frame(sc, u8(rule.push))
+    }
+}
+
+@(private)
+scan_token :: proc(sc: ^Scan, st: ^State) {
+    src := sc.lx.src
+    b   := src[sc.pos]
+    if .Space in st.class[b] {
+        sc.pos += 1
+        return
+    }
+    at_ls := sc.line_start
+    sc.line_start = false
+    line := src[sc.ls:sc.seg_end]
+    rel  := sc.pos - sc.ls
+
+    if at_ls && len(st.line_rules) > 0 {
+        if end, rule, ok := dfa_match(&st.line_dfa, line, rel, true); ok {
+            apply_rule(sc, &st.line_rules[rule], sc.pos, sc.ls + end)
+            return
+        }
+    }
+    if .Pattern in st.class[b] {
+        if end, rule, ok := dfa_match(&st.patterns, line, rel, at_ls); ok {
+            apply_rule(sc, &st.pattern_rules[rule], sc.pos, sc.ls + end)
+            return
+        }
+    }
+    if .Opener in st.class[b] {
+        rest := src[sc.pos:sc.seg_end]
+        for o in st.openers[b] {
+            if strings.has_prefix(rest, o.text) && scan_open(sc, o) {
+                sc.prev_word = ""
+                return
+            }
+        }
+    }
+    if .Ident_First in st.class[b] {
+        scan_ident(sc, st)
+        return
+    }
+    if st.has_numbers && ((.Digit in st.class[b]) || (b == '.' && st.numbers.float && sc.pos + 1 < sc.seg_end && (.Digit in st.class[src[sc.pos + 1]]))) {
+        end := scan_number(src[:sc.seg_end], sc.pos, st.numbers, st)
+        emit(sc, sc.pos, end, .Number)
+        sc.pos = end
+        sc.prev_word = ""
+        return
+    }
+    if .Operator in st.class[b] {
+        rest := src[sc.pos:sc.seg_end]
+        for op in st.ops[b] {
+            if strings.has_prefix(rest, op.text) {
+                switch op.kind {
+                case .Operator:
+                    emit(sc, sc.pos, sc.pos + len(op.text), .Operator)
+                case .Open:
+                    emit(sc, sc.pos, sc.pos + len(op.text), .Punctuation, {.Open})
+                case .Close:
+                    emit(sc, sc.pos, sc.pos + len(op.text), .Punctuation, {.Close})
+                }
+                sc.pos += len(op.text)
+                sc.prev_word = ""
+                return
+            }
+        }
+    }
+    if b >= 0x80 {
+        _, size := utf8.decode_rune(src[sc.pos:sc.seg_end])
+        sc.pos += max(size, 1)
+    } else {
+        sc.pos += 1
+    }
+    sc.prev_word = ""
+}
+
+@(private)
+scan_ident :: proc(sc: ^Scan, st: ^State) {
+    src   := sc.lx.src
+    start := sc.pos
+    end   := start + 1
+    for end < sc.seg_end && (.Ident_Rest in st.class[src[end]]) {
+        end += 1
+    }
+    word := src[start:end]
+    key  := word
+    buf: [64]u8
+    if st.case_insensitive && len(word) <= len(buf) {
+        for i in 0 ..< len(word) {
+            c := word[i]
+            buf[i] = c >= 'A' && c <= 'Z' ? c + 32 : c
+        }
+        key = string(buf[:len(word)])
+    }
+    sc.pos = end
+    if kind, ok := st.bracket_words[key]; ok {
+        emit(sc, start, end, .Keyword, kind == .Open ? {.Open} : {.Close})
+        sc.prev_word = word
+        return
+    }
+    if scope, ok := st.keywords[key]; ok {
+        emit(sc, start, end, scope)
+        sc.prev_word = word
+        return
+    }
+    prev := sc.prev_word
+    sc.prev_word = word
+    if prev != "" && len(st.declares) > 0 {
+        pkey := prev
+        pbuf: [64]u8
+        if st.case_insensitive && len(prev) <= len(pbuf) {
+            for i in 0 ..< len(prev) {
+                c := prev[i]
+                pbuf[i] = c >= 'A' && c <= 'Z' ? c + 32 : c
+            }
+            pkey = string(pbuf[:len(prev)])
+        }
+        if scope, ok := st.declares[pkey]; ok {
+            emit(sc, start, end, scope)
+            return
+        }
+    }
+    if st.calls {
+        j := end
+        for j < sc.seg_end && (src[j] == ' ' || src[j] == '\t') {
+            j += 1
+        }
+        if strings.has_prefix(src[j:sc.seg_end], st.call_next) {
+            emit(sc, start, end, .Function)
+        }
+    }
+}

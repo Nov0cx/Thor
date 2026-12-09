@@ -1,0 +1,825 @@
+package lexer
+
+import "core:fmt"
+import "core:slice"
+import "core:strings"
+import "core:sync"
+import "core:text/regex"
+
+// The deepest state stack; a deeper push is ignored.
+MAX_DEPTH  :: 15
+// States and spans of one grammar; a frame byte holds either index.
+MAX_STATES :: 64
+MAX_SPANS  :: 64
+
+@(private)
+FRAME_SPAN :: 64
+@(private)
+FRAME_INTERP :: 128
+
+Token_Flag :: enum u8 {
+    Open,       // opens a bracket node
+    Close,      // closes a bracket node
+    Error,      // a close with no open
+    Span_Open,  // a span that goes on past this line
+    Span_Close, // ends a span that began on an earlier line
+}
+Token_Flags :: bit_set[Token_Flag; u8]
+
+Token :: struct {
+    start: u32,
+    len:   u16, // a longer span is split
+    scope: Scope,
+    flags: Token_Flags,
+}
+
+// The checkpoint at a line start.
+Line_State :: bit_field u64 {
+    ctx:   u16 | 16, // state stack id
+    depth: u16 | 16, // nested comment depth
+    delim: u16 | 16, // raw fill, heredoc tag, hook state, or the embedded grammar's stack id
+    embed: u16 | 16, // registry id of the embedded grammar, 0 for none
+}
+
+@(private)
+Class :: enum u8 {
+    Ident_First,
+    Ident_Rest,
+    Digit,
+    Opener,
+    Operator,
+    Pattern,
+    Space,
+}
+@(private)
+Class_Set :: bit_set[Class; u8]
+
+@(private)
+Span_Kind :: enum u8 {
+    String,
+    Block_Comment,
+    Raw,
+    Heredoc,
+}
+
+@(private)
+Span_Rule :: struct {
+    kind:      Span_Kind,
+    open:      string, // owned; the raw start or the heredoc start
+    close:     string, // owned
+    escape:    string, // owned
+    multiline: bool,
+    nested:    bool,
+    scope:     Scope,
+    interps:   [dynamic]int, // indexes into Grammar.interps
+    fill:      [256]bool,
+    mid:       string, // owned
+    close_end: string, // owned
+    strip:     u8,
+    quotes:    string, // owned
+}
+
+@(private)
+Interp_Rule :: struct {
+    open:  string, // owned
+    close: string, // owned; "" takes one word
+    lang:  string, // owned; "" for the grammar itself
+    span:  int,
+}
+
+@(private)
+Opener :: struct {
+    text:  string, // borrowed from a span rule or the state
+    span:  int,    // -1 for a line comment
+    scope: Scope,
+}
+
+@(private)
+Op_Kind :: enum u8 {
+    Operator,
+    Open,
+    Close,
+}
+
+@(private)
+Op :: struct {
+    text: string, // owned
+    kind: Op_Kind,
+}
+
+@(private)
+Pattern_Rule :: struct {
+    scope:     Scope,
+    captures:  []Scope, // owned
+    push:      int,     // state index, -1 for none
+    set:       int,
+    pop:       bool,
+    hook:      int,
+    regex:     regex.Regular_Expression,
+    has_regex: bool,
+}
+
+@(private)
+State :: struct {
+    name:             string, // owned
+    class:            [256]Class_Set,
+    unicode:          bool,
+    keywords:         map[string]Scope, // keys owned
+    case_insensitive: bool,
+    numbers:          Number_Def,
+    has_numbers:      bool,
+    openers:          [256][dynamic]Opener, // longest first
+    ops:              [256][dynamic]Op,     // longest first
+    bracket_words:    map[string]Op_Kind,   // keys owned
+    calls:            bool,
+    call_next:        string,           // owned
+    declares:         map[string]Scope, // keys owned
+    indent_blocks:    bool,
+    patterns:         Dfa,
+    pattern_rules:    [dynamic]Pattern_Rule,
+    line_dfa:         Dfa,
+    line_rules:       [dynamic]Pattern_Rule,
+    embed:            string,          // owned
+    until:            string,          // owned
+    owned:            [dynamic]string, // opener texts of line comments
+}
+
+@(private)
+Stack :: struct {
+    n: u8,
+    f: [MAX_DEPTH]u8,
+}
+
+// A compiled grammar. It holds no reference to the definition.
+Grammar :: struct {
+    name:          string, // owned
+    states:        [dynamic]State,
+    spans:         [dynamic]Span_Rule,
+    interps:       [dynamic]Interp_Rule, // at most MAX_SPANS with a close
+    has_hook:      bool,
+    indent_blocks: bool,
+    registry:      ^Registry, // borrowed; set by `registry_add`
+    mutex:         sync.Mutex,
+    stacks:        [dynamic]Stack,
+    stack_ids:     map[Stack]u16,
+    delims:        [dynamic]string, // owned
+    delim_ids:     map[string]u16,
+    depth_warned:  bool,
+}
+
+Compile_Error :: struct {
+    message: string, // owned
+    offset:  int,    // byte offset in the pattern, 0 when not a pattern error
+}
+
+compile_error_destroy :: proc(e: Compile_Error) {
+    delete(e.message)
+}
+
+// Compiles a definition. The grammar owns copies of every string it keeps.
+compile :: proc(def: Grammar_Def) -> (g: ^Grammar, err: Maybe(Compile_Error)) {
+    g = new(Grammar)
+    g.name = strings.clone(def.name)
+    g.states = make([dynamic]State)
+    g.spans = make([dynamic]Span_Rule)
+    g.interps = make([dynamic]Interp_Rule)
+    g.stacks = make([dynamic]Stack)
+    g.stack_ids = make(map[Stack]u16)
+    g.delims = make([dynamic]string)
+    g.delim_ids = make(map[string]u16)
+    // Stack id 0 is the main state alone, so a zero checkpoint is the file start.
+    main_stack := Stack{n = 1}
+    append(&g.stacks, main_stack)
+    g.stack_ids[main_stack] = 0
+    // Delimiter id 0 is the empty one.
+    append(&g.delims, strings.clone(""))
+    g.delim_ids[g.delims[0]] = 0
+
+    defs := make([dynamic]State_Def, context.temp_allocator)
+    main := def.main
+    if main.name == "" {
+        main.name = "main"
+    }
+    append(&defs, main)
+    for s in def.states {
+        if s.name == "" || s.name == "main" {
+            grammar_destroy(g)
+            return nil, Compile_Error{fmt.aprintf("a state needs a name other than %q", "main"), 0}
+        }
+        append(&defs, s)
+    }
+    if len(defs) > MAX_STATES {
+        grammar_destroy(g)
+        return nil, Compile_Error{fmt.aprintf("more than %d states", MAX_STATES), 0}
+    }
+    for d in defs {
+        append(&g.states, State{name = strings.clone(d.name)})
+    }
+    for d, i in defs {
+        src := d
+        if d.inherit && i > 0 {
+            src = inherit_state(main, d)
+        }
+        if e := compile_state(g, i, src); e != nil {
+            grammar_destroy(g)
+            return nil, e
+        }
+    }
+    g.indent_blocks = g.states[0].indent_blocks
+    return g, nil
+}
+
+// A state that starts from the main state's primitives; its own lists replace them.
+@(private)
+inherit_state :: proc(main, d: State_Def) -> State_Def {
+    out := main
+    out.name = d.name
+    out.embed = d.embed
+    out.until = d.until
+    if d.ident.first != "" {
+        out.ident = d.ident
+    }
+    if len(d.keywords) > 0 {
+        out.keywords = d.keywords
+    }
+    if d.numbers != nil {
+        out.numbers = d.numbers
+    }
+    if len(d.strings) > 0 {
+        out.strings = d.strings
+    }
+    if len(d.raw) > 0 {
+        out.raw = d.raw
+    }
+    if len(d.heredoc) > 0 {
+        out.heredoc = d.heredoc
+    }
+    if len(d.comments.line) > 0 || len(d.comments.doc) > 0 || d.comments.block[0] != "" {
+        out.comments = d.comments
+    }
+    if len(d.operators) > 0 {
+        out.operators = d.operators
+    }
+    if d.calls != nil {
+        out.calls = d.calls
+    }
+    if len(d.declares) > 0 {
+        out.declares = d.declares
+    }
+    if len(d.brackets) > 0 {
+        out.brackets = d.brackets
+    }
+    if len(d.line_start) > 0 {
+        out.line_start = d.line_start
+    }
+    // Patterns come first, so a state's own rules win over the inherited ones.
+    pats := make([dynamic]Pattern_Def, context.temp_allocator)
+    append(&pats, ..d.patterns)
+    append(&pats, ..main.patterns)
+    out.patterns = pats[:]
+    return out
+}
+
+@(private)
+state_index :: proc(g: ^Grammar, name: string) -> int {
+    if name == "" {
+        return -1
+    }
+    for s, i in g.states {
+        if s.name == name {
+            return i
+        }
+    }
+    return -1
+}
+
+// Parses class content ("a-zA-Z_", "^(") into a byte set.
+@(private)
+parse_class :: proc(s: string) -> (set: [256]bool) {
+    body   := s
+    negate := false
+    if len(body) > 0 && body[0] == '^' {
+        negate = true
+        body = body[1:]
+    }
+    i := 0
+    for i < len(body) {
+        c := body[i]
+        if c == '\\' && i + 1 < len(body) {
+            i += 1
+            c = body[i]
+        }
+        if i + 2 < len(body) && body[i + 1] == '-' {
+            hi := body[i + 2]
+            for b := int(c); b <= int(hi); b += 1 {
+                set[b] = true
+            }
+            i += 3
+            continue
+        }
+        set[c] = true
+        i += 1
+    }
+    if negate {
+        for &b in set {
+            b = !b
+        }
+        set['\n'] = false
+    }
+    return
+}
+
+@(private)
+compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Error) {
+    st := &g.states[index]
+    st.keywords = make(map[string]Scope)
+    st.bracket_words = make(map[string]Op_Kind)
+    st.declares = make(map[string]Scope)
+    st.owned = make([dynamic]string)
+    st.pattern_rules = make([dynamic]Pattern_Rule)
+    st.line_rules = make([dynamic]Pattern_Rule)
+    st.case_insensitive = d.case_insensitive
+    st.indent_blocks = d.indent_blocks
+    st.embed = strings.clone(d.embed)
+    st.until = strings.clone(d.until)
+    dfa_init(&st.patterns)
+    dfa_init(&st.line_dfa)
+
+    for b in 0 ..< 256 {
+        switch u8(b) {
+        case ' ', '\t', '\r', '\f', '\v':
+            st.class[b] += {.Space}
+        case '0' ..= '9':
+            st.class[b] += {.Digit}
+        }
+    }
+    first := d.ident.first != "" ? d.ident.first : "a-zA-Z_"
+    rest  := d.ident.rest != "" ? d.ident.rest : "a-zA-Z0-9_"
+    fs    := parse_class(first)
+    rs    := parse_class(rest)
+    for b in 0 ..< 256 {
+        if fs[b] {
+            st.class[b] += {.Ident_First}
+        }
+        if rs[b] {
+            st.class[b] += {.Ident_Rest}
+        }
+    }
+    st.unicode = d.ident.unicode
+    if st.unicode {
+        for b in 0x80 ..< 256 {
+            st.class[b] += {.Ident_First, .Ident_Rest}
+        }
+    }
+
+    for kw in d.keywords {
+        if kw.scope == .None {
+            return Compile_Error{fmt.aprintf("state %q: a keyword list needs a scope", d.name), 0}
+        }
+        for w in kw.words {
+            word := d.case_insensitive ? strings.to_lower(w) : strings.clone(w)
+            if word in st.keywords {
+                delete(word)
+                continue
+            }
+            st.keywords[word] = kw.scope
+        }
+    }
+
+    if nd, ok := d.numbers.?; ok {
+        st.numbers = nd
+        st.has_numbers = true
+    }
+
+    for s in d.strings {
+        if s.open == "" {
+            return Compile_Error{fmt.aprintf("state %q: a string needs an opener", d.name), 0}
+        }
+        rule := Span_Rule{
+            kind = .String,
+            open = strings.clone(s.open),
+            close = strings.clone(s.close != "" ? s.close : s.open),
+            escape = strings.clone(s.escape),
+            multiline = s.multiline,
+            scope = s.scope != .None ? s.scope : .String,
+        }
+        k    := add_span(g, rule) or_return
+        add_interps(g, k, s.interpolate) or_return
+        add_opener(st, Opener{text = g.spans[k].open, span = k})
+    }
+    for r in d.raw {
+        if r.start == "" || r.mid == "" && r.fill == "" {
+            return Compile_Error{fmt.aprintf("state %q: a raw string needs start and mid", d.name), 0}
+        }
+        rule := Span_Rule{
+            kind = .Raw,
+            open = strings.clone(r.start),
+            mid = strings.clone(r.mid),
+            close = strings.clone(r.close_start),
+            close_end = strings.clone(r.close_end),
+            scope = r.scope != .None ? r.scope : .String,
+            multiline = true,
+        }
+        if r.fill != "" {
+            rule.fill = parse_class(r.fill)
+        }
+        k := add_span(g, rule) or_return
+        add_opener(st, Opener{text = g.spans[k].open, span = k})
+    }
+    for h in d.heredoc {
+        if h.start == "" {
+            return Compile_Error{fmt.aprintf("state %q: a heredoc needs a start", d.name), 0}
+        }
+        rule := Span_Rule{
+            kind = .Heredoc,
+            open = strings.clone(h.start),
+            quotes = strings.clone(h.quotes),
+            strip = len(h.strip) > 0 ? h.strip[0] : 0,
+            scope = h.scope != .None ? h.scope : .String,
+            multiline = true,
+        }
+        k    := add_span(g, rule) or_return
+        add_interps(g, k, h.interpolate) or_return
+        add_opener(st, Opener{text = g.spans[k].open, span = k})
+    }
+    for l in d.comments.line {
+        if l == "" {
+            continue
+        }
+        text := strings.clone(l)
+        append(&st.owned, text)
+        add_opener(st, Opener{text = text, span = -1, scope = .Comment})
+    }
+    for l in d.comments.doc {
+        if l == "" {
+            continue
+        }
+        text := strings.clone(l)
+        append(&st.owned, text)
+        add_opener(st, Opener{text = text, span = -1, scope = .Doc})
+    }
+    if d.comments.block[0] != "" {
+        if d.comments.block[1] == "" {
+            return Compile_Error{fmt.aprintf("state %q: a block comment needs a close", d.name), 0}
+        }
+        rule := Span_Rule{
+            kind = .Block_Comment,
+            open = strings.clone(d.comments.block[0]),
+            close = strings.clone(d.comments.block[1]),
+            nested = d.comments.nested,
+            multiline = true,
+            scope = .Comment,
+        }
+        k    := add_span(g, rule) or_return
+        add_opener(st, Opener{text = g.spans[k].open, span = k})
+    }
+
+    for o in d.operators {
+        if o != "" {
+            add_op(st, o, .Operator)
+        }
+    }
+    for pair in d.brackets {
+        if pair[0] == "" || pair[1] == "" {
+            return Compile_Error{fmt.aprintf("state %q: a bracket pair needs two texts", d.name), 0}
+        }
+        for text, side in pair {
+            kind := side == 0 ? Op_Kind.Open : Op_Kind.Close
+            if is_word_byte(text[0]) {
+                key := d.case_insensitive ? strings.to_lower(text) : strings.clone(text)
+                if key in st.bracket_words {
+                    delete(key)
+                } else {
+                    st.bracket_words[key] = kind
+                }
+            } else {
+                add_op(st, text, kind)
+            }
+        }
+    }
+
+    if call, ok := d.calls.?; ok {
+        st.calls = true
+        st.call_next = strings.clone(call != "" ? call : "(")
+    }
+    for decl in d.declares {
+        if decl.keyword == "" || decl.scope == .None {
+            return Compile_Error{fmt.aprintf("state %q: a declares entry needs a keyword and a scope", d.name), 0}
+        }
+        key := d.case_insensitive ? strings.to_lower(decl.keyword) : strings.clone(decl.keyword)
+        if key in st.declares {
+            delete(key)
+            continue
+        }
+        st.declares[key] = decl.scope
+    }
+
+    for p, i in d.patterns {
+        rule := pattern_rule(g, d.name, p) or_return
+        append(&st.pattern_rules, rule)
+        if e := dfa_add(&st.patterns, p.match, i); e != nil {
+            pe := e.?
+            return Compile_Error{fmt.aprintf("state %q: %s", d.name, pe.message), pe.offset}
+        }
+    }
+    for p, i in d.line_start {
+        rule := pattern_rule(g, d.name, p) or_return
+        append(&st.line_rules, rule)
+        if e := dfa_add(&st.line_dfa, p.match, i); e != nil {
+            pe := e.?
+            defer delete(pe.message)
+            return Compile_Error{fmt.aprintf("state %q: %s", d.name, pe.message), pe.offset}
+        }
+    }
+    for b in 0 ..< 256 {
+        if st.patterns.first[b] {
+            st.class[b] += {.Pattern}
+        }
+    }
+    for b in 0 ..< 256 {
+        if len(st.openers[b]) > 0 {
+            st.class[b] += {.Opener}
+        }
+        if len(st.ops[b]) > 0 {
+            st.class[b] += {.Operator}
+        }
+        slice.sort_by(st.openers[b][:], proc(a, c: Opener) -> bool {
+            return len(a.text) > len(c.text)
+        })
+        slice.sort_by(st.ops[b][:], proc(a, c: Op) -> bool {
+            return len(a.text) > len(c.text)
+        })
+    }
+    return nil
+}
+
+@(private)
+pattern_rule :: proc(g: ^Grammar, state: string, p: Pattern_Def) -> (rule: Pattern_Rule, err: Maybe(Compile_Error)) {
+    if p.match == "" {
+        return {}, Compile_Error{fmt.aprintf("state %q: a pattern needs `match`", state), 0}
+    }
+    rule = Pattern_Rule{scope = p.scope, push = state_index(g, p.push), set = state_index(g, p.set), pop = p.pop, hook = p.hook}
+    if p.push != "" && rule.push < 0 {
+        return {}, Compile_Error{fmt.aprintf("state %q: unknown state %q in push", state, p.push), 0}
+    }
+    if p.set != "" && rule.set < 0 {
+        return {}, Compile_Error{fmt.aprintf("state %q: unknown state %q in set", state, p.set), 0}
+    }
+    if p.hook >= 0 {
+        g.has_hook = true
+    }
+    if len(p.captures) > 0 {
+        re, rerr := regex.create(escape_hashes(p.match, context.temp_allocator), {.Unicode})
+        if rerr != nil {
+            return {}, Compile_Error{fmt.aprintf("state %q: pattern %q: %v", state, p.match, rerr), 0}
+        }
+        rule.regex = re
+        rule.has_regex = true
+        rule.captures = slice.clone(p.captures)
+    }
+    return rule, nil
+}
+
+@(private)
+add_span :: proc(g: ^Grammar, rule: Span_Rule) -> (int, Maybe(Compile_Error)) {
+    if len(g.spans) >= MAX_SPANS {
+        r := rule
+        span_rule_destroy(&r)
+        return -1, Compile_Error{fmt.aprintf("more than %d strings, comments, raw strings and heredocs", MAX_SPANS), 0}
+    }
+    append(&g.spans, rule)
+    return len(g.spans) - 1, nil
+}
+
+@(private)
+add_interps :: proc(g: ^Grammar, span: int, defs: []Interpolate_Def) -> Maybe(Compile_Error) {
+    for d in defs {
+        if d.open == "" {
+            return Compile_Error{fmt.aprintf("an interpolation needs `open`"), 0}
+        }
+        if len(g.interps) >= MAX_SPANS {
+            return Compile_Error{fmt.aprintf("more than %d interpolations", MAX_SPANS), 0}
+        }
+        lang := d.language == "self" ? "" : d.language
+        append(&g.interps, Interp_Rule{open = strings.clone(d.open), close = strings.clone(d.close), lang = strings.clone(lang), span = span})
+        // Longest opener first, so "${" wins over "$".
+        list := &g.spans[span].interps
+        append(list, len(g.interps) - 1)
+        for i := len(list) - 1; i > 0 && len(g.interps[list[i]].open) > len(g.interps[list[i - 1]].open); i -= 1 {
+            list[i], list[i - 1] = list[i - 1], list[i]
+        }
+    }
+    return nil
+}
+
+@(private)
+add_opener :: proc(st: ^State, o: Opener) {
+    append(&st.openers[o.text[0]], o)
+}
+
+@(private)
+add_op :: proc(st: ^State, text: string, kind: Op_Kind) {
+    for &op in st.ops[text[0]] {
+        if op.text == text {
+            if kind != .Operator {
+                op.kind = kind
+            }
+            return
+        }
+    }
+    append(&st.ops[text[0]], Op{text = strings.clone(text), kind = kind})
+}
+
+@(private)
+span_rule_destroy :: proc(r: ^Span_Rule) {
+    delete(r.open)
+    delete(r.close)
+    delete(r.escape)
+    delete(r.interps)
+    delete(r.mid)
+    delete(r.close_end)
+    delete(r.quotes)
+}
+
+grammar_destroy :: proc(g: ^Grammar) {
+    if g == nil {
+        return
+    }
+    for &st in g.states {
+        delete(st.name)
+        for k in st.keywords {
+            delete(k)
+        }
+        delete(st.keywords)
+        for k in st.bracket_words {
+            delete(k)
+        }
+        delete(st.bracket_words)
+        for k in st.declares {
+            delete(k)
+        }
+        delete(st.declares)
+        delete(st.call_next)
+        delete(st.embed)
+        delete(st.until)
+        for b in 0 ..< 256 {
+            delete(st.openers[b])
+            for op in st.ops[b] {
+                delete(op.text)
+            }
+            delete(st.ops[b])
+        }
+        for s in st.owned {
+            delete(s)
+        }
+        delete(st.owned)
+        for &r in st.pattern_rules {
+            pattern_rule_destroy(&r)
+        }
+        delete(st.pattern_rules)
+        for &r in st.line_rules {
+            pattern_rule_destroy(&r)
+        }
+        delete(st.line_rules)
+        dfa_destroy(&st.patterns)
+        dfa_destroy(&st.line_dfa)
+    }
+    delete(g.states)
+    for &r in g.spans {
+        span_rule_destroy(&r)
+    }
+    delete(g.spans)
+    for r in g.interps {
+        delete(r.open)
+        delete(r.close)
+        delete(r.lang)
+    }
+    delete(g.interps)
+    delete(g.stacks)
+    delete(g.stack_ids)
+    for s in g.delims {
+        delete(s)
+    }
+    delete(g.delims)
+    delete(g.delim_ids)
+    delete(g.name)
+    free(g)
+}
+
+@(private)
+pattern_rule_destroy :: proc(r: ^Pattern_Rule) {
+    delete(r.captures)
+    if r.has_regex {
+        regex.destroy_regex(r.regex)
+    }
+}
+
+// The id of a state stack, made when new.
+@(private)
+stack_id :: proc(g: ^Grammar, s: Stack) -> u16 {
+    sync.mutex_lock(&g.mutex)
+    defer sync.mutex_unlock(&g.mutex)
+    if id, ok := g.stack_ids[s]; ok {
+        return id
+    }
+    if len(g.stacks) >= 0xFFFF {
+        return 0
+    }
+    id := u16(len(g.stacks))
+    append(&g.stacks, s)
+    g.stack_ids[s] = id
+    return id
+}
+
+@(private)
+stack_of :: proc(g: ^Grammar, id: u16) -> Stack {
+    sync.mutex_lock(&g.mutex)
+    defer sync.mutex_unlock(&g.mutex)
+    if int(id) < len(g.stacks) {
+        return g.stacks[id]
+    }
+    return g.stacks[0]
+}
+
+// The id of a delimiter text, made when new.
+@(private)
+delim_id :: proc(g: ^Grammar, text: string) -> u16 {
+    sync.mutex_lock(&g.mutex)
+    defer sync.mutex_unlock(&g.mutex)
+    if id, ok := g.delim_ids[text]; ok {
+        return id
+    }
+    if len(g.delims) >= 0xFFFF {
+        return 0
+    }
+    owned := strings.clone(text)
+    id    := u16(len(g.delims))
+    append(&g.delims, owned)
+    g.delim_ids[owned] = id
+    return id
+}
+
+@(private)
+delim_text :: proc(g: ^Grammar, id: u16) -> string {
+    sync.mutex_lock(&g.mutex)
+    defer sync.mutex_unlock(&g.mutex)
+    if int(id) < len(g.delims) {
+        return g.delims[id]
+    }
+    return ""
+}
+
+// Grammars by name, for embedding. Ids start at 1.
+Registry :: struct {
+    grammars: [dynamic]^Grammar, // borrowed
+    by_name:  map[string]u16,    // keys owned
+}
+
+registry_init :: proc(r: ^Registry) {
+    r.grammars = make([dynamic]^Grammar)
+    r.by_name = make(map[string]u16)
+}
+
+registry_destroy :: proc(r: ^Registry) {
+    for k in r.by_name {
+        delete(k)
+    }
+    delete(r.grammars)
+    delete(r.by_name)
+}
+
+// Adds a grammar under `name`. A later grammar of the same name replaces the earlier one.
+registry_add :: proc(r: ^Registry, name: string, g: ^Grammar) {
+    append(&r.grammars, g)
+    if _, has := r.by_name[name]; has {
+        r.by_name[name] = u16(len(r.grammars))
+    } else {
+        r.by_name[strings.clone(name)] = u16(len(r.grammars))
+    }
+    g.registry = r
+}
+
+@(private)
+registry_find :: proc(r: ^Registry, name: string) -> (^Grammar, u16) {
+    if r == nil {
+        return nil, 0
+    }
+    id, ok := r.by_name[name]
+    if !ok {
+        return nil, 0
+    }
+    return r.grammars[id - 1], id
+}
+
+@(private)
+registry_get :: proc(r: ^Registry, id: u16) -> ^Grammar {
+    if r == nil || id == 0 || int(id) > len(r.grammars) {
+        return nil
+    }
+    return r.grammars[id - 1]
+}
+
+// True when a pattern of the grammar calls Lua, so it lexes on the main thread only.
+grammar_has_hook :: proc(g: ^Grammar) -> bool {
+    return g.has_hook
+}

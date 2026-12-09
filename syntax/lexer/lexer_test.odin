@@ -1,0 +1,436 @@
+package lexer
+
+import "core:fmt"
+import "core:slice"
+import "core:strings"
+import "core:testing"
+import "core:text/regex"
+
+@(private = "file")
+Seen :: struct {
+    text:  string,
+    scope: Scope,
+}
+
+@(private = "file")
+must_compile :: proc(t: ^testing.T, def: Grammar_Def, loc := #caller_location) -> ^Grammar {
+    g, err := compile(def)
+    if e, bad := err.?; bad {
+        testing.expectf(t, false, "compile: %s", e.message, loc = loc)
+        compile_error_destroy(e)
+        return nil
+    }
+    return g
+}
+
+@(private = "file")
+lex_all :: proc(g: ^Grammar, src: string) -> []Seen {
+    doc: Doc
+    doc_init(&doc, g, src)
+    defer doc_destroy(&doc)
+    doc_lex_until(&doc, src, doc_line_count(&doc))
+    out := make([dynamic]Seen, context.temp_allocator)
+    for tok in doc_tokens(&doc, 0, len(src), context.temp_allocator) {
+        append(&out, Seen{src[tok.start:tok.end], tok.scope})
+    }
+    return out[:]
+}
+
+@(private = "file")
+scope_of :: proc(seen: []Seen, text: string) -> Scope {
+    for s in seen {
+        if s.text == text {
+            return s.scope
+        }
+    }
+    return .None
+}
+
+@(private = "file")
+c_def :: proc() -> Grammar_Def {
+    keywords := [?]string{"if", "else", "return", "struct", "fn"}
+    types    := [?]string{"int", "char"}
+    kw       := [?]Keyword_Def{{scope = .Keyword, words = tclone(keywords[:])}, {scope = .Type, words = tclone(types[:])}}
+    strs     := [?]String_Def{{open = "\"", escape = "\\"}, {open = "'", escape = "\\", scope = .Character}}
+    line     := [?]string{"//"}
+    docs     := [?]string{"///"}
+    ops      := [?]string{"->", "==", "=", "+", "-", "*", "/", ";", ","}
+    brackets := [?][2]string{{"{", "}"}, {"(", ")"}}
+    declares := [?]Declare_Def{{keyword = "struct", scope = .Type}, {keyword = "fn", scope = .Function}}
+    patterns := [?]Pattern_Def{{match = `^#\s*\w+`, scope = .Preproc, hook = -1}}
+    nums, _  := number_preset("c")
+    return Grammar_Def{
+        name = "c",
+        main = {
+            keywords = tclone(kw[:]),
+            numbers = nums,
+            strings = tclone(strs[:]),
+            comments = {line = tclone(line[:]), doc = tclone(docs[:]), block = {"/*", "*/"}},
+            operators = tclone(ops[:]),
+            brackets = tclone(brackets[:]),
+            calls = "(",
+            declares = tclone(declares[:]),
+            patterns = tclone(patterns[:]),
+        },
+    }
+}
+
+@(private = "file")
+tclone :: proc(s: []$T) -> []T {
+    return slice.clone(s, context.temp_allocator)
+}
+
+@(test)
+test_primitives :: proc(t: ^testing.T) {
+    g := must_compile(t, c_def())
+    defer grammar_destroy(g)
+    src  := "#include <x>\nstruct Point { int x; };\n/// doc\nint main() { return add(0x1F, 2.5e3) + 'c'; } // done\nfn helper\n\"a\\n\"\n"
+    seen := lex_all(g, src)
+    testing.expect_value(t, scope_of(seen, "#include"), Scope.Preproc)
+    testing.expect_value(t, scope_of(seen, "struct"), Scope.Keyword)
+    testing.expect_value(t, scope_of(seen, "Point"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "int"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "/// doc"), Scope.Doc)
+    testing.expect_value(t, scope_of(seen, "main"), Scope.Function)
+    testing.expect_value(t, scope_of(seen, "add"), Scope.Function)
+    testing.expect_value(t, scope_of(seen, "return"), Scope.Keyword)
+    testing.expect_value(t, scope_of(seen, "0x1F"), Scope.Number)
+    testing.expect_value(t, scope_of(seen, "2.5e3"), Scope.Number)
+    testing.expect_value(t, scope_of(seen, "'c'"), Scope.Character)
+    testing.expect_value(t, scope_of(seen, "// done"), Scope.Comment)
+    testing.expect_value(t, scope_of(seen, "helper"), Scope.Function)
+    testing.expect_value(t, scope_of(seen, "\\n"), Scope.Escape)
+    testing.expect_value(t, scope_of(seen, "+"), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "{"), Scope.Punctuation)
+    testing.expect_value(t, scope_of(seen, "x"), Scope.None)
+}
+
+@(test)
+test_block_comment_and_folds :: proc(t: ^testing.T) {
+    g := must_compile(t, c_def())
+    defer grammar_destroy(g)
+    src := "int a; /* one\ntwo\nthree */ int b;\nfn f() {\n  x;\n}\n"
+    doc: Doc
+    doc_init(&doc, g, src)
+    defer doc_destroy(&doc)
+    doc_lex_until(&doc, src, doc_line_count(&doc))
+    seen := make([dynamic]Seen, context.temp_allocator)
+    for tok in doc_tokens(&doc, 0, len(src), context.temp_allocator) {
+        append(&seen, Seen{src[tok.start:tok.end], tok.scope})
+    }
+    testing.expect_value(t, scope_of(seen[:], "/* one"), Scope.Comment)
+    testing.expect_value(t, scope_of(seen[:], "two"), Scope.Comment)
+    testing.expect_value(t, scope_of(seen[:], "three */"), Scope.Comment)
+    testing.expect_value(t, scope_of(seen[:], "b"), Scope.None)
+    testing.expect_value(t, doc.states[1].ctx != 0, true)
+    testing.expect_value(t, doc.states[3].ctx, u16(0))
+
+    folds := doc_folds(&doc, src, context.temp_allocator)
+    testing.expect_value(t, len(folds), 2)
+    if len(folds) == 2 {
+        testing.expect_value(t, folds[0], Fold{0, 2})
+        testing.expect_value(t, folds[1], Fold{3, 5})
+    }
+}
+
+@(test)
+test_raw_strings :: proc(t: ^testing.T) {
+    raws := [?]Raw_Def{
+        {start = "r", fill = "#", mid = "\"", close_start = "\""},
+        {start = "[", fill = "=", mid = "[", close_start = "]", close_end = "]"},
+        {start = "R\"", fill = "^( \\\\", mid = "(", close_start = ")", close_end = "\""},
+    }
+    g    := must_compile(t, {name = "raw", main = {raw = raws[:]}})
+    defer grammar_destroy(g)
+    src  := "r##\"a \"# b\"## x [==[ ]] ]=] ]==] y R\"tag(\n)\" still\n)tag\" z"
+    seen := lex_all(g, src)
+    testing.expect_value(t, scope_of(seen, "r##\"a \"# b\"##"), Scope.String)
+    testing.expect_value(t, scope_of(seen, "[==[ ]] ]=] ]==]"), Scope.String)
+    testing.expect_value(t, scope_of(seen, "R\"tag("), Scope.String)
+    testing.expect_value(t, scope_of(seen, ")\" still"), Scope.String)
+    testing.expect_value(t, scope_of(seen, ")tag\""), Scope.String)
+    testing.expect_value(t, scope_of(seen, "z"), Scope.None)
+}
+
+@(test)
+test_heredoc :: proc(t: ^testing.T) {
+    interps  := [?]Interpolate_Def{{open = "${", close = "}"}, {open = "$"}}
+    heredocs := [?]Heredoc_Def{{start = "<<", strip = "-", quotes = "'\"", interpolate = interps[:]}}
+    kws      := [?]string{"cat", "echo"}
+    kw       := [?]Keyword_Def{{scope = .Keyword, words = kws[:]}}
+    g        := must_compile(t, {name = "sh", main = {heredoc = heredocs[:], keywords = kw[:]}})
+    defer grammar_destroy(g)
+    src  := "cat <<-EOF\nhello $name ${x}\n\tEOF\necho <<'END'\nraw $no\nEND\necho"
+    seen := lex_all(g, src)
+    testing.expect_value(t, scope_of(seen, "<<-"), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "EOF"), Scope.Tag)
+    testing.expect_value(t, scope_of(seen, "hello "), Scope.String)
+    testing.expect_value(t, scope_of(seen, "$name"), Scope.Variable)
+    testing.expect_value(t, scope_of(seen, "${"), Scope.Punctuation)
+    testing.expect_value(t, scope_of(seen, "raw $no"), Scope.String)
+    testing.expect_value(t, scope_of(seen, "END"), Scope.Tag)
+    last := seen[len(seen) - 1]
+    testing.expect_value(t, last.text, "echo")
+    testing.expect_value(t, last.scope, Scope.Keyword)
+}
+
+@(test)
+test_nested_comments :: proc(t: ^testing.T) {
+    g := must_compile(t, {name = "n", main = {comments = {block = {"/*", "*/"}, nested = true}}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "/* a /* b */ c */ d")
+    testing.expect_value(t, scope_of(seen, "/* a /* b */ c */"), Scope.Comment)
+    testing.expect_value(t, scope_of(seen, "d"), Scope.None)
+}
+
+@(test)
+test_states_and_depth :: proc(t: ^testing.T) {
+    main_pats := [?]Pattern_Def{{match = `\[`, scope = .Keyword, push = "section", hook = -1}}
+    sec_pats  := [?]Pattern_Def{
+        {match = `\]`, scope = .Keyword, pop = true, hook = -1},
+        {match = `\[`, scope = .Keyword, push = "section", hook = -1},
+        {match = `\w+`, scope = .Heading, hook = -1},
+    }
+    states    := [?]State_Def{{name = "section", patterns = sec_pats[:]}}
+    g         := must_compile(t, {name = "ini", main = {patterns = main_pats[:]}, states = states[:]})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "[core] key")
+    testing.expect_value(t, scope_of(seen, "core"), Scope.Heading)
+    testing.expect_value(t, scope_of(seen, "key"), Scope.None)
+
+    // A push past the cap is ignored; the stack stays usable.
+    deep := strings.repeat("[", MAX_DEPTH + 4, context.temp_allocator)
+    seen = lex_all(g, fmt.tprintf("%s x", deep))
+    testing.expect_value(t, scope_of(seen, "x"), Scope.Heading)
+
+    bad       := [?]Pattern_Def{{match = `x`, push = "nowhere", hook = -1}}
+    _, err    := compile({name = "bad", main = {patterns = bad[:]}})
+    e, failed := err.?
+    testing.expect(t, failed, "an unknown state is an error")
+    if failed {
+        compile_error_destroy(e)
+    }
+}
+
+@(test)
+test_case_insensitive :: proc(t: ^testing.T) {
+    words := [?]string{"SELECT", "from"}
+    kw    := [?]Keyword_Def{{scope = .Keyword, words = words[:]}}
+    g     := must_compile(t, {name = "sql", main = {keywords = kw[:], case_insensitive = true}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "select x FROM y")
+    testing.expect_value(t, scope_of(seen, "select"), Scope.Keyword)
+    testing.expect_value(t, scope_of(seen, "FROM"), Scope.Keyword)
+}
+
+@(test)
+test_dfa_against_regex :: proc(t: ^testing.T) {
+    Case :: struct {
+        pattern: string,
+        input:   string,
+    }
+    cases := [?]Case{
+        {`ab+c`, "abbbc rest"},
+        {`[a-c]+`, "abcabd"},
+        {`x?y*z`, "yyyz"},
+        {`(foo|foobar)baz`, "foobarbaz!"},
+        {`\d{2,3}`, "12345"},
+        {`[^"]*`, `abc"d`},
+        {`a.c`, "abc"},
+        {`\w+`, "héllo world"},
+        {`(ab){2}`, "ababab"},
+    }
+    for c in cases {
+        d: Dfa
+        dfa_init(&d)
+        defer dfa_destroy(&d)
+        if e, bad := dfa_add(&d, c.pattern, 0).?; bad {
+            testing.expectf(t, false, "%s: %s", c.pattern, e.message)
+            delete(e.message)
+            continue
+        }
+        end, _, ok := dfa_match(&d, c.input, 0, true)
+        re, rerr   := regex.create(fmt.tprintf("^(?:%s)", c.pattern), {.Unicode})
+        testing.expect(t, rerr == nil)
+        defer regex.destroy_regex(re)
+        cap, matched := regex.match(re, c.input, context.temp_allocator)
+        testing.expectf(t, ok == matched, "%s on %q: dfa %v, regex %v", c.pattern, c.input, ok, matched)
+        // The DFA takes the longest match; the VM may stop at an earlier one.
+        if ok && matched {
+            testing.expectf(t, end >= cap.pos[0][1], "%s on %q: dfa end %d, regex end %d", c.pattern, c.input, end, cap.pos[0][1])
+        }
+    }
+
+    d: Dfa
+    dfa_init(&d)
+    defer dfa_destroy(&d)
+    e, bad := dfa_add(&d, `ab(c`, 0).?
+    testing.expect(t, bad, "an unclosed group is an error")
+    if bad {
+        testing.expect(t, e.offset > 0, "the error names an offset")
+        delete(e.message)
+    }
+    e2, bad2 := dfa_add(&d, `a*?b`, 1).?
+    testing.expect(t, bad2, "a non-greedy repeat is an error")
+    if bad2 {
+        delete(e2.message)
+    }
+}
+
+@(test)
+test_anchors :: proc(t: ^testing.T) {
+    pats := [?]Pattern_Def{{match = `\bif\b`, scope = .Keyword, hook = -1}, {match = `;.*$`, scope = .Comment, hook = -1}}
+    g    := must_compile(t, {name = "a", main = {patterns = pats[:]}})
+    defer grammar_destroy(g)
+    seen  := lex_all(g, "if iffy xif ; rest")
+    count := 0
+    for s in seen {
+        if s.scope == .Keyword {
+            count += 1
+            testing.expect_value(t, s.text, "if")
+        }
+    }
+    testing.expect_value(t, count, 1)
+    testing.expect_value(t, scope_of(seen, "; rest"), Scope.Comment)
+}
+
+@(private = "file")
+same_tokens :: proc(t: ^testing.T, doc: ^Doc, src: string, loc := #caller_location) {
+    fresh: Doc
+    doc_init(&fresh, doc.grammar, src)
+    defer doc_destroy(&fresh)
+    doc_lex_until(&fresh, src, doc_line_count(&fresh))
+    doc_lex_until(doc, src, doc_line_count(doc))
+    a := doc_tokens(doc, 0, len(src), context.temp_allocator)
+    b := doc_tokens(&fresh, 0, len(src), context.temp_allocator)
+    testing.expectf(t, len(a) == len(b), "token count %d, fresh %d", len(a), len(b), loc = loc)
+    for i in 0 ..< min(len(a), len(b)) {
+        if a[i] != b[i] {
+            testing.expectf(t, false, "token %d: %v, fresh %v", i, a[i], b[i], loc = loc)
+            break
+        }
+    }
+    testing.expect_value(t, len(doc.states), len(fresh.states), loc = loc)
+    for i in 0 ..< min(len(doc.states), len(fresh.states)) {
+        if doc.states[i] != fresh.states[i] {
+            testing.expectf(t, false, "state %d differs", i, loc = loc)
+            break
+        }
+    }
+}
+
+// Replaces [start, end) of src with text and returns the new source.
+@(private = "file")
+splice :: proc(src: string, start, end: int, text: string) -> string {
+    return strings.concatenate({src[:start], text, src[end:]}, context.temp_allocator)
+}
+
+@(test)
+test_incremental :: proc(t: ^testing.T) {
+    g := must_compile(t, c_def())
+    defer grammar_destroy(g)
+    b := strings.builder_make(context.temp_allocator)
+    for i in 0 ..< 200 {
+        fmt.sbprintf(&b, "int v%d = f(%d); // c\n", i, i)
+    }
+    src := strings.to_string(b)
+    doc: Doc
+    doc_init(&doc, g, src)
+    defer doc_destroy(&doc)
+    doc_lex_until(&doc, src, doc_line_count(&doc))
+
+    // A typed character re-lexes one line and keeps the rest.
+    at   := strings.index(src, "v100")
+    next := splice(src, at, at, "x")
+    doc_edit(&doc, next, at, at, at + 1)
+    testing.expect(t, doc_done(&doc), "a one-line edit converges and keeps every line")
+    same_tokens(t, &doc, next)
+    src = next
+
+    // A typed "/*" changes the state to the end: the lexed prefix stops at relex_to.
+    at = strings.index(src, "int v10 ")
+    next = splice(src, at, at, "/*")
+    doc_edit(&doc, next, at, at, at + 2, relex_to = 20)
+    testing.expect(t, doc_valid(&doc) <= 22, "the lex stops past relex_to")
+    same_tokens(t, &doc, next)
+    src = next
+
+    // Closing it again, and a newline insert and a line join.
+    at = strings.index(src, "v150")
+    next = splice(src, at, at, "*/")
+    doc_edit(&doc, next, at, at, at + 2)
+    same_tokens(t, &doc, next)
+    src = next
+
+    at = strings.index(src, "v50")
+    next = splice(src, at, at, "\n\n")
+    doc_edit(&doc, next, at, at, at + 2)
+    same_tokens(t, &doc, next)
+    src = next
+
+    at = strings.index(src, "v60") - 1
+    nl := strings.last_index_byte(src[:at], '\n')
+    next = splice(src, nl, nl + 1, "")
+    doc_edit(&doc, next, nl, nl + 1, nl)
+    same_tokens(t, &doc, next)
+}
+
+@(test)
+test_interpolation :: proc(t: ^testing.T) {
+    interps := [?]Interpolate_Def{{open = "$(", close = ")"}, {open = "$"}}
+    strs    := [?]String_Def{{open = "\"", escape = "\\", multiline = true, interpolate = interps[:]}}
+    kws     := [?]string{"echo"}
+    kw      := [?]Keyword_Def{{scope = .Keyword, words = kws[:]}}
+    g       := must_compile(t, {name = "sh", main = {strings = strs[:], keywords = kw[:]}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "\"a $(echo \"in\") $v b\" echo")
+    testing.expect_value(t, scope_of(seen, "\"a "), Scope.String)
+    testing.expect_value(t, scope_of(seen, "$("), Scope.Punctuation)
+    testing.expect_value(t, scope_of(seen, "\"in\""), Scope.String)
+    testing.expect_value(t, scope_of(seen, "$v"), Scope.Variable)
+    testing.expect_value(t, scope_of(seen, " b\""), Scope.String)
+    last := seen[len(seen) - 1]
+    testing.expect_value(t, last.scope, Scope.Keyword)
+}
+
+@(test)
+test_indent_folds :: proc(t: ^testing.T) {
+    g := must_compile(t, {name = "py", main = {indent_blocks = true}})
+    defer grammar_destroy(g)
+    src := "def f():\n    a\n\n    b\nc\n"
+    doc: Doc
+    doc_init(&doc, g, src)
+    defer doc_destroy(&doc)
+    doc_lex_until(&doc, src, doc_line_count(&doc))
+    folds := doc_folds(&doc, src, context.temp_allocator)
+    testing.expect_value(t, len(folds), 1)
+    if len(folds) == 1 {
+        testing.expect_value(t, folds[0], Fold{0, 3})
+    }
+}
+
+@(private = "file")
+test_hook :: proc(data: rawptr, hook: int, src: string, pos: int, state: u16) -> (end: int, scope: Scope, new_state: u16, ok: bool) {
+    return pos + 3, .Attribute, state + 1, true
+}
+
+@(test)
+test_hook_token :: proc(t: ^testing.T) {
+    pats := [?]Pattern_Def{{match = `@`, hook = 7}}
+    g    := must_compile(t, {name = "h", main = {patterns = pats[:]}})
+    defer grammar_destroy(g)
+    testing.expect(t, grammar_has_hook(g))
+    src := "x @abc y"
+    doc: Doc
+    doc_init(&doc, g, src)
+    defer doc_destroy(&doc)
+    doc.hook = test_hook
+    doc_lex_until(&doc, src, 1)
+    toks := doc_tokens(&doc, 0, len(src), context.temp_allocator)
+    testing.expect_value(t, len(toks), 1)
+    if len(toks) == 1 {
+        testing.expect_value(t, src[toks[0].start:toks[0].end], "@ab")
+        testing.expect_value(t, toks[0].scope, Scope.Attribute)
+    }
+    testing.expect_value(t, doc.states[1].delim, u16(1))
+}
