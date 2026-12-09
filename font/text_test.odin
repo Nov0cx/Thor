@@ -404,6 +404,14 @@ check_full_async_load :: proc(t: ^testing.T) {
     testing.expect(t, odin_found, "odin icon missing from icon map")
     testing.expect_value(t, odin_codepoint, rune(0xE900))
 
+    seam_codepoint, seam_found := icon_codepoint("seam")
+    testing.expect(t, seam_found, "seam icon missing from icon map")
+    testing.expect_value(t, seam_codepoint, rune(0xE900))
+
+    smi_codepoint, smi_found := icon_codepoint("seam-interface")
+    testing.expect(t, smi_found, "seam-interface icon missing from icon map")
+    testing.expect_value(t, smi_codepoint, rune(0xE901))
+
     // Both "icons" (tabler) and "material" claim pack_group "primary", so
     // exactly one must win as the default and be switchable at runtime.
     labels, names := icon_pack_choices("primary")

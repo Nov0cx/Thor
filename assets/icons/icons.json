@@ -6604,6 +6604,17 @@
                 "odin": "\ue900"
             }
         },
+        "seam": {
+            "font": "seam/SeamIcon-Regular.ttf",
+            "preload": [
+                "seam",
+                "seam-interface"
+            ],
+            "icons": {
+                "seam": "\ue900",
+                "seam-interface": "\ue901"
+            }
+        },
         "mdi": {
             "font": "mdi/materialdesignicons-webfont.ttf",
             "label": "Material Design Icons",

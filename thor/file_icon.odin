@@ -116,6 +116,8 @@ file_vendor_color :: proc(name: string) -> (ui.Color, bool) {
         return ui.Color{240, 80, 50, 255}, true
     case ".odin":
         return ui.Color{104, 172, 227, 255}, true
+    case ".sm", ".smi":
+        return ui.Color{46, 196, 182, 255}, true
     }
     return {}, false
 }
@@ -129,8 +131,8 @@ thor_file_icon_tint :: proc(name: string, fallback: ui.Color) -> ui.Color {
     return fallback
 }
 
-// Language files get a `filetype-` glyph from the active file icon pack; `.odin`
-// has no glyph in either pack, so it keeps its own family, and everything else
+// Language files get a `filetype-` glyph from the active file icon pack; `.odin`,
+// `.sm` and `.smi` have no glyph in either pack, so they keep their own families, and everything else
 // falls back to the generic file icons of the primary pack.
 thor_file_icon :: proc(name: string) -> string {
     switch name {
@@ -236,6 +238,10 @@ thor_file_icon :: proc(name: string) -> string {
         return "filetype-git"
     case ".odin":
         return "odin"
+    case ".sm":
+        return "seam"
+    case ".smi":
+        return "seam-interface"
     case ".asm", ".s", ".sql", ".bat", ".slang", ".slangh":
         return "file-code"
     case ".txt", ".toml", ".ini", ".cfg", ".log":
