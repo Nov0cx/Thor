@@ -119,7 +119,7 @@ The semantic tokens of the analyzers and of LSP servers use the same set
 | `ident` | Byte classes of the first and the next bytes of an identifier. Non-ASCII bytes are identifier bytes when `unicode = true`. |
 | `keywords` | Scope → word list. An identifier in a list gets that scope. `case_insensitive = true` folds ASCII case. |
 | `numbers` | A preset (`c`, `rust`, `python`, `go`, `odin`, `lua`, `json`) or a table: `hex`, `bin`, `oct`, `float`, `exponent`, `separator`, `suffixes`. |
-| `strings` | Delimited spans: `open` (or entry `[1]`), `close` (default: same as `open`), `escape`, `multiline`, `scope` (default `string`), `interpolate` (see injections). A one-byte `escape` also takes the next character, and `\` takes the digits of `\x41`, `\u00e9`, `\U0001F600` and `\101` and the braces of `\u{…}` and `\N{…}`; a longer one stands alone, so `escape = "''"` reads Pascal `'it''s'` and C# `@"a""b"`. |
+| `strings` | Delimited spans: `open` (or entry `[1]`), `close` (default: same as `open`), `escape`, `multiline`, `scope` (default `string`), `interpolate` (see injections). A one-byte `escape` also takes the next character, and `\` takes the digits of `\x41`, `\u00e9`, `\U0001F600` and `\101` and the braces of `\u{…}` and `\N{…}`; a longer one stands alone, so `escape = "''"` reads Pascal `'it''s'` and C# `@"a""b"`. `skip = "\\"` keeps the next character in the string with no escape token (a Python raw string `r'''`). |
 | `raw` | Tagged delimiters: `start`, a run of `fill` bytes (the tag; a byte-class body, `"^("` is any byte but `(`), then `mid`. The span ends at `close_start`, the same tag, then `close_end`. Rust `r#"…"#` is `{ start = "r", fill = "#", mid = '"', close_start = '"' }`; Lua `[==[…]==]` is `{ start = "[", fill = "=", mid = "[", close_start = "]", close_end = "]" }`. The tag is stored in the checkpoint. |
 | `heredoc` | `{ start = "<<", strip = "-", quotes = [['"]] }`: the word after `start` (after an optional `strip` byte and quotes) ends the span on a later line. `strip` is a set of bytes (`"-~"`), and one of them allows an indented end tag. `indent = true` always allows it. `trailing = true` lets code follow the end tag on its line (Jai and Seam `#string END;`). A quoted tag turns off `interpolate`. The tag is stored in the checkpoint. |
 | `comments` | `line` (one or a list), `doc` (line openers with the `doc` scope, `"///"`), `block` (`{ open, close }`, `nested = true`). A second block form is a `strings` entry with `scope = "comment"`. |
@@ -312,7 +312,10 @@ strings = { { "`", interpolate = { { open = "${", close = "}", language = "self"
 ```
 
 `interpolate` is a list. An entry with no `close` (`{ open = "$" }`) takes one
-identifier after `open` as a `variable`, as `$name` in a shell string. The
+identifier after `open` as a `variable`, as `$name` in a shell string. A
+bracket opened inside an interpolation nests, so its close does not end it.
+`format = ":"` makes that byte, outside brackets, start a format spec that runs
+to `close` as a string (Python `f'{x:#x}'`). The
 embedded grammar lexes the range, and its id goes in `Line_State.embed`. Every registered grammar can be embedded, not only the
 compiled-in ones. Injections are one level deep, as now.
 

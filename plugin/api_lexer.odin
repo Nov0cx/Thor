@@ -181,7 +181,12 @@ read_interps :: proc(r: ^Lexer_Reader, t: c.int) -> []lexer.Interpolate_Def {
     it  := lua.gettop(L)
     out := make([dynamic]lexer.Interpolate_Def, context.temp_allocator)
     one :: proc(r: ^Lexer_Reader, t: c.int) -> lexer.Interpolate_Def {
-        return {open = get_string(r.L, t, "open"), close = get_string(r.L, t, "close"), language = get_string(r.L, t, "language")}
+        return {
+            open = get_string(r.L, t, "open"),
+            close = get_string(r.L, t, "close"),
+            language = get_string(r.L, t, "language"),
+            format = get_string(r.L, t, "format"),
+        }
     }
     // A single { open, close } or a list of them.
     get(L, it, "open")
@@ -266,6 +271,7 @@ read_string_def :: proc(r: ^Lexer_Reader, e: c.int, out: rawptr) {
         open = get_string(L, e, "open"),
         close = get_string(L, e, "close"),
         escape = get_string(L, e, "escape"),
+        skip = get_string(L, e, "skip"),
         multiline = get_bool(L, e, "multiline"),
     }
     if s.open == "" {

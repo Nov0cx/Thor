@@ -73,6 +73,7 @@ Span_Rule :: struct {
     open:      string, // owned; the raw start or the heredoc start
     close:     string, // owned
     escape:    string, // owned
+    skip:      u8,     // 0 for none
     multiline: bool,
     nested:    bool,
     scope:     Scope,
@@ -88,10 +89,11 @@ Span_Rule :: struct {
 
 @(private)
 Interp_Rule :: struct {
-    open:  string, // owned
-    close: string, // owned; "" takes one word
-    lang:  string, // owned; "" for the grammar itself
-    span:  int,
+    open:   string, // owned
+    close:  string, // owned; "" takes one word
+    lang:   string, // owned; "" for the grammar itself
+    span:   int,
+    format: u8, // 0 for none
 }
 
 @(private)
@@ -421,6 +423,7 @@ compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Er
             open = strings.clone(s.open),
             close = strings.clone(s.close != "" ? s.close : s.open),
             escape = strings.clone(s.escape),
+            skip = len(s.skip) == 1 ? s.skip[0] : 0,
             multiline = s.multiline,
             scope = s.scope != .None ? s.scope : .String,
         }
@@ -637,7 +640,8 @@ add_interps :: proc(g: ^Grammar, span: int, defs: []Interpolate_Def) -> Maybe(Co
             return Compile_Error{fmt.aprintf("more than %d interpolations", MAX_SPANS), 0}
         }
         lang := d.language == "self" ? "" : d.language
-        append(&g.interps, Interp_Rule{open = strings.clone(d.open), close = strings.clone(d.close), lang = strings.clone(lang), span = span})
+        format: u8 = len(d.format) == 1 ? d.format[0] : 0
+        append(&g.interps, Interp_Rule{open = strings.clone(d.open), close = strings.clone(d.close), lang = strings.clone(lang), span = span, format = format})
         // Longest opener first, so "${" wins over "$".
         list := &g.spans[span].interps
         append(list, len(g.interps) - 1)

@@ -249,10 +249,20 @@ scan_interp :: proc(sc: ^Scan, i: int) {
     if sc.pos >= sc.seg_end {
         return
     }
-    top := top_frame(sc)
+    top    := top_frame(sc)
+    nested := sc.stack.n > 1 && sc.stack.f[sc.stack.n - 2] == top
+    if rule.format != 0 && src[sc.pos] == rule.format && !nested {
+        end := sc.seg_end
+        if k := strings.index(src[sc.pos:sc.seg_end], rule.close); rule.close != "" && k >= 0 {
+            end = sc.pos + k
+        }
+        emit(sc, sc.pos, end, .String)
+        sc.pos = end
+        return
+    }
     if strings.has_prefix(src[sc.pos:sc.seg_end], rule.close) {
         // A frame of the same interpolation below is a bracket opened inside it.
-        if sc.stack.n > 1 && sc.stack.f[sc.stack.n - 2] == top {
+        if nested {
             emit(sc, sc.pos, sc.pos + len(rule.close), .Punctuation, {.Close})
             sc.pos += len(rule.close)
             pop_frame(sc)
@@ -266,23 +276,17 @@ scan_interp :: proc(sc: ^Scan, i: int) {
     }
     start := sc.pos
     scan_token(sc, &sc.g.states[0])
-    if len(rule.close) == 1 && sc.pos == start + 1 && src[start] == opening_bracket(rule.close[0]) {
+    if sc.pos != start + 1 {
+        return
+    }
+    switch src[start] {
+    case '(', '[', '{':
         push_frame(sc, top)
+    case ')', ']', '}':
+        if nested {
+            pop_frame(sc)
+        }
     }
-}
-
-// The opening bracket of a closing one, 0 for another byte.
-@(private)
-opening_bracket :: proc(close: u8) -> u8 {
-    switch close {
-    case '}':
-        return '{'
-    case ')':
-        return '('
-    case ']':
-        return '['
-    }
-    return 0
 }
 
 // Finds the first of three bytes; 0 matches nothing for `b` and `c`.
@@ -412,7 +416,7 @@ scan_span :: proc(sc: ^Scan, k: int) {
         if len(rule.interps) > 0 {
             interp_first = g.interps[rule.interps[0]].open[0]
         }
-        esc_first: u8 = 0
+        esc_first: u8 = rule.skip
         if rule.escape != "" {
             esc_first = rule.escape[0]
         }
@@ -424,6 +428,14 @@ scan_span :: proc(sc: ^Scan, k: int) {
             }
             j    := i + off
             rest := src[j:sc.seg_end]
+            if rule.skip != 0 && rule.escape == "" && src[j] == rule.skip {
+                i = j + 1
+                if i < sc.seg_end {
+                    _, size := utf8.decode_rune(src[i:sc.seg_end])
+                    i += max(size, 1)
+                }
+                continue
+            }
             if rule.escape != "" && strings.has_prefix(rest, rule.escape) {
                 emit(sc, sc.piece, j, rule.scope)
                 e := j + len(rule.escape)

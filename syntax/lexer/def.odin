@@ -57,12 +57,14 @@ Interpolate_Def :: struct {
     open:     string,
     close:    string,
     language: string, // "self" (the default) or another lexer language
+    format:   string, // one byte that starts a format spec up to `close`, outside brackets: Python `{x:#x}`
 }
 
 String_Def :: struct {
     open:        string,
     close:       string, // defaults to `open`
     escape:      string, // one byte escapes the next character; a longer escape stands alone
+    skip:        string, // one byte that keeps the next character in the string, with no escape token
     multiline:   bool,
     scope:       Scope, // defaults to .String
     interpolate: []Interpolate_Def,
