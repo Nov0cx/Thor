@@ -138,6 +138,14 @@ A `patterns` entry handles a token that the primitives do not describe:
 With `lookahead = true` (captures only) the token ends after the last capture,
 and the rest of the match is lexed again: `([A-Za-z_]\w*)\s*::\s*\(` marks a
 procedure name and leaves `::` and `(` to the operators and brackets.
+With `relex = true` (captures only) every byte of the match outside the
+captures is lexed by the primitives of the state, so a bracket there still
+opens or closes a node: `cast\s*\(\s*\*?([A-Za-z_]\w*)` marks a type and
+leaves `cast`, `(` and `*` to the keywords, brackets and operators. Patterns run
+in that text too, except at the match start, where the rule itself matches a
+prefix again. Openers (strings, comments) do not. A capture with the scope `""`
+is lexed the same way. A capture keeps its group number when an optional group
+before it does not match. A pattern holds at most nine groups.
 The syntax is the `core:text/regex` syntax without backreferences,
 lookaround and non-greedy repeats, so every pattern compiles to a DFA (see
 below). The longest match wins, and the earliest rule wins a tie. `^`, `$` and
@@ -197,6 +205,9 @@ a `Grammar` that `syntax` owns:
 - **Pattern DFA:** the patterns of one state merged into one automaton, in rule
   order. It is built lazily (states cached on demand), with a memory cap for
   each grammar. Past the cap the cache is cleared and built again.
+- **Capture cache:** the group positions of a pattern with captures, keyed by
+  the rule and the matched text (up to 248 bytes), since the same text repeats
+  through a file. Past 4096 entries it is cleared.
 
 The compiled grammar holds no Lua references except the hook ids. A plugin
 reload compiles it again.

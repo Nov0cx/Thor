@@ -311,7 +311,7 @@ thor.register_language {
 | `operators`, `brackets` | matched longest first |
 | `calls`, `declares` | an identifier before `(` (or `{ next = "!" }`), the identifier after a keyword |
 | `indent_blocks` | `true` folds by indentation (Python, YAML) |
-| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states; `lookahead = true` ends the token after the last capture |
+| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states; `lookahead = true` ends the token after the last capture; `relex = true` lexes the match outside the captures as usual |
 | `states` | name → a table of the same keys; `inherit = true` takes the main rules too |
 
 A pattern is a `core:text/regex` expression with no backreferences, lookaround
@@ -320,7 +320,10 @@ longest match wins. A string, comment or heredoc opener at least as long as the
 match wins over it, and so does a keyword when the match is exactly that word.
 A pattern with no `scope` consumes its match as plain text. With `lookahead =
 true`, `([A-Za-z_]\w*)\s*::\s*\(` colors the name and leaves `::` and `(` to
-the operators and brackets. Write patterns as `[=[ … ]=]` long strings,
+the operators and brackets. With `relex = true`, `cast\s*\(\s*([A-Za-z_]\w*)`
+colors the type and leaves `cast` and `(` to the keywords and brackets, so the
+bracket still pairs; patterns other than the rule itself run there too. A
+pattern holds at most nine capture groups. Write patterns as `[=[ … ]=]` long strings,
 since a bracket class ends a plain `[[ … ]]` early.
 
 `interpolate` is a list of `{ open, close, language }`. An entry with no `close`

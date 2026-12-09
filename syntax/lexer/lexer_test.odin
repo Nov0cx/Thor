@@ -263,6 +263,75 @@ test_pattern_lookahead :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_pattern_relex :: proc(t: ^testing.T) {
+    caps     := [?]Scope{.Type, .Type}
+    hash     := [?]Scope{.Type}
+    patterns := [?]Pattern_Def{
+        {match = `cast\s*\(\s*\*?(\w+)`, captures = caps[:1], relex = true, hook = -1},
+        {match = `->\s*(\w+)(?:\s*,\s*(\w+))?`, captures = caps[:], relex = true, hook = -1},
+        {match = `#\w+`, scope = .Preproc, hook = -1},
+        {match = `@\s*#\w+\s+(\w+)`, captures = hash[:], relex = true, hook = -1},
+        {match = `(\w+)?!`, captures = hash[:], relex = true, hook = -1},
+    }
+    kws      := [?]Keyword_Def{{scope = .Keyword, words = {"cast"}}}
+    ops      := [?]string{"->", "*", ",", "!", "@"}
+    brackets := [?][2]string{{"(", ")"}}
+    g        := must_compile(t, {name = "rx", main = {keywords = kws[:], patterns = patterns[:], operators = ops[:], brackets = brackets[:]}})
+    defer grammar_destroy(g)
+
+    seen := lex_all(g, "cast(*Foo) -> A, B @ #type C !")
+    testing.expect_value(t, scope_of(seen, "cast"), Scope.Keyword)
+    testing.expect_value(t, scope_of(seen, "("), Scope.Punctuation)
+    testing.expect_value(t, scope_of(seen, "*"), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "Foo"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, ")"), Scope.Punctuation)
+    testing.expect_value(t, scope_of(seen, "->"), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "A"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, ","), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "B"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "@"), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "#type"), Scope.Preproc)
+    testing.expect_value(t, scope_of(seen, "C"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "!"), Scope.Operator)
+
+    src := "cast(Foo\n)\n"
+    doc: Doc
+    doc_init(&doc, g, src)
+    defer doc_destroy(&doc)
+    doc_lex_until(&doc, src, doc_line_count(&doc))
+    folds := doc_folds(&doc, src, context.temp_allocator)
+    testing.expect_value(t, len(folds), 1)
+
+    bad       := [?]Pattern_Def{{match = `x`, relex = true, hook = -1}}
+    _, err    := compile({name = "bad", main = {patterns = bad[:]}})
+    e, failed := err.?
+    testing.expect(t, failed, "relex without captures compiles")
+    if failed {
+        compile_error_destroy(e)
+    }
+}
+
+@(test)
+test_capture_after_unmatched_group :: proc(t: ^testing.T) {
+    caps     := [?]Scope{.Keyword, .Type}
+    patterns := [?]Pattern_Def{
+        {match = `(let\s+)?(\w+)!`, captures = caps[:], hook = -1},
+        {match = `<(pub\s+)?(\w+)>`, captures = caps[:], relex = true, hook = -1},
+    }
+    g        := must_compile(t, {name = "cap", main = {patterns = patterns[:]}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "x! let y! <z> <pub w>")
+    testing.expect_value(t, scope_of(seen, "x"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "y"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "z"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "w"), Scope.Type)
+    // Twice, so the second pass reads the capture cache.
+    again := lex_all(g, "x! <z>")
+    testing.expect_value(t, scope_of(again, "x"), Scope.Type)
+    testing.expect_value(t, scope_of(again, "z"), Scope.Type)
+}
+
+@(test)
 test_nested_comments :: proc(t: ^testing.T) {
     g := must_compile(t, {name = "n", main = {comments = {block = {"/*", "*/"}, nested = true}}})
     defer grammar_destroy(g)

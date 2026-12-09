@@ -1,5 +1,6 @@
 package lexer
 
+import "base:runtime"
 import "core:fmt"
 import "core:slice"
 import "core:strings"
@@ -7,10 +8,14 @@ import "core:sync"
 import "core:text/regex"
 
 // The deepest state stack; a deeper push is ignored.
-MAX_DEPTH  :: 15
+MAX_DEPTH           :: 15
+// The capture groups of a pattern, as `core:text/regex` allows them.
+MAX_CAPTURES        :: 9
+// The capture cache of one grammar is cleared when it holds this many entries.
+MAX_CACHED_CAPTURES :: 4096
 // States and spans of one grammar; a frame byte holds either index.
-MAX_STATES :: 64
-MAX_SPANS  :: 64
+MAX_STATES          :: 64
+MAX_SPANS           :: 64
 
 @(private)
 FRAME_SPAN :: 64
@@ -120,6 +125,7 @@ Pattern_Rule :: struct {
     regex:     regex.Regular_Expression,
     has_regex: bool,
     lookahead: bool,
+    relex:     bool,
 }
 
 @(private)
@@ -168,6 +174,15 @@ Grammar :: struct {
     delims:        [dynamic]string, // owned
     delim_ids:     map[string]u16,
     depth_warned:  bool,
+    allocator:     runtime.Allocator,
+    cap_mutex:     sync.Mutex,
+    cap_cache:     map[string]Capture_Entry, // keys owned: rule address, then the matched text
+}
+
+// The capture positions of a pattern rule over one matched text, by group; -1 when a group is unmatched.
+Capture_Entry :: struct {
+    pos:     [MAX_CAPTURES][2]i32,
+    matched: bool,
 }
 
 Compile_Error :: struct {
@@ -190,6 +205,8 @@ compile :: proc(def: Grammar_Def) -> (g: ^Grammar, err: Maybe(Compile_Error)) {
     g.stack_ids = make(map[Stack]u16)
     g.delims = make([dynamic]string)
     g.delim_ids = make(map[string]u16)
+    g.allocator = context.allocator
+    g.cap_cache = make(map[string]Capture_Entry)
     // Stack id 0 is the main state alone, so a zero checkpoint is the file start.
     main_stack := Stack{n = 1}
     append(&g.stacks, main_stack)
@@ -577,7 +594,11 @@ pattern_rule :: proc(g: ^Grammar, state: string, p: Pattern_Def) -> (rule: Patte
     if p.lookahead && len(p.captures) == 0 {
         return {}, Compile_Error{fmt.aprintf("state %q: pattern %q: `lookahead` needs `captures`", state, p.match), 0}
     }
+    if p.relex && len(p.captures) == 0 {
+        return {}, Compile_Error{fmt.aprintf("state %q: pattern %q: `relex` needs `captures`", state, p.match), 0}
+    }
     rule.lookahead = p.lookahead
+    rule.relex = p.relex
     if len(p.captures) > 0 {
         re, rerr := regex.create(escape_hashes(p.match, context.temp_allocator), {.Unicode})
         if rerr != nil {
@@ -713,6 +734,10 @@ grammar_destroy :: proc(g: ^Grammar) {
     }
     delete(g.delims)
     delete(g.delim_ids)
+    for k in g.cap_cache {
+        delete(k, g.allocator)
+    }
+    delete(g.cap_cache)
     delete(g.name)
     free(g)
 }

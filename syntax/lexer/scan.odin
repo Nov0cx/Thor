@@ -4,7 +4,9 @@ import "base:intrinsics"
 import "core:log"
 import "core:simd"
 import "core:strings"
-import "core:text/regex"
+import "core:sync"
+import regex_common "core:text/regex/common"
+import "core:text/regex/virtual_machine"
 import "core:unicode/utf8"
 
 // Runs a Lua hook for one token: the token end, its scope and the new hook state.
@@ -37,6 +39,8 @@ Scan :: struct {
     pending:    int,  // a heredoc that begins on the next line, -1 for none
     pend_delim: u16,
     pend_tok:   int,
+    gap:        bool, // lexing the part of a `relex` match outside its captures: no openers
+    no_pattern: int,  // the position where patterns are skipped, -1 for none
 }
 
 // Lexes the line [start, end) of `lx.src`, `end` before its newline, from the
@@ -62,6 +66,7 @@ lex_range :: proc(g: ^Grammar, lx: ^Lex, ls, le, seg_start, seg_end: int, in_sta
         open_tok = -1,
         pending = -1,
         pend_tok = -1,
+        no_pattern = -1,
     }
     if sc.stack.n == 0 {
         sc.stack.n = 1
@@ -552,18 +557,33 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
             emit(sc, start, e, scope)
             sc.delim = ns
         }
-    } else if rule.has_regex {
-        cap, matched := regex.match(rule.regex, src[start:end], context.temp_allocator)
-        if matched {
-            last := 0
-            for i in 1 ..< len(cap.pos) {
-                if i - 1 >= len(rule.captures) {
-                    break
+    } else if rule.has_regex && rule.relex {
+        if cap := rule_captures(sc.g, rule, src[start:end]); cap.matched {
+            cur := start
+            for i in 0 ..< min(len(rule.captures), MAX_CAPTURES) {
+                if cap.pos[i][0] < 0 {
+                    continue
                 }
+                cs, ce := start + int(cap.pos[i][0]), start + int(cap.pos[i][1])
+                if ce <= cs || cs < cur || rule.captures[i] == .None {
+                    continue
+                }
+                relex_gap(sc, cur, cs, start)
+                emit(sc, cs, ce, rule.captures[i])
+                cur = ce
+            }
+            relex_gap(sc, cur, end, start)
+        } else {
+            emit(sc, start, end, rule.scope)
+        }
+    } else if rule.has_regex {
+        if cap := rule_captures(sc.g, rule, src[start:end]); cap.matched {
+            last := 0
+            for i in 0 ..< min(len(rule.captures), MAX_CAPTURES) {
                 p := cap.pos[i]
                 if p[1] > p[0] {
-                    emit(sc, start + p[0], start + p[1], rule.captures[i - 1])
-                    last = max(last, p[1])
+                    emit(sc, start + int(p[0]), start + int(p[1]), rule.captures[i])
+                    last = max(last, int(p[1]))
                 }
             }
             if rule.lookahead && last > 0 {
@@ -588,6 +608,86 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
     }
 }
 
+// The capture positions of `rule` over `text`, relative to its start. A text of
+// at most 248 bytes is cached in the grammar, since most matches repeat.
+@(private)
+rule_captures :: proc(g: ^Grammar, rule: ^Pattern_Rule, text: string) -> (e: Capture_Entry) {
+    buf: [256]u8
+    key := ""
+    if len(text) + size_of(uintptr) <= len(buf) {
+        addr := uintptr(rule)
+        intrinsics.mem_copy_non_overlapping(&buf[0], &addr, size_of(addr))
+        copy(buf[size_of(addr):], text)
+        key = string(buf[:size_of(addr) + len(text)])
+        sync.mutex_lock(&g.cap_mutex)
+        hit, ok := g.cap_cache[key]
+        sync.mutex_unlock(&g.cap_mutex)
+        if ok {
+            return hit
+        }
+    }
+    for &p in e.pos {
+        p = {-1, -1}
+    }
+    vm := virtual_machine.create(rule.regex.program, text, context.temp_allocator)
+    vm.class_data = rule.regex.class_data
+    saved: ^[2 * regex_common.MAX_CAPTURE_GROUPS]int
+    {
+        context.allocator = context.temp_allocator
+        if .Unicode in rule.regex.flags {
+            saved, e.matched = virtual_machine.run(&vm, true)
+        } else {
+            saved, e.matched = virtual_machine.run(&vm, false)
+        }
+    }
+    if e.matched && saved != nil {
+        for i in 0 ..< MAX_CAPTURES {
+            a, b := saved[2 * (i + 1)], saved[2 * (i + 1) + 1]
+            if a >= 0 && b >= a {
+                e.pos[i] = {i32(a), i32(b)}
+            }
+        }
+    }
+    if key == "" {
+        return
+    }
+    sync.mutex_lock(&g.cap_mutex)
+    defer sync.mutex_unlock(&g.cap_mutex)
+    if len(g.cap_cache) >= MAX_CACHED_CAPTURES {
+        for k in g.cap_cache {
+            delete(k, g.allocator)
+        }
+        clear(&g.cap_cache)
+    }
+    if key not_in g.cap_cache {
+        g.cap_cache[strings.clone(key, g.allocator)] = e
+    }
+    return
+}
+
+// Lexes [from, to) of a `relex` match by the primitives of the state. Patterns are skipped
+// at the match start, where the same rule matches a prefix again.
+@(private)
+relex_gap :: proc(sc: ^Scan, from, to, match_start: int) {
+    if to <= from {
+        return
+    }
+    saved_end, saved_gap, saved_skip := sc.seg_end, sc.gap, sc.no_pattern
+    sc.seg_end = to
+    sc.gap = true
+    sc.no_pattern = from == match_start ? from : -1
+    sc.pos = from
+    for sc.pos < to {
+        top := top_frame(sc)
+        if top >= FRAME_SPAN {
+            break
+        }
+        scan_token(sc, &sc.g.states[top])
+    }
+    sc.seg_end, sc.gap, sc.no_pattern = saved_end, saved_gap, saved_skip
+    sc.pos = to
+}
+
 @(private)
 scan_token :: proc(sc: ^Scan, st: ^State) {
     src := sc.lx.src
@@ -601,15 +701,15 @@ scan_token :: proc(sc: ^Scan, st: ^State) {
     line := src[sc.ls:sc.seg_end]
     rel  := sc.pos - sc.ls
 
-    if at_ls && len(st.line_rules) > 0 {
+    if at_ls && len(st.line_rules) > 0 && !sc.gap {
         if end, rule, ok := dfa_match(&st.line_dfa, line, rel, true); ok {
             apply_rule(sc, &st.line_rules[rule], sc.pos, sc.ls + end)
             return
         }
     }
-    if .Pattern in st.class[b] {
+    if .Pattern in st.class[b] && sc.pos != sc.no_pattern {
         if end, rule, ok := dfa_match(&st.patterns, line, rel, at_ls); ok {
-            if .Opener in st.class[b] && try_open(sc, st, b, sc.ls + end - sc.pos) {
+            if .Opener in st.class[b] && !sc.gap && try_open(sc, st, b, sc.ls + end - sc.pos) {
                 return
             }
             if .Ident_First in st.class[b] && is_keyword_word(sc, st, sc.ls + end) {
@@ -620,7 +720,7 @@ scan_token :: proc(sc: ^Scan, st: ^State) {
             return
         }
     }
-    if .Opener in st.class[b] && try_open(sc, st, b, 0) {
+    if .Opener in st.class[b] && !sc.gap && try_open(sc, st, b, 0) {
         return
     }
     if .Ident_First in st.class[b] {

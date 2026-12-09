@@ -111,4 +111,5 @@ Pattern_Def :: struct {
     set:       string,
     hook:      int,  // a caller id for a hook, -1 for none
     lookahead: bool, // the token ends after the last capture; the rest is lexed again
+    relex:     bool, // the match outside the captures is lexed by the primitives of the state
 }

@@ -220,6 +220,7 @@ read_pattern :: proc(r: ^Lexer_Reader, e: c.int, out: rawptr) {
         set = get_string(L, e, "set"),
         pop = get_bool(L, e, "pop"),
         lookahead = get_bool(L, e, "lookahead"),
+        relex = get_bool(L, e, "relex"),
         hook = -1,
     }
     p.scope = read_scope(r, get_string(L, e, "scope"), "pattern")
