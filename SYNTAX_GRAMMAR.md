@@ -64,12 +64,12 @@ thor.register_language {
         },
         numbers   = "c",
         strings   = { { '"', escape = "\\" }, { "'", escape = "\\", scope = "character" } },
-        raw       = { { open = 'R"([^(]*)%(', close = ')%1"' } },
+        raw       = { { start = 'R"', fill = "^( \\", mid = "(", close_start = ")", close_end = '"' } },
         comments  = { line = "//", block = { "/*", "*/" } },
         operators = { "->", "++", "--", "<<=", ">>=", "==", "!=", "&&", "||", "+", "-", "*", "/" },
         brackets  = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
         patterns  = {
-            { match = "^\\s*#\\s*\\w+", scope = "preproc" },
+            { match = [=[^\s*\#\s*\w+]=], scope = "preproc" },
         },
     },
     colors = { preproc = t.attributes }, -- optional: overrides the default role of a scope
@@ -119,12 +119,13 @@ The semantic tokens of the analyzers and of LSP servers use the same set
 | `ident` | Byte classes of the first and the next bytes of an identifier. Non-ASCII bytes are identifier bytes when `unicode = true`. |
 | `keywords` | Scope → word list. An identifier in a list gets that scope. `case_insensitive = true` folds ASCII case. |
 | `numbers` | A preset (`c`, `rust`, `python`, `go`, `odin`, `lua`, `json`) or a table: `hex`, `bin`, `oct`, `float`, `exponent`, `separator`, `suffixes`. |
-| `strings` | Delimited spans: `open`, `close` (default: same as `open`), `escape`, `multiline`, `scope` (default `string`), `interpolate` (see injections). |
-| `raw` | Counted or tagged delimiters: Rust `r#"…"#`, Lua `[==[…]==]`, C++ `R"x(…)x"`. The opening tag is stored in the checkpoint. |
-| `heredoc` | A delimiter taken from the opening line, which ends the span on a later line (`<<EOF`, `<<-'EOF'`). The tag is stored in the checkpoint. |
+| `strings` | Delimited spans: `open` (or entry `[1]`), `close` (default: same as `open`), `escape`, `multiline`, `scope` (default `string`), `interpolate` (see injections). |
+| `raw` | Tagged delimiters: `start`, a run of `fill` bytes (the tag; a byte-class body, `"^("` is any byte but `(`), then `mid`. The span ends at `close_start`, the same tag, then `close_end`. Rust `r#"…"#` is `{ start = "r", fill = "#", mid = '"', close_start = '"' }`; Lua `[==[…]==]` is `{ start = "[", fill = "=", mid = "[", close_start = "]", close_end = "]" }`. The tag is stored in the checkpoint. |
+| `heredoc` | `{ start = "<<", strip = "-", quotes = [['"]] }`: the word after `start` (after an optional `strip` byte and quotes) ends the span on a later line. `strip` allows an indented end tag. A quoted tag turns off `interpolate`. The tag is stored in the checkpoint. |
 | `comments` | `line` (one or a list), `block` (`{ open, close }`, `nested = true`). |
 | `operators` | Matched longest first. Scope `operator`. |
 | `calls` | `true` gives an identifier the `function` scope when the next byte after white space is `(`. A table sets the trigger: `{ next = "(" }`, or `{ next = "!" }` for a Rust macro. A keyword is never a call. |
+| `embed`, `until_` | A state whose body is another lexer language (`embed = "css"`) up to the pattern `until_`. The embedded grammar keeps only its state stack across lines. |
 | `declares` | Keyword → scope of the next identifier: `{ fn = "function", struct = "type", proc = "function" }`. |
 | `brackets` | Pairs that open and close a tree node. Words are allowed (`{ "begin", "end" }`). |
 | `indent_blocks` | `true` for a language whose blocks are indentation (Python, YAML). |
@@ -134,9 +135,14 @@ The semantic tokens of the analyzers and of LSP servers use the same set
 
 A `patterns` entry handles a token that the primitives do not describe:
 `{ match = "...", scope = "..." }` or `captures = { "scope1", "scope2" }`.
-The syntax is the `core:text/regex` syntax without backreferences and
-lookaround, so every pattern compiles to a DFA (see below). A pattern that
-uses an unsupported feature is a registration error, with its offset.
+The syntax is the `core:text/regex` syntax without backreferences,
+lookaround and non-greedy repeats, so every pattern compiles to a DFA (see
+below). The longest match wins, and the earliest rule wins a tie. `^`, `$` and
+`\b` are allowed only at the start or the end of a pattern. That syntax reads
+`#` as the start of a comment, so Thor escapes a bare `#`. A pattern with no
+`scope` consumes its match as plain text. A pattern that uses an unsupported
+feature is a registration error, with its offset. A Lua long string
+(`[=[ … ]=]`) keeps the backslashes readable.
 
 ### States
 
@@ -158,15 +164,16 @@ The state stack is at most 15 deep. A deeper push is ignored and logged once.
 
 ```lua
 patterns = {
-    { match = "%%%{", hook = function(src, pos, state)
-        -- returns: token end, scope, new state (an integer below 2^16)
+    { match = [=[%%\{]=], hook = function(line, pos, state)
+        -- line: the text of the line; pos: the 1-based token start in it
+        -- returns: the 1-based end after the token, a scope, the new state (below 2^16)
     end },
 }
 ```
 
 A hook runs only when its `match` matches, under the plugin budget. A hook that
-fails or goes over the budget disables itself for that buffer and the token
-gets no scope. A grammar that uses a hook is lexed on the main thread, because
+fails, goes over the budget or names an unknown scope is turned off for the
+rest of the session, and its tokens get no scope. A grammar that uses a hook is lexed on the main thread, because
 the Lua state is not thread-safe.
 
 ## Compilation
@@ -278,11 +285,12 @@ A rule may embed another registered language:
 states = {
     script = { embed = "javascript", until_ = "</script>" },
 }
-strings = { { "`", interpolate = { open = "${", close = "}", language = "self" } } }
+strings = { { "`", interpolate = { { open = "${", close = "}", language = "self" } } } }
 ```
 
-The embedded grammar lexes the range with its own checkpoints, and its id goes
-in `Line_State.embed`. Every registered grammar can be embedded, not only the
+`interpolate` is a list. An entry with no `close` (`{ open = "$" }`) takes one
+identifier after `open` as a `variable`, as `$name` in a shell string. The
+embedded grammar lexes the range, and its id goes in `Line_State.embed`. Every registered grammar can be embedded, not only the
 compiled-in ones. Injections are one level deep, as now.
 
 ## Plugin API: `thor.syntax`
@@ -339,10 +347,42 @@ Engine :: enum {
 
 All engines return the same `Span{start, end, role}` and the same fold ranges,
 so `thor/highlight.odin`, `thor_merge_semantic` and `editview` do not change.
-The `Odin` engine reads the parse the sema DB already holds for the buffer and
-maps its tokens and node kinds to scopes, so it adds no second parse.
+A plugin selects the engine. `grammar = "<name>"` is tree-sitter, `grammar =
+thor.lexer { … }` is `Lexer`, and `engine = "odin"` is `Odin`
+(`plugin.Language.engine`).
+
+The `Odin` engine (`syntax/odin_engine.odin`) keeps its own incremental
+`odinsyntax` parse for each buffer (8 slots) and maps its tokens and node kinds
+to scopes. It does not read the sema DB. The DB sits above `plugin`, but
+`odinsyntax` is a `core:`-only leaf that `syntax` can import. The first parse
+of a buffer of 1 MiB or more runs on a worker thread. Past
+`LARGE_SOURCE_BYTES` the engine parses only the visible window, as tree-sitter
+does.
+
+The `Lexer` engine (`syntax/lex_engine.odin`) keeps a `lexer.Doc` for each
+buffer (8 slots) and lexes only up to the window. A first lex of more than
+1 MiB runs on a worker thread, unless the grammar has a hook. Folds come from
+the token tree, which is built again for each fold request. Bracket matching
+and selection expand stay on `textedit` and the `lang` seam.
 
 ## Migration
+
+Steps 1 to 4 are done: `syntax/lexer`, the engine seam, INI and shell on
+`thor.lexer`, and Odin on `odinsyntax`. Tree-sitter still serves the other
+languages.
+
+Benchmark (`build.odin -- bench`, release flags, the 250 000-line input of
+`syntax/bigfile_bench_test.odin`):
+
+| Measure | Tree-sitter | Native |
+|---|---|---|
+| Odin, first highlight (14 MB, whole parse) | 4932 ms | 517 ms |
+| Odin, highlight after a one-line edit | 1650 ms | 554 ms (a top-level edit parses the file again) |
+| Odin, 32 KB window parsed alone (past 8 MiB) | 21.8 ms | 1.4 ms |
+| C-like lexer, whole lex (13 MB, 3 M tokens) | — | 161 ms |
+| C-like lexer, `/*` typed at the top, relex to the end | — | 21 ms |
+| C-like lexer, `/*` removed, relex to the end | — | 147 ms |
+| C-like lexer, window after a `/*` toggle | — | 19 ms |
 
 1. The engine: primitives, checkpoints and the token tree, with tests in
    `syntax/`. No language uses it yet.

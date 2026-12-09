@@ -267,6 +267,85 @@ thor.register_language {
 back to `type`) to theme roles. Without `grammar`, supply a `highlight` function
 returning `{ start, end, role }` byte spans instead.
 
+`grammar` may also be a `thor.lexer { … }` grammar, the native engine (see
+below), and `engine = "odin"` highlights and folds Odin with Thor's own Odin
+parser. Both name *scopes*, and each scope has a default role, so `colors` is
+optional and only overrides a scope for that language.
+
+### Native grammars: `thor.lexer`
+
+`thor.lexer` compiles a table into a grammar. It returns the grammar, or `nil`
+and a message (also printed on the console) for an unknown scope, a pattern the
+engine cannot run, or an unknown preset. Lines are lexed incrementally from
+per-line checkpoints, so a large file stays responsive and an edit lexes again
+only until the state of a line matches what it was. `SYNTAX_GRAMMAR.md` in the
+repository is the full reference.
+
+```lua
+thor.register_language {
+    name       = "Toy",
+    extensions = { ".toy" },
+    grammar    = thor.lexer {
+        keywords  = { keyword = { "fn", "if", "return" }, type = { "int" } },
+        numbers   = "c",
+        strings   = { { '"', escape = "\\" } },
+        comments  = { line = "//", block = { "/*", "*/" } },
+        operators = { "==", "=", "+", "-" },
+        brackets  = { { "{", "}" }, { "(", ")" } },   -- tree nodes, folded when they span lines
+        calls     = true,                             -- `name(` is a function
+        declares  = { fn = "function" },              -- the name after `fn` is a function
+        patterns  = { { match = [=[@[a-z]+]=], scope = "attribute" } },
+    },
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `ident` | `{ first = "a-zA-Z_", rest = "a-zA-Z0-9_", unicode = true }`: byte classes of an identifier |
+| `keywords` | scope → word list; `case_insensitive = true` folds ASCII case |
+| `numbers` | a preset (`c`, `rust`, `python`, `go`, `odin`, `lua`, `json`) or `{ hex, bin, oct, float, exponent, separator, suffixes }` |
+| `strings` | `{ '"', escape = "\\", multiline = true, scope = "string", interpolate = { … } }` |
+| `raw` | `{ start, fill, mid, close_start, close_end }`: Lua `[==[…]==]` is `{ start = "[", fill = "=", mid = "[", close_start = "]", close_end = "]" }` |
+| `heredoc` | `{ start = "<<", strip = "-", quotes = [['"]], interpolate = { … } }` |
+| `comments` | `{ line = "//" or a list, doc = { "///" }, block = { "/*", "*/" }, nested = true }` |
+| `operators`, `brackets` | matched longest first |
+| `calls`, `declares` | an identifier before `(` (or `{ next = "!" }`), the identifier after a keyword |
+| `indent_blocks` | `true` folds by indentation (Python, YAML) |
+| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states |
+| `states` | name → a table of the same keys; `inherit = true` takes the main rules too |
+
+A pattern is a `core:text/regex` expression with no backreferences, lookaround
+or non-greedy repeats. The longest match wins. A pattern with no `scope`
+consumes its match as plain text. Write patterns as `[=[ … ]=]` long strings,
+since a bracket class ends a plain `[[ … ]]` early.
+
+`interpolate` is a list of `{ open, close, language }`. An entry with no `close`
+(`{ open = "$" }`) takes one identifier as a variable. `language = "self"` (the
+default) lexes the inside with the same grammar.
+
+A pattern may carry `hook = function(line, pos, state)` for a token the table
+cannot describe. `pos` is the 1-based start in `line`, and the hook returns the
+1-based end after the token, a scope name and the new state. A hook that errors,
+runs over the budget or names an unknown scope is turned off, and a grammar
+with a hook is always lexed on the main thread.
+
+Scopes and their default roles:
+
+| Scope | Role | Scope | Role |
+| --- | --- | --- | --- |
+| `comment`, `doc` | `comments` | `operator` | `operators` |
+| `keyword`, `heading` | `keywords` | `punctuation` | `foreground` |
+| `type` | `warning` | `variable`, `property` | `variables` |
+| `function` | `functions` | `parameter` | `parameters` |
+| `string`, `character` | `strings` | `attribute` | `attributes` |
+| `escape`, `constant`, `preproc` | `conflict` | `namespace` | `accent_secondary` |
+| `number` | `numbers` | `tag` | `tags` |
+| `link` | `links` | `invalid` | `error` |
+
+`thor.scope` holds the same names (`thor.scope.keyword == "keyword"`).
+`colors` on a native language takes these scopes, plus `unresolved`,
+`inactive` and `deprecated` for the analyzer's semantic tokens.
+
 `thor.theme` holds one entry per color of the theme, and a span, a panel node or
 a canvas call takes any of them. A role the theme does not know draws in
 `foreground`.
@@ -284,8 +363,8 @@ is what keeps a large file responsive:
 
 ```lua
 thor.register_language {
-    name       = "INI",
-    extensions = { ".ini" },
+    name       = "Records",
+    extensions = { ".rec" },
     highlight  = lex,
     line_based = true,   -- no state carried from one line to the next
 }

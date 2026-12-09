@@ -191,7 +191,13 @@ be tested headlessly.
   through `platform`, and `poll_input` turns `platform` input into Loom's event stream (AltGr
   suppression, repeat and release synthesis).
 - `syntax` / `treecache` — tree-sitter parsing and resident per-buffer trees (incremental re-parse).
-  `syntax` yields capture-name-tagged spans and knows nothing about themes or colors.
+  `syntax` yields capture-name-tagged spans and knows nothing about themes or colors. It holds three
+  engines (`SYNTAX_GRAMMAR.md`): tree-sitter, `Lexer` (`lex_engine.odin`, per-buffer `lexer.Doc`s)
+  and `Odin` (`odin_engine.odin`, its own incremental `odinsyntax` parse per buffer; a span's
+  `capture` is a scope name). `syntax/lexer` (package `lexer`) is the native grammar engine: the
+  compiled `Grammar_Def`, a lazy byte DFA for patterns, the line scanner, line-state checkpoints
+  (`Doc`, `doc_edit` stops when a line's state converges) and the token tree for folds. It imports
+  only `core:`.
 - `plugin` — the Lua 5.4 VM, the language registry plugins fill at load, and the mapping from
   tree-sitter captures to theme *roles*.
 - `lang` + `lang/odin` + `lang/lsp` — language intelligence (see below). `lang/lsp` may import only
@@ -522,9 +528,12 @@ throwaway `z*_test.odin` that recursively prints `ts.node_type` / `node_is_named
 
 ## Syntax highlighting and plugins
 
-Every language is a Lua plugin at `plugins/<id>/plugin.lua`, backed either by a tree-sitter grammar
-(`grammar = "<name>"`, capture names mapped to theme roles) or by a pure-Lua `highlight` function
-returning `{start, end, role}` spans for formats where a grammar is overkill. Extensionless names
+Every language is a Lua plugin at `plugins/<id>/plugin.lua`, backed by a tree-sitter grammar
+(`grammar = "<name>"`, capture names mapped to theme roles), a native `thor.lexer { … }` grammar
+(`plugin/api_lexer.odin`; INI and shell), `engine = "odin"` (Odin), or a pure-Lua `highlight`
+function returning `{start, end, role}` spans. `plugin.Language.engine` picks the engine; a native
+engine's scopes take their role from `colors`, else `DEFAULT_SCOPE_ROLES` (`plugin/highlight.odin`).
+Tree-sitter is being replaced language by language (`SYNTAX_GRAMMAR.md`, steps 5–7). Extensionless names
 (`Makefile`, `Dockerfile`) work because `thor_highlight_key` falls back from extension to basename.
 
 Colors resolve grammar capture → theme role (plugin) → `ui.Color` (`theme.role_color`); the
