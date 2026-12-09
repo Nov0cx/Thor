@@ -123,8 +123,7 @@ test_key_for_name_routes_bare_names :: proc(t: ^testing.T) {
     }
 }
 
-// Loads the real plugins/odin/plugin.lua and highlights Odin through the
-// tree-sitter grammar, confirming captures resolve to the mapped color roles
+// Loads the real plugins/odin/plugin.lua and highlights Odin through the odinsyntax engine
 // (including the named-parameter-in-#type-proc case).
 @(test)
 test_odin_plugin_highlights :: proc(t: ^testing.T) {
@@ -161,8 +160,7 @@ main :: proc() {
     expect(t, spans, src, "mem.panic_allocator", "accent_secondary") // package qualifier
 }
 
-// Loads the real plugins/lua/plugin.lua and highlights Lua through the
-// tree-sitter grammar, confirming captures resolve to the mapped color roles.
+// Loads the real plugins/lua/plugin.lua and highlights Lua through its thor.lexer grammar.
 @(test)
 test_lua_plugin_highlights :: proc(t: ^testing.T) {
     m: Manager
@@ -188,8 +186,7 @@ test_lua_plugin_highlights :: proc(t: ^testing.T) {
     expect(t, spans, src, "print", "functions") // builtin call
 }
 
-// Loads the real plugins/go/plugin.lua and highlights Go through the tree-sitter
-// grammar, confirming captures resolve to the mapped color roles.
+// Loads the real plugins/go/plugin.lua and highlights Go through its thor.lexer grammar.
 @(test)
 test_go_plugin_highlights :: proc(t: ^testing.T) {
     m: Manager
@@ -212,10 +209,7 @@ test_go_plugin_highlights :: proc(t: ^testing.T) {
     expect(t, spans, src, "// note", "comments")
 }
 
-// Loads the real plugins/typescript/plugin.lua and highlights TypeScript. The
-// typescript grammar's highlights query inherits javascript, so this also
-// exercises the combined-query path: the comment comes from the javascript base
-// and the type annotation from the typescript layer.
+// Loads the real plugins/typescript/plugin.lua and highlights TypeScript through its thor.lexer grammar.
 @(test)
 test_typescript_plugin_highlights :: proc(t: ^testing.T) {
     m: Manager
@@ -238,10 +232,7 @@ test_typescript_plugin_highlights :: proc(t: ^testing.T) {
     expect(t, spans, src, "// note", "comments") // from the javascript base
 }
 
-// Loads each newly added tree-sitter grammar plugin and confirms its query
-// compiles and resolves to the expected roles. hcl and commonlisp supply
-// their own highlights.scm (their upstream grammars ship none), so this also
-// catches a query that fails to compile against the real grammar.
+// Loads the Starlark, HCL, Nix, Pascal, Nim and Common Lisp plugins and checks the roles of their key constructs.
 @(test)
 test_new_grammar_plugins_highlight :: proc(t: ^testing.T) {
     m: Manager
@@ -804,9 +795,7 @@ test_json_plugin_highlights :: proc(t: ^testing.T) {
     }
 }
 
-// Loads each newly added tree-sitter grammar plugin and confirms its highlights
-// query compiles and resolves the common keyword/string/comment captures to the
-// mapped roles. Proves the parser lib links and the query loads for every one.
+// Loads each grammar plugin and checks the roles of a keyword, a string and a comment.
 @(test)
 test_added_grammar_plugins_highlight :: proc(t: ^testing.T) {
     m: Manager

@@ -1,0 +1,401 @@
+package plugin
+
+import "core:testing"
+
+@(private = "file")
+Check :: struct {
+    needle: string,
+    role:   string,
+}
+
+@(private = "file")
+Plugin_Case :: struct {
+    key:    string,
+    src:    string,
+    checks: []Check,
+    fold:   [2]int, // a fold that must exist, {-1, -1} for none
+}
+
+// Each bundled grammar plugin on thor.lexer colors its key constructs, keeps its spans ordered and folds.
+@(test)
+test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
+    m: Manager
+    manager_init(&m)
+    defer manager_destroy(&m)
+    manager_load(&m)
+
+    cases := []Plugin_Case{
+        {
+            ".c",
+            "#include <stdio.h>\n#define MAX 4\nstruct point { int x; };\nint main(void) {\n    char c = 'a'; // note\n    return printf(\"hi\\n\", MAX);\n}\n",
+            {
+                {"#include", "conflict"},
+                {"<stdio.h>", "strings"},
+                {"MAX", "conflict"},
+                {"struct", "keywords"},
+                {"point", "warning"},
+                {"int", "warning"},
+                {"main", "functions"},
+                {"'a'", "strings"},
+                {"// note", "comments"},
+                {"printf", "functions"},
+                {"\"hi", "strings"},
+                {"\\n", "conflict"},
+                {"4", "numbers"},
+            },
+            {3, 6},
+        },
+        {
+            ".cpp",
+            "#include <vector>\nnamespace app {\nclass Widget {};\nauto s = R\"x(raw \"q\")x\";\nint run() { return std::max(1, 2); }\n}\n",
+            {
+                {"#include", "conflict"},
+                {"<vector>", "strings"},
+                {"namespace", "keywords"},
+                {"app", "accent_secondary"},
+                {"Widget", "warning"},
+                {"R\"x(", "strings"},
+                {"raw", "strings"},
+                {"std", "accent_secondary"},
+                {"max", "functions"},
+                {"run", "functions"},
+            },
+            {1, 5},
+        },
+        {
+            ".cs",
+            "using System;\n[Serializable]\nclass A {\n  string s = \"hi\"; // note\n  string v = @\"C:\\x\"\"y\";\n  string i = $\"n={n}\";\n  void Run() { Console.WriteLine('c'); }\n}\n",
+            {
+                {"class", "keywords"},
+                {"A {", "warning"},
+                {"\"hi\"", "strings"},
+                {"// note", "comments"},
+                {"[Serializable]", "attributes"},
+                {"@\"C:", "strings"},
+                {"\"\"", "conflict"},
+                {"{n}", "foreground"},
+                {"Run", "functions"},
+                {"'c'", "strings"},
+            },
+            {2, 7},
+        },
+        {
+            ".go",
+            "package main\n\nfunc add(a int) int {\n\treturn a + 1 // note\n}\nvar s = `raw`\n",
+            {
+                {"package", "keywords"},
+                {"main", "accent_secondary"},
+                {"add", "functions"},
+                {"int", "warning"},
+                {"`raw`", "strings"},
+                {"// note", "comments"},
+                {"1", "numbers"},
+            },
+            {2, 4},
+        },
+        {
+            ".java",
+            "@Override\nclass A {\n  String s = \"hi\"; // note\n  static final int MAX = 1;\n  void run() { foo('c'); }\n}\n",
+            {
+                {"@Override", "attributes"},
+                {"class", "keywords"},
+                {"String", "warning"},
+                {"\"hi\"", "strings"},
+                {"// note", "comments"},
+                {"MAX", "conflict"},
+                {"run", "functions"},
+                {"foo", "functions"},
+                {"'c'", "strings"},
+            },
+            {1, 5},
+        },
+        {
+            ".kt",
+            "fun main() {\n  val s = \"hi $name ${x}\" // note\n}\n",
+            {{"fun", "keywords"}, {"main", "functions"}, {"\"hi ", "strings"}, {"$name", "variables"}, {"${", "foreground"}, {"// note", "comments"}},
+            {0, 2},
+        },
+        {
+            ".rs",
+            "#[derive(Debug)]\nstruct P<'a> { s: &'a str }\n/// doc\nfn main() {\n    let s = \"hi\"; // note\n    let c = 'x';\n    println!(\"{}\", r#\"raw\"#);\n}\n",
+            {
+                {"#[derive(Debug)]", "attributes"},
+                {"struct", "keywords"},
+                {"P<", "warning"},
+                {"'a", "keywords"},
+                {"str }", "warning"},
+                {"/// doc", "comments"},
+                {"main", "functions"},
+                {"\"hi\"", "strings"},
+                {"// note", "comments"},
+                {"'x'", "strings"},
+                {"println!", "functions"},
+                {"r#\"raw\"#", "strings"},
+            },
+            {3, 7},
+        },
+        {
+            ".zig",
+            "const std = @import(\"std\");\npub fn main() void {\n    const s = \"hi\"; // note\n    const m =\n        \\\\multi\n    ;\n}\n",
+            {
+                {"@import", "functions"},
+                {"fn", "keywords"},
+                {"main", "functions"},
+                {"void", "warning"},
+                {"\"hi\"", "strings"},
+                {"// note", "comments"},
+                {"\\\\multi", "strings"},
+            },
+            {1, 6},
+        },
+        {
+            ".jai",
+            "#import \"Basic\";\nmain :: () {\n    s := #string END\nraw\nEND;\n    print(\"hi\"); // note\n}\n",
+            {
+                {"#import", "conflict"},
+                {"main", "functions"},
+                {"#string", "operators"},
+                {"raw", "strings"},
+                {"END", "tags"},
+                {"print", "functions"},
+                {"\"hi\"", "strings"},
+                {"// note", "comments"},
+            },
+            {1, 6},
+        },
+        {
+            ".py",
+            "@dataclass\nclass A:\n    def run(self):\n        s = f\"hi {x}\"  # note\n        return None\n",
+            {
+                {"@dataclass", "attributes"},
+                {"class A", "keywords"},
+                {"A:", "warning"},
+                {"run", "functions"},
+                {"self", "conflict"},
+                {"f\"hi", "strings"},
+                {"{x}", "foreground"},
+                {"# note", "comments"},
+                {"None", "conflict"},
+            },
+            {2, 4},
+        },
+        {"BUILD", "cc_library(\n    name = \"x\",\n)\n", {{"cc_library", "functions"}, {"name", "variables"}, {"\"x\"", "strings"}}, {0, 2}},
+        {
+            ".rb",
+            "class A\n  def run?\n    s = \"hi #{x}\" # note\n    @v = :sym\n    t = <<~EOS\n      text\n    EOS\n  end\nend\n",
+            {
+                {"class", "keywords"},
+                {"A\n", "warning"},
+                {"run?", "functions"},
+                {"\"hi ", "strings"},
+                {"#{", "foreground"},
+                {"# note", "comments"},
+                {"@v", "variables"},
+                {":sym", "conflict"},
+                {"<<~", "operators"},
+                {"text", "strings"},
+                {"EOS\n  end", "tags"},
+            },
+            {0, 7},
+        },
+        {".rb", "=begin\ndocs\n=end\nx = 1\n", {{"=begin", "comments"}, {"docs", "comments"}, {"=end", "comments"}, {"1", "numbers"}}, {-1, -1}},
+        {
+            ".lua",
+            "--[[ long\ncomment ]]\nlocal s = [==[raw]==]\nif s then\n    print(s)\nend\n",
+            {{"--[[ long", "comments"}, {"comment ]]", "comments"}, {"local", "keywords"}, {"[==[raw", "strings"}, {"print", "functions"}},
+            {3, 4},
+        },
+        {
+            ".php",
+            "<html>\n<?php\nfunction f($a) {\n  $s = \"hi $a\"; // note\n  #[Attr]\n  return <<<EOT\n  text\n  EOT;\n}\n?>\n<p>\n",
+            {
+                {"<html>", ""},
+                {"<?php", "conflict"},
+                {"function", "keywords"},
+                {"f(", "functions"},
+                {"$a", "variables"},
+                {"\"hi ", "strings"},
+                {"// note", "comments"},
+                {"#[Attr]", "attributes"},
+                {"<<<", "operators"},
+                {"text", "strings"},
+                {"?>", "conflict"},
+                {"<p>", ""},
+            },
+            {2, 8},
+        },
+        {
+            ".js",
+            "class A {}\nconst add = (a, b) => a + b;\nconst s = `t ${x}`; // note\nconst e = <div className=\"a\"></div>;\nconsole.log(NaN);\n",
+            {
+                {"class", "keywords"},
+                {"A {", "warning"},
+                {"add", "functions"},
+                {"`t ", "strings"},
+                {"${", "foreground"},
+                {"// note", "comments"},
+                {"div", "tags"},
+                {"log", "functions"},
+                {"NaN", "conflict"},
+            },
+            {-1, -1},
+        },
+        {
+            ".ts",
+            "interface P {\n  x: number\n}\n@Component\nfunction f<T>(a: T): string { return a; }\n",
+            {{"interface", "keywords"}, {"P {", "warning"}, {"number", "warning"}, {"@Component", "attributes"}, {"f<", "functions"}, {"string", "warning"}},
+            {0, 2},
+        },
+        {".tsx", "const App = () => <Main title=\"x\" />;\n", {{"App", "functions"}, {"Main", "tags"}, {"\"x\"", "strings"}}, {-1, -1}},
+        {
+            ".hs",
+            "{-# LANGUAGE GADTs #-}\nmodule Main where\nmain :: IO ()\nmain = putStrLn \"hi\" -- note\n{- block {- nested -} -}\nc = 'x'\n",
+            {
+                {"{-#", "conflict"},
+                {"module", "keywords"},
+                {"Main", "warning"},
+                {"main ::", "functions"},
+                {"IO", "warning"},
+                {"\"hi\"", "strings"},
+                {"-- note", "comments"},
+                {"{- block", "comments"},
+                {"nested -} -}", "comments"},
+                {"'x'", "strings"},
+            },
+            {-1, -1},
+        },
+        {
+            ".ml",
+            "let rec fact n = if n = 0 then 1 else n * fact (n - 1) (* note *)\nmodule M = struct\n  let s = {|raw|}\nend\nlet c = 'x'\ntype 'a t = 'a list\n",
+            {
+                {"let", "keywords"},
+                {"fact", "functions"},
+                {"(* note *)", "comments"},
+                {"M =", "accent_secondary"},
+                {"struct", "keywords"},
+                {"{|raw|}", "strings"},
+                {"'x'", "strings"},
+                {"'a", "warning"},
+                {"list", "warning"},
+            },
+            {1, 3},
+        },
+        {
+            ".nix",
+            "{ pkgs, ... }:\nlet\n  src = ./src;\n  s = ''\n    hi ${pkgs.x}\n  '';\nin pkgs // { inherit src; }\n",
+            {
+                {"let", "keywords"},
+                {"src =", "variables"},
+                {"./src", "links"},
+                {"''", "strings"},
+                {"${", "foreground"},
+                {"inherit", "keywords"},
+                {"//", "operators"},
+            },
+            {3, 5},
+        },
+        {
+            ".lisp",
+            "#| block |#\n(defun add (a b)\n  #\\a)\n",
+            {{"#| block", "comments"}, {"defun", "keywords"}, {"add", "functions"}, {"#\\a", "strings"}},
+            {1, 2},
+        },
+        {
+            ".nim",
+            "proc add*(a: int): int {.inline.} =\n  ## doc\n  result = a + 1 # note\n#[ block ]#\nlet s = \"\"\"multi\"\"\"\n",
+            {
+                {"proc", "keywords"},
+                {"add", "functions"},
+                {"int", "warning"},
+                {"{.inline.}", "attributes"},
+                {"## doc", "comments"},
+                {"result", "conflict"},
+                {"# note", "comments"},
+                {"#[ block ]#", "comments"},
+                {"\"\"\"multi", "strings"},
+            },
+            {0, 2},
+        },
+        {
+            ".pas",
+            "{$MODE OBJFPC}\nprogram Foo;\n(* block *)\nprocedure Run;\nbegin\n  WriteLn('it''s', #13);\nend;\nbegin\nend.\n",
+            {
+                {"{$MODE", "conflict"},
+                {"program", "keywords"},
+                {"Foo", "accent_secondary"},
+                {"(* block *)", "comments"},
+                {"Run", "functions"},
+                {"begin", "keywords"},
+                {"'it", "strings"},
+                {"''", "conflict"},
+                {"#13", "strings"},
+            },
+            {4, 6},
+        },
+        {
+            ".tf",
+            "resource \"a\" \"b\" {\n  ami = \"${var.x}\"\n  user_data = <<-EOF\n    echo hi\n  EOF\n  n = max(1, 2)\n}\n",
+            {
+                {"resource", "keywords"},
+                {"ami", "variables"},
+                {"${", "foreground"},
+                {"user_data", "variables"},
+                {"<<-", "operators"},
+                {"echo hi", "strings"},
+                {"EOF\n  n", "tags"},
+                {"max", "functions"},
+            },
+            {0, 6},
+        },
+        {
+            ".sm",
+            "#import \"Basic\";\nVec :: struct { x: f32; }\nfib :: (n: s64) -> s64 {\n    if n <= 1  return n; // c\n    for 0..<n { print(\"x\\n\"); }\n    s := #string END\n    text\n    END;\n    @note\n}\n",
+            {
+                {"#import", "conflict"},
+                {"Vec", "warning"},
+                {"struct", "keywords"},
+                {"f32", "warning"},
+                {"fib", "functions"},
+                {"s64", "warning"},
+                {"if", "keywords"},
+                {"return", "keywords"},
+                {"// c", "comments"},
+                {"0", "numbers"},
+                {"..<", "operators"},
+                {"print", "functions"},
+                {"\"x", "strings"},
+                {"\\n", "conflict"},
+                {"#string", "operators"},
+                {"text", "strings"},
+                {"END;", "tags"},
+                {"@note", "attributes"},
+            },
+            {2, 9},
+        },
+    }
+
+    for c in cases {
+        testing.expectf(t, supports(&m, c.key), "%s registered", c.key)
+        spans := highlight(&m, "", c.src, c.key, context.allocator)
+        defer spans_free(spans)
+        testing.expectf(t, len(spans) > 0, "%s spans produced", c.key)
+        for chk in c.checks {
+            got := role_covering(spans, c.src, chk.needle)
+            testing.expectf(t, got == chk.role, "%s %q: role %q, want %q", c.key, chk.needle, got, chk.role)
+        }
+        for i in 1 ..< len(spans) {
+            testing.expectf(t, spans[i - 1].end <= spans[i].start, "%s spans overlap or unordered", c.key)
+        }
+        if c.fold[0] < 0 {
+            continue
+        }
+        folds := fold_ranges(&m, "", c.src, c.key, context.temp_allocator)
+        found := false
+        for f in folds {
+            if f.start_line == c.fold[0] && f.end_line == c.fold[1] {
+                found = true
+            }
+        }
+        testing.expectf(t, found, "%s: no fold %v in %v", c.key, c.fold, folds)
+    }
+}
