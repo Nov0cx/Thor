@@ -580,6 +580,32 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             },
             {1, 8},
         },
+        {
+            ".java",
+            "module app.core {\n" +
+                "    requires transitive java.sql;\n" +
+                "    exports app.api to app.web;\n" +
+                "}\n" +
+                "public sealed class Shape permits Circle {\n" +
+                "    record Point(int x, int y) {}\n" +
+                "    void move(Object to, Module module, Rec record) { if (from == to) return; }\n" +
+                "}\n",
+            {
+                {"module app", "keywords"},
+                {"requires", "keywords"},
+                {"transitive", "keywords"},
+                {"exports", "keywords"},
+                {"to app", "keywords"},
+                {"permits", "keywords"},
+                {"record Point", "keywords"},
+                {"Point", "warning"},
+                {"to,", ""},
+                {"module,", ""},
+                {"record)", ""},
+                {"to)", ""},
+            },
+            {4, 7},
+        },
     }
 
     for c in cases {
