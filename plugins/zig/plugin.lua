@@ -1,51 +1,48 @@
--- Zig syntax highlighting. Uses the compiled-in tree-sitter "zig" grammar and
--- maps its highlight-query capture names to theme color roles. Capture names are
--- matched by their head too, so "keyword.function" falls back to "keyword".
-
-local t = thor.theme
+-- Zig: keywords, primitive and upper-case types, builtins, strings, multiline
+-- `\\` strings, characters, comments, doc comments and function names at a call
+-- or a definition.
 
 thor.register_language {
     name       = "Zig",
     extensions = { ".zig", ".zon" },
-    grammar    = "zig",
-    colors = {
-        keyword     = t.keywords,
-        conditional = t.keywords,
-        ["repeat"]  = t.keywords,
-        include     = t.keywords,
-        exception   = t.keywords,
-        label       = t.keywords,
-
-        ["function"] = t.functions,
-        method       = t.functions,
-        constructor  = t.functions,
-
-        type = t.warning,
-        tag  = t.tags,
-
-        constant  = t.conflict,
-        boolean   = t.conflict,
-        character = t.conflict,
-
-        number = t.numbers,
-        float  = t.numbers,
-
-        string   = t.strings,
-        escape   = t.strings,
-        comment  = t.comments,
-        operator = t.operators,
-
-        namespace = t.accent_secondary,
-        module    = t.accent_secondary,
-
-        parameter              = t.parameters,
-        ["variable.parameter"] = t.parameters,
-        ["variable.builtin"]   = t.conflict,
-        ["variable.member"]    = t.variables,
-        variable               = t.variables,
-        field                  = t.variables,
-        property               = t.variables,
-
-        attribute = t.attributes,
+    grammar    = thor.lexer {
+        keywords  = {
+            keyword  = {
+                "addrspace", "align", "allowzero", "and", "anyframe", "asm", "async", "await", "break",
+                "callconv", "catch", "comptime", "const", "continue", "defer", "else", "enum", "errdefer",
+                "error", "export", "extern", "fn", "for", "if", "inline", "linksection", "noalias",
+                "noinline", "nosuspend", "opaque", "or", "orelse", "packed", "pub", "resume", "return",
+                "struct", "suspend", "switch", "test", "threadlocal", "try", "union", "unreachable",
+                "usingnamespace", "var", "volatile", "while",
+            },
+            type     = {
+                "bool", "void", "noreturn", "type", "anyerror", "anytype", "anyopaque", "comptime_int",
+                "comptime_float", "isize", "usize", "c_char", "c_short", "c_ushort", "c_int", "c_uint",
+                "c_long", "c_ulong", "c_longlong", "c_ulonglong", "c_longdouble", "f16", "f32", "f64",
+                "f80", "f128",
+            },
+            constant = { "true", "false", "null", "undefined" },
+        },
+        numbers   = { hex = true, bin = true, oct = true, float = true, exponent = true, separator = "_" },
+        strings   = {
+            { '"', escape = "\\" },
+            { "'", escape = "\\", scope = "character" },
+        },
+        comments  = { line = "//", doc = { "///", "//!" } },
+        operators = {
+            "<<|=", "+%=", "-%=", "*%=", "+|=", "-|=", "*|=", "<<=", ">>=", "<<|", "+%", "-%", "*%", "+|",
+            "-|", "*|", "++", "**", "=>", ".*", ".?", "..", "<<", ">>", "<=", ">=", "==", "!=", "+=", "-=",
+            "*=", "/=", "%=", "&=", "|=", "^=", "+", "-", "*", "/", "%", "&", "|", "^", "~", "!", "=", "<",
+            ">", "?", ":",
+        },
+        brackets  = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
+        calls     = true,
+        declares  = { fn = "function" },
+        patterns  = {
+            { match = [=[\\\\.*]=], scope = "string" },
+            { match = [=[@[A-Za-z_]\w*]=], scope = "function" },
+            { match = [=[[iu][0-9]+\b]=], scope = "type" },
+            { match = [=[[A-Z][A-Za-z0-9_]*\b]=], scope = "type" },
+        },
     },
 }
