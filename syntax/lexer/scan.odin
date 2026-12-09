@@ -423,10 +423,16 @@ scan_span :: proc(sc: ^Scan, k: int) {
                     off += 1
                 }
             }
-            if strings.trim_right(line[off:], "\r") == tag {
+            rest := strings.trim_right(line[off:], "\r")
+            if rest == tag {
                 sc.piece = sc.ls + off
                 close_span(sc, sc.ls + off + len(tag), .Tag)
                 sc.pos = sc.seg_end
+                return
+            }
+            if rule.trailing && len(rest) > len(tag) && strings.has_prefix(rest, tag) && !is_word_byte(rest[len(tag)]) {
+                sc.piece = sc.ls + off
+                close_span(sc, sc.ls + off + len(tag), .Tag)
                 return
             }
         }
@@ -494,8 +500,8 @@ scan_open :: proc(sc: ^Scan, o: Opener) -> bool {
         return true
     case .Heredoc:
         j     := sc.pos + len(rule.open)
-        strip := false
-        if rule.strip != 0 && j < sc.seg_end && src[j] == rule.strip {
+        strip := rule.indent
+        if rule.strip != "" && j < sc.seg_end && strings.index_byte(rule.strip, src[j]) >= 0 {
             strip = true
             j += 1
         }
@@ -549,6 +555,7 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
     } else if rule.has_regex {
         cap, matched := regex.match(rule.regex, src[start:end], context.temp_allocator)
         if matched {
+            last := 0
             for i in 1 ..< len(cap.pos) {
                 if i - 1 >= len(rule.captures) {
                     break
@@ -556,7 +563,11 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
                 p := cap.pos[i]
                 if p[1] > p[0] {
                     emit(sc, start + p[0], start + p[1], rule.captures[i - 1])
+                    last = max(last, p[1])
                 }
+            }
+            if rule.lookahead && last > 0 {
+                e = start + last
             }
         } else {
             emit(sc, start, end, rule.scope)

@@ -75,7 +75,9 @@ Span_Rule :: struct {
     fill:      [256]bool,
     mid:       string, // owned
     close_end: string, // owned
-    strip:     u8,
+    strip:     string, // owned
+    indent:    bool,
+    trailing:  bool,
     quotes:    string, // owned
 }
 
@@ -117,6 +119,7 @@ Pattern_Rule :: struct {
     hook:      int,
     regex:     regex.Regular_Expression,
     has_regex: bool,
+    lookahead: bool,
 }
 
 @(private)
@@ -434,7 +437,9 @@ compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Er
             kind = .Heredoc,
             open = strings.clone(h.start),
             quotes = strings.clone(h.quotes),
-            strip = len(h.strip) > 0 ? h.strip[0] : 0,
+            strip = strings.clone(h.strip),
+            indent = h.indent,
+            trailing = h.trailing,
             scope = h.scope != .None ? h.scope : .String,
             multiline = true,
         }
@@ -569,6 +574,10 @@ pattern_rule :: proc(g: ^Grammar, state: string, p: Pattern_Def) -> (rule: Patte
     if p.hook >= 0 {
         g.has_hook = true
     }
+    if p.lookahead && len(p.captures) == 0 {
+        return {}, Compile_Error{fmt.aprintf("state %q: pattern %q: `lookahead` needs `captures`", state, p.match), 0}
+    }
+    rule.lookahead = p.lookahead
     if len(p.captures) > 0 {
         re, rerr := regex.create(escape_hashes(p.match, context.temp_allocator), {.Unicode})
         if rerr != nil {
@@ -640,6 +649,7 @@ span_rule_destroy :: proc(r: ^Span_Rule) {
     delete(r.mid)
     delete(r.close_end)
     delete(r.quotes)
+    delete(r.strip)
 }
 
 grammar_destroy :: proc(g: ^Grammar) {

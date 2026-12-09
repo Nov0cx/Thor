@@ -82,7 +82,9 @@ Raw_Def :: struct {
 // A tag taken from the opening line ends the span on a later line.
 Heredoc_Def :: struct {
     start:       string, // "<<"
-    strip:       string, // a byte after `start` that allows an indented end tag
+    strip:       string, // bytes, one of which after `start` allows an indented end tag
+    indent:      bool,   // the end tag may always be indented
+    trailing:    bool,   // code may follow the end tag on its line
     quotes:      string, // quote bytes around the tag; a quoted tag turns off interpolation
     scope:       Scope,
     interpolate: []Interpolate_Def,
@@ -101,11 +103,12 @@ Declare_Def :: struct {
 }
 
 Pattern_Def :: struct {
-    match:    string,
-    scope:    Scope,
-    captures: []Scope,
-    push:     string,
-    pop:      bool,
-    set:      string,
-    hook:     int, // a caller id for a hook, -1 for none
+    match:     string,
+    scope:     Scope,
+    captures:  []Scope,
+    push:      string,
+    pop:       bool,
+    set:       string,
+    hook:      int,  // a caller id for a hook, -1 for none
+    lookahead: bool, // the token ends after the last capture; the rest is lexed again
 }

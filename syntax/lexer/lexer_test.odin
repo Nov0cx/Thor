@@ -175,6 +175,50 @@ test_heredoc :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_heredoc_strip_set_and_trailing :: proc(t: ^testing.T) {
+    heredocs := [?]Heredoc_Def{{start = "<<", strip = "-~"}, {start = "#string", indent = true, trailing = true}}
+    ops      := [?]string{";"}
+    g        := must_compile(t, {name = "hd", main = {heredoc = heredocs[:], operators = ops[:]}})
+    defer grammar_destroy(g)
+    src  := "x <<~EOS\n  body\n  EOS\ny #string END\n    text\n    END;\nz"
+    seen := lex_all(g, src)
+    testing.expect_value(t, scope_of(seen, "<<~"), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "  body"), Scope.String)
+    testing.expect_value(t, scope_of(seen, "    text"), Scope.String)
+    testing.expect_value(t, scope_of(seen, ";"), Scope.Operator)
+    tags := 0
+    for s in seen {
+        if s.scope == .Tag {
+            tags += 1
+        }
+    }
+    testing.expect_value(t, tags, 4)
+}
+
+@(test)
+test_pattern_lookahead :: proc(t: ^testing.T) {
+    caps     := [?]Scope{.Function}
+    patterns := [?]Pattern_Def{{match = `([A-Za-z_]\w*)\s*::\s*\(`, captures = caps[:], lookahead = true, hook = -1}}
+    ops      := [?]string{"::"}
+    brackets := [?][2]string{{"(", ")"}}
+    g        := must_compile(t, {name = "la", main = {patterns = patterns[:], operators = ops[:], brackets = brackets[:]}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "fib :: (n)")
+    testing.expect_value(t, scope_of(seen, "fib"), Scope.Function)
+    testing.expect_value(t, scope_of(seen, "::"), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "("), Scope.Punctuation)
+    testing.expect_value(t, scope_of(seen, ")"), Scope.Punctuation)
+
+    bad       := [?]Pattern_Def{{match = `x`, lookahead = true, hook = -1}}
+    _, err    := compile({name = "bad", main = {patterns = bad[:]}})
+    e, failed := err.?
+    testing.expect(t, failed, "lookahead without captures compiles")
+    if failed {
+        compile_error_destroy(e)
+    }
+}
+
+@(test)
 test_nested_comments :: proc(t: ^testing.T) {
     g := must_compile(t, {name = "n", main = {comments = {block = {"/*", "*/"}, nested = true}}})
     defer grammar_destroy(g)

@@ -219,6 +219,7 @@ read_pattern :: proc(r: ^Lexer_Reader, e: c.int, out: rawptr) {
         push = get_string(L, e, "push"),
         set = get_string(L, e, "set"),
         pop = get_bool(L, e, "pop"),
+        lookahead = get_bool(L, e, "lookahead"),
         hook = -1,
     }
     p.scope = read_scope(r, get_string(L, e, "scope"), "pattern")
@@ -286,7 +287,13 @@ read_raw :: proc(r: ^Lexer_Reader, e: c.int, out: rawptr) {
 read_heredoc :: proc(r: ^Lexer_Reader, e: c.int, out: rawptr) {
     L    := r.L
     list := cast(^[dynamic]lexer.Heredoc_Def)out
-    d    := lexer.Heredoc_Def{start = get_string(L, e, "start"), strip = get_string(L, e, "strip"), quotes = get_string(L, e, "quotes")}
+    d    := lexer.Heredoc_Def{
+        start = get_string(L, e, "start"),
+        strip = get_string(L, e, "strip"),
+        quotes = get_string(L, e, "quotes"),
+        indent = get_bool(L, e, "indent"),
+        trailing = get_bool(L, e, "trailing"),
+    }
     d.scope = read_scope(r, get_string(L, e, "scope"), "heredoc")
     d.interpolate = read_interps(r, e)
     append(list, d)
