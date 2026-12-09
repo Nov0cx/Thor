@@ -324,6 +324,44 @@ start_interp :: proc(sc: ^Scan, rule: ^Span_Rule, i, j: int) {
     }
 }
 
+// The end of a backslash escape: the digits of `\x41`, `é` or `\101`, or the braces of `\u{...}`.
+@(private)
+escape_tail :: proc(src: string, e: int) -> int {
+    e      := e
+    letter := src[e - 1]
+    if (letter == 'u' || letter == 'N') && e < len(src) && src[e] == '{' {
+        close := strings.index_byte(src[e:], '}')
+        nl    := strings.index_byte(src[e:], '\n')
+        if close > 0 && (nl < 0 || close < nl) {
+            return e + close + 1
+        }
+        return e
+    }
+    want := 0
+    switch letter {
+    case 'x':
+        want = 2
+    case 'u':
+        want = 4
+    case 'U':
+        want = 8
+    case '0' ..= '7':
+        for n := 0; n < 2 && e < len(src) && src[e] >= '0' && src[e] <= '7'; n += 1 {
+            e += 1
+        }
+        return e
+    }
+    for n := 0; n < want && e < len(src) && is_hex_byte(src[e]); n += 1 {
+        e += 1
+    }
+    return e
+}
+
+@(private)
+is_hex_byte :: proc(b: u8) -> bool {
+    return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
 @(private)
 scan_span :: proc(sc: ^Scan, k: int) {
     g    := sc.g
@@ -353,6 +391,9 @@ scan_span :: proc(sc: ^Scan, k: int) {
                 if len(rule.escape) == 1 && e < sc.seg_end {
                     _, size := utf8.decode_rune(src[e:sc.seg_end])
                     e += max(size, 1)
+                    if rule.escape == "\\" {
+                        e = escape_tail(src[:sc.seg_end], e)
+                    }
                 }
                 emit(sc, j, e, .Escape)
                 sc.piece = e
@@ -560,16 +601,18 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
     } else if rule.has_regex && rule.relex {
         if cap := rule_captures(sc.g, rule, src[start:end]); cap.matched {
             cur := start
+            st  := &sc.g.states[top_frame(sc)]
             for i in 0 ..< min(len(rule.captures), MAX_CAPTURES) {
                 if cap.pos[i][0] < 0 {
                     continue
                 }
                 cs, ce := start + int(cap.pos[i][0]), start + int(cap.pos[i][1])
-                if ce <= cs || cs < cur || rule.captures[i] == .None {
+                if ce <= cs || cs < cur || rule.captures[i] == .None || is_keyword_text(st, src[cs:ce]) {
                     continue
                 }
                 relex_gap(sc, cur, cs, start)
                 emit(sc, cs, ce, rule.captures[i])
+                sc.prev_word = ""
                 cur = ce
             }
             relex_gap(sc, cur, end, start)
@@ -785,7 +828,13 @@ is_keyword_word :: proc(sc: ^Scan, st: ^State, end: int) -> bool {
     if e != end {
         return false
     }
-    key := src[sc.pos:e]
+    return is_keyword_text(st, src[sc.pos:e])
+}
+
+// True when `key` is a keyword or a bracket word of the state.
+@(private)
+is_keyword_text :: proc(st: ^State, key: string) -> bool {
+    key := key
     buf: [64]u8
     if st.case_insensitive && len(key) <= len(buf) {
         for i in 0 ..< len(key) {

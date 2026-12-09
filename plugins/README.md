@@ -304,14 +304,14 @@ thor.register_language {
 | `ident` | `{ first = "a-zA-Z_", rest = "a-zA-Z0-9_", unicode = true }`: byte classes of an identifier |
 | `keywords` | scope → word list; `case_insensitive = true` folds ASCII case |
 | `numbers` | a preset (`c`, `rust`, `python`, `go`, `odin`, `lua`, `json`) or `{ hex, bin, oct, float, exponent, separator, suffixes }` |
-| `strings` | `{ '"', escape = "\\", multiline = true, scope = "string", interpolate = { … } }`; a one-byte `escape` also takes the next character, a longer one (`"''"`) stands alone |
+| `strings` | `{ '"', escape = "\\", multiline = true, scope = "string", interpolate = { … } }`; a one-byte `escape` also takes the next character (`\` also the digits of `\x41`, `\u00e9`, `\101`, `\u{…}`), a longer one (`"''"`) stands alone |
 | `raw` | `{ start, fill, mid, close_start, close_end }`: Lua `[==[…]==]` is `{ start = "[", fill = "=", mid = "[", close_start = "]", close_end = "]" }` |
 | `heredoc` | `{ start = "<<", strip = "-~", quotes = [['"]], interpolate = { … } }`; a `strip` byte allows an indented end tag, `indent = true` always allows it, `trailing = true` lets code follow it (`END;`) |
 | `comments` | `{ line = "//" or a list, doc = { "///" }, block = { "/*", "*/" }, nested = true }` |
 | `operators`, `brackets` | matched longest first |
 | `calls`, `declares` | an identifier before `(` (or `{ next = "!" }`), the identifier after a keyword |
 | `indent_blocks` | `true` folds by indentation (Python, YAML) |
-| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states; `lookahead = true` ends the token after the last capture; `relex = true` lexes the match outside the captures as usual |
+| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states; `lookahead = true` ends the token after the last capture; `relex = true` lexes the match outside the captures, and a capture that is a keyword, as usual |
 | `states` | name → a table of the same keys; `inherit = true` takes the main rules too |
 
 A pattern is a `core:text/regex` expression with no backreferences, lookaround

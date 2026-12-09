@@ -119,7 +119,7 @@ The semantic tokens of the analyzers and of LSP servers use the same set
 | `ident` | Byte classes of the first and the next bytes of an identifier. Non-ASCII bytes are identifier bytes when `unicode = true`. |
 | `keywords` | Scope → word list. An identifier in a list gets that scope. `case_insensitive = true` folds ASCII case. |
 | `numbers` | A preset (`c`, `rust`, `python`, `go`, `odin`, `lua`, `json`) or a table: `hex`, `bin`, `oct`, `float`, `exponent`, `separator`, `suffixes`. |
-| `strings` | Delimited spans: `open` (or entry `[1]`), `close` (default: same as `open`), `escape`, `multiline`, `scope` (default `string`), `interpolate` (see injections). A one-byte `escape` also takes the next character; a longer one stands alone, so `escape = "''"` reads Pascal `'it''s'` and C# `@"a""b"`. |
+| `strings` | Delimited spans: `open` (or entry `[1]`), `close` (default: same as `open`), `escape`, `multiline`, `scope` (default `string`), `interpolate` (see injections). A one-byte `escape` also takes the next character, and `\` takes the digits of `\x41`, `\u00e9`, `\U0001F600` and `\101` and the braces of `\u{…}` and `\N{…}`; a longer one stands alone, so `escape = "''"` reads Pascal `'it''s'` and C# `@"a""b"`. |
 | `raw` | Tagged delimiters: `start`, a run of `fill` bytes (the tag; a byte-class body, `"^("` is any byte but `(`), then `mid`. The span ends at `close_start`, the same tag, then `close_end`. Rust `r#"…"#` is `{ start = "r", fill = "#", mid = '"', close_start = '"' }`; Lua `[==[…]==]` is `{ start = "[", fill = "=", mid = "[", close_start = "]", close_end = "]" }`. The tag is stored in the checkpoint. |
 | `heredoc` | `{ start = "<<", strip = "-", quotes = [['"]] }`: the word after `start` (after an optional `strip` byte and quotes) ends the span on a later line. `strip` is a set of bytes (`"-~"`), and one of them allows an indented end tag. `indent = true` always allows it. `trailing = true` lets code follow the end tag on its line (Jai and Seam `#string END;`). A quoted tag turns off `interpolate`. The tag is stored in the checkpoint. |
 | `comments` | `line` (one or a list), `doc` (line openers with the `doc` scope, `"///"`), `block` (`{ open, close }`, `nested = true`). A second block form is a `strings` entry with `scope = "comment"`. |
@@ -144,7 +144,8 @@ opens or closes a node: `cast\s*\(\s*\*?([A-Za-z_]\w*)` marks a type and
 leaves `cast`, `(` and `*` to the keywords, brackets and operators. Patterns run
 in that text too, except at the match start, where the rule itself matches a
 prefix again. Openers (strings, comments) do not. A capture with the scope `""`
-is lexed the same way. A capture keeps its group number when an optional group
+is lexed the same way, and so is a capture whose text is a keyword of the state, so
+`([A-Za-z_]\w*)\s+[A-Za-z_]\w*\s*;` marks the type of `Foo x;` and leaves `return x;` alone. A capture keeps its group number when an optional group
 before it does not match. A pattern holds at most nine groups.
 The syntax is the `core:text/regex` syntax without backreferences,
 lookaround and non-greedy repeats, so every pattern compiles to a DFA (see
