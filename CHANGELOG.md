@@ -1,3 +1,7 @@
+# 2026.12.3
+
+- `.sm` and `.smi` files show the Seam icons in the explorer, the tabs and quick open.
+
 # 2026.12.2
 
 - File > Open recent lists the recent folders and has a "Clear recently opened" row.
