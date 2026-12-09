@@ -66,7 +66,7 @@ test_register_and_run_lexer :: proc(t: ^testing.T) {
     testing.expect(t, spans[1].role == "strings", "second role")
 }
 
-@(private = "file")
+@(private)
 role_covering :: proc(spans: []Span, source, needle: string) -> string {
     at := strings.index(source, needle)
     if at < 0 {
@@ -146,7 +146,7 @@ main :: proc() {
 }
 `
     spans := highlight(&m, "", src, ".odin", context.allocator)
-    defer delete(spans)
+    defer spans_free(spans)
     testing.expect(t, len(spans) > 0, "odin spans produced")
 
     expect :: proc(t: ^testing.T, spans: []Span, src, needle, want: string) {
@@ -1199,7 +1199,7 @@ test_large_source_highlights_one_window :: proc(t: ^testing.T) {
 
     mid           := len(source) / 2
     spans, lo, hi := highlight_range(&m, "big.odin", source, ".odin", mid, mid + 2000, context.allocator)
-    defer delete(spans)
+    defer spans_free(spans)
     testing.expect(t, len(spans) > 0, "the window has spans")
     testing.expect(t, lo <= mid && hi >= mid + 2000 && hi - lo <= LARGE_WINDOW_BYTES + 100, "covered range holds the window")
     for s in spans {
@@ -1237,7 +1237,7 @@ test_one_long_line_stays_windowed :: proc(t: ^testing.T) {
 
     mid           := len(source) / 2
     spans, lo, hi := highlight_range(&m, "big.odin", source, ".odin", mid, mid + 2000, context.allocator)
-    defer delete(spans)
+    defer spans_free(spans)
     testing.expectf(t, lo <= mid && hi >= mid + 2000 && hi - lo <= LARGE_WINDOW_BYTES, "window %d..%d", lo, hi)
 
     script := `thor.register_language {
@@ -1293,4 +1293,12 @@ end)`
     quiet := `if thor.lint then thor.lint.register("*", function() return {} end) end`
     testing.expect(t, manager_load_source(&m, "quiet", "plugins/quiet", quiet, {}), "plugin script runs")
     testing.expect(t, !manager_has_linters(&m, ".c"), "a permission-free plugin registered a linter")
+}
+
+// Frees spans and the roles a native engine allocates with them.
+spans_free :: proc(spans: []Span) {
+    for s in spans {
+        delete(s.role)
+    }
+    delete(spans)
 }
