@@ -324,7 +324,7 @@ start_interp :: proc(sc: ^Scan, rule: ^Span_Rule, i, j: int) {
     }
 }
 
-// The end of a backslash escape: the digits of `\x41`, `é` or `\101`, or the braces of `\u{...}`.
+// The end of a backslash escape: the digits of `\x41` or `\101`, or the braces of `\u{...}`.
 @(private)
 escape_tail :: proc(src: string, e: int) -> int {
     e      := e
