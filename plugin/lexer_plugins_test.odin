@@ -471,6 +471,76 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             },
             {0, 5},
         },
+        {
+            ".c",
+            "static Vec2 *make(Vec2 v, size_t n) {\n" +
+                "    Vec2 *p = (Vec2 *)malloc(n);\n" +
+                "    struct stat st;\n" +
+                "    pthread_t th;\n" +
+                "    x = a * b;\n" +
+                "    y = (Vec2)v;\n" +
+                "    return \"\\x41\\101\\u00e9\";\n" +
+                "}\n",
+            {
+                {"Vec2 v", "warning"},
+                {"v,", ""},
+                {"Vec2 *p", "warning"},
+                {"(Vec2 *)", "foreground"},
+                {"Vec2 *)", "warning"},
+                {"st;", ""},
+                {"pthread_t", "warning"},
+                {"a *", ""},
+                {"b;", ""},
+                {"Vec2)v", "warning"},
+                {"return", "keywords"},
+                {"41\\101", "conflict"},
+                {"01\\u", "conflict"},
+                {"e9\"", "conflict"},
+            },
+            {0, 7},
+        },
+        {
+            ".c",
+            "int len(const Str *s, const char *c);\n#pragma clang loop unroll(disable)\nNode* n = 0;\n",
+            {
+                {"Str", "warning"},
+                {"const Str", "keywords"},
+                {"s,", ""},
+                {"char", "warning"},
+                {"loop", "conflict"},
+                {"(disable", "foreground"},
+                {"Node", "warning"},
+            },
+            {-1, -1},
+        },
+        {
+            ".cpp",
+            "std::vector<Widget> items;\n" +
+                "void draw(const std::string& name, Canvas& c) {\n" +
+                "    auto p = std::make_unique<Shape>(1);\n" +
+                "    Point origin{0, 0};\n" +
+                "    Layout::Row row;\n" +
+                "    int n = a < b && c > d;\n" +
+                "    return static_cast<int>(n);\n" +
+                "}\n",
+            {
+                {"std::vector", "accent_secondary"},
+                {"vector<", "warning"},
+                {"Widget>", ""},
+                {"const std", "keywords"},
+                {"std::string", "accent_secondary"},
+                {"string&", "warning"},
+                {"Canvas", "warning"},
+                {"make_unique", "functions"},
+                {"Point", "warning"},
+                {"Layout", "warning"},
+                {"Row row", "warning"},
+                {"a <", ""},
+                {"c >", ""},
+                {"static_cast", "keywords"},
+            },
+            {1, 7},
+        },
     }
 
     for c in cases {
