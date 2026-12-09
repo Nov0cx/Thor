@@ -1,9 +1,9 @@
-# 2026.12.1
+# 2026.12.2
 
-- **Windows console.** `thor.com` comes with `thor.exe`: `thor fmt`, `thor --version` and `thor --wait` show their output and give their exit code in `cmd` and PowerShell, and `thor <folder>` returns at once.
-- **Odin analyzer.** `asm` templates parse in more forms, and a call to one has its result types in hover, completion and type checks.
-- **Formatting.** Ctrl+S on a second file while a format on save runs waits for it. Format Selection no longer formats the line after the selection.
-- **Highlighting.** HTML `<script>` and `<style>` bodies, YAML block scalars, TOML arrays, escaped quotes and `#` inside values colour correctly.
-- **Editing.** Escape after adding cursors keeps the cursor they were added to, and Delete line on the last line removes it whole.
-- **Git.** Diff marks show with `diff.noprefix`, `diff.mnemonicPrefix` and `diff.external`, and the files in an untracked folder show as untracked.
-- **Stability.** A file that gets shorter while it loads no longer crashes the editor on Linux and macOS, and a 3D model over 64 MiB no longer blocks it.
+- **Native highlighting.** Every bundled language highlights and folds with Thor's own grammar engine, and Odin with Thor's own Odin parser, which is faster on large files.
+- **Fewer colors in places.** A language with no language server colors less detail than before, and code inside a string no longer gets the colors of its own language. Python, Starlark, Ruby, Lua and Nim fold by indentation.
+- **Tree-sitter is removed.** Plugins that use `thor.ts`, the `highlights` or `injections` queries or `grammar = "<name>"` in `register_language` must move to `thor.lexer { … }` and `thor.syntax`; the console names each one.
+- **Plugin grammars.** `thor.lexer { … }` compiles a native grammar for `register_language`, `engine = "odin"` selects the Odin parser, and each scope has a default color.
+- **`thor.syntax`.** Plugins get the token tree of a native grammar with `parse`, `parse` with a callback on a worker thread, and `parse_active` (permission `read`).
+- **Open recent.** File > Open recent lists the recent folders and has a "Clear recently opened" row.
+- **Seam.** Highlighting and folds for `.sm` and `.smi` files.
