@@ -254,23 +254,24 @@ end
 
 ```lua
 thor.register_language {
-    name = "odin",
-    extensions = { ".odin" },
-    grammar = "odin",                -- a tree-sitter grammar compiled into Thor
-    highlights = "highlights.scm",   -- optional; a file here, or a query inline
-    injections = "injections.scm",   -- optional; the same, for the injections query
-    colors = { keyword = thor.theme.keywords, comment = thor.theme.comments },
+    name       = "Toy",
+    extensions = { ".toy" },
+    grammar    = thor.lexer { … },              -- the native engine, below
+    colors     = { preproc = thor.theme.attributes }, -- optional: a scope's role for this language
 }
 ```
 
-`colors` maps tree-sitter capture names (or their head, so `type.builtin` falls
-back to `type`) to theme roles. Without `grammar`, supply a `highlight` function
-returning `{ start, end, role }` byte spans instead.
+`grammar = thor.lexer { … }` is the native engine (see below), and every bundled
+grammar language uses it. `engine = "odin"` highlights and folds Odin with
+Thor's own Odin parser. Both name *scopes*, and each scope has a default role,
+so `colors` is optional and only overrides a scope for that language. Without
+`grammar`, supply a `highlight` function returning `{ start, end, role }` byte
+spans instead.
 
-`grammar` may also be a `thor.lexer { … }` grammar, the native engine (see
-below), and `engine = "odin"` highlights and folds Odin with Thor's own Odin
-parser. Both name *scopes*, and each scope has a default role, so `colors` is
-optional and only overrides a scope for that language.
+`grammar = "<name>"` still selects a tree-sitter grammar compiled into Thor, with
+`colors` mapping its capture names (or their head, so `type.builtin` falls back
+to `type`) to roles, and optional `highlights` and `injections` queries (below).
+No bundled plugin uses it, and it is removed in a later release.
 
 ### Native grammars: `thor.lexer`
 
@@ -304,19 +305,23 @@ thor.register_language {
 | `ident` | `{ first = "a-zA-Z_", rest = "a-zA-Z0-9_", unicode = true }`: byte classes of an identifier |
 | `keywords` | scope → word list; `case_insensitive = true` folds ASCII case |
 | `numbers` | a preset (`c`, `rust`, `python`, `go`, `odin`, `lua`, `json`) or `{ hex, bin, oct, float, exponent, separator, suffixes }` |
-| `strings` | `{ '"', escape = "\\", multiline = true, scope = "string", interpolate = { … } }` |
+| `strings` | `{ '"', escape = "\\", multiline = true, scope = "string", interpolate = { … } }`; a one-byte `escape` also takes the next character, a longer one (`"''"`) stands alone |
 | `raw` | `{ start, fill, mid, close_start, close_end }`: Lua `[==[…]==]` is `{ start = "[", fill = "=", mid = "[", close_start = "]", close_end = "]" }` |
-| `heredoc` | `{ start = "<<", strip = "-", quotes = [['"]], interpolate = { … } }` |
+| `heredoc` | `{ start = "<<", strip = "-~", quotes = [['"]], interpolate = { … } }`; a `strip` byte allows an indented end tag, `indent = true` always allows it, `trailing = true` lets code follow it (`END;`) |
 | `comments` | `{ line = "//" or a list, doc = { "///" }, block = { "/*", "*/" }, nested = true }` |
 | `operators`, `brackets` | matched longest first |
 | `calls`, `declares` | an identifier before `(` (or `{ next = "!" }`), the identifier after a keyword |
 | `indent_blocks` | `true` folds by indentation (Python, YAML) |
-| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states |
+| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states; `lookahead = true` ends the token after the last capture |
 | `states` | name → a table of the same keys; `inherit = true` takes the main rules too |
 
 A pattern is a `core:text/regex` expression with no backreferences, lookaround
-or non-greedy repeats. The longest match wins. A pattern with no `scope`
-consumes its match as plain text. Write patterns as `[=[ … ]=]` long strings,
+or non-greedy repeats, and `^`, `$` and `\b` only at its start or end. The
+longest match wins. A string, comment or heredoc opener at least as long as the
+match wins over it, and so does a keyword when the match is exactly that word.
+A pattern with no `scope` consumes its match as plain text. With `lookahead =
+true`, `([A-Za-z_]\w*)\s*::\s*\(` colors the name and leaves `::` and `(` to
+the operators and brackets. Write patterns as `[=[ … ]=]` long strings,
 since a bracket class ends a plain `[[ … ]]` early.
 
 `interpolate` is a list of `{ open, close, language }`. An entry with no `close`
@@ -389,7 +394,7 @@ thor.register_language {
 }
 ```
 
-`highlights` replaces the grammar's compiled-in highlights query.
+For a tree-sitter grammar, `highlights` replaces its compiled-in highlights query.
  A name ending
 in `.scm` is read from the plugin's folder; anything else is the query itself. A
 query that does not compile is reported on the console with its byte offset and
@@ -413,10 +418,8 @@ Only compiled-in grammars can be injected (a name such as `js` or `py` maps to
 its grammar), one level deep, at most 128 ranges per highlight. Without
 `#set! injection.include-children` the child nodes of the range are left out.
 Each range parses on its own; `injection.combined` is read but not joined.
-Built-in injections: Lua `ffi.cdef` strings as C, Rust macro bodies as Rust,
-C++ raw strings by their delimiter, and the tagged-template, heredoc and
-quasi-quote forms of JavaScript, PHP, Haskell and Nix when they name a
-compiled-in grammar.
+The bundled languages are on `thor.lexer`, so the compiled-in injections
+queries no longer apply to them.
 
 Grammars stay compiled into the editor. Adding one is a source change (see
 `CLAUDE.md`); queries over an existing grammar are data.

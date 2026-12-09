@@ -1,16 +1,18 @@
 # Plugins
 
 Every language Thor highlights is a Lua plugin (`plugins/<id>/plugin.lua`),
-backed by a tree-sitter grammar, a native grammar (`thor.lexer`, used by INI
-and shell), Thor's own Odin parser, or a pure-Lua lexer. Plugins can also add commands, panels and key bindings — this page
+backed by a native grammar (`thor.lexer`), Thor's own Odin parser, or a
+pure-Lua lexer. Plugins can also add commands, panels and key bindings — this page
 covers using them; see [`plugins/README.md`](../plugins/README.md) for
 writing one.
 
 ## Syntax highlighting
 
 Thor ships plugins for Odin, Lua, C, C++, Go, Jai, JavaScript/JSX, TypeScript,
-TSX, Rust, Python, Ruby, Java, Kotlin, Zig, C#, PHP, Haskell, OCaml, assembly,
-and config/markup formats such as JSON, Markdown, shell and batch. Nothing to
+TSX, Rust, Python, Starlark, Ruby, Java, Kotlin, Zig, C#, PHP, Haskell, OCaml,
+Nim, Nix, Pascal, Common Lisp, HCL/Terraform,
+[Seam](https://github.com/Nov0cx/Seam) (`.sm`, `.smi`), assembly, and
+config/markup formats such as JSON, Markdown, shell and batch. Nothing to
 configure — a file's extension (or, for extensionless names like `Makefile`,
 its basename) picks the plugin.
 
