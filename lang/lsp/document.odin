@@ -3,7 +3,7 @@
 // buffer, which is always correct and keeps the LF-collapsed text the position
 // layer indexes. A server that advertises Incremental gets a ranged change
 // instead (`did_change_incremental_params`, built in `server.odin` from a
-// `treecache.source_edit` against the document's previous text).
+// `source_edit` against the document's previous text).
 package lsp
 
 import "base:runtime"

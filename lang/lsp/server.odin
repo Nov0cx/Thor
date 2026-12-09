@@ -24,7 +24,6 @@ import "core:time"
 
 import lang ".."
 import "../../shell"
-import "../../treecache"
 
 // How long a start may take before the server is given up on. A cold clangd
 // indexing a large project answers `initialize` well inside it.
@@ -998,10 +997,10 @@ server_publish :: proc(s: ^Server, path, source: string, revision: u64) {
     start_line, start_char, end_line, end_char := 0, 0, 0, 0
     replacement := ""
     if incremental {
-        edit := treecache.source_edit(doc.text, source)
-        start_line, start_char = position_from_offset(&doc.lines, int(edit.start_byte))
-        end_line, end_char = position_from_offset(&doc.lines, int(edit.old_end_byte))
-        replacement = source[edit.start_byte:edit.new_end_byte]
+        start, old_end, new_end := source_edit(doc.text, source)
+        start_line, start_char = position_from_offset(&doc.lines, start)
+        end_line, end_char = position_from_offset(&doc.lines, old_end)
+        replacement = source[start:new_end]
     }
 
     doc = server_document(s, path, source, revision)
