@@ -323,13 +323,6 @@ install_tree_metatable :: proc(L: ^lua.State) {
     lua.pop(L, 1)
 }
 
-// Adds a method to the table on top of the stack.
-@(private)
-set_method :: proc(L: ^lua.State, name: cstring, fn: lua.CFunction) {
-    lua.pushcfunction(L, fn)
-    lua.setfield(L, -2, name)
-}
-
 @(private)
 tree_gc :: proc "c"(L: ^lua.State) -> c.int {
     context = runtime.default_context()

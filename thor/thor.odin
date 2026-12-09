@@ -1058,6 +1058,7 @@ run :: proc(thor: ^Thor) {
         }
         plugin_zone := prof.zone_begin("plugins")
         thor_dispatch_plugin_execs(thor)
+        plugin.manager_poll_syntax(&thor.plugins)
         plugin.manager_dispatch_tick(&thor.plugins)
         thor_sync_plugin_commands(thor)
         prof.zone_end(plugin_zone)

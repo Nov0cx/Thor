@@ -205,6 +205,10 @@ Manager :: struct {
     query_files:       map[string]Query_File,
     // Callbacks of running thor.exec calls, by the id the host gave them. Owned refs.
     exec_pending:      map[u64]Callback,
+    // Running thor.syntax.parse calls with a callback, and their callbacks by job id. Owned.
+    syntax_jobs:       [dynamic]^Syntax_Job,
+    syntax_pending:    map[u64]Callback,
+    syntax_next_id:    u64,
     // Bytes the Lua state holds, and the most it may hold (see lua_alloc).
     mem_used:          uint,
     mem_cap:           uint,
@@ -278,6 +282,7 @@ manager_init :: proc(m: ^Manager) {
     m.query_files = make(map[string]Query_File)
     m.exec_pending = make(map[u64]Callback)
     ts_init(m)
+    syntax_init(m)
     lexer_init(m)
 }
 
@@ -338,6 +343,7 @@ manager_destroy :: proc(m: ^Manager) {
         unref(m, cb.ref)
     }
     delete(m.exec_pending)
+    syntax_destroy(m)
     ts_destroy(m)
     lexer_destroy(m)
     syntax.highlighter_destroy(&m.highlighter)
@@ -671,6 +677,8 @@ push_api_table :: proc(m: ^Manager, index: int) {
 
     push_ts_table(m, index, perms)
     lua.setfield(L, api, "ts")
+    push_syntax_table(m, index, perms)
+    lua.setfield(L, api, "syntax")
 }
 
 // thor.permissions(): the permission names this plugin was granted, so it can
@@ -1385,6 +1393,9 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
         key := strings.to_lower(lang.name != "" ? lang.name : plugin_id(m, index))
         lang.engine = .Lexer
         lang.grammar = key
+        if old := syntax.lexer_grammar(&m.highlighter, key); old != nil {
+            syntax_jobs_stop(m, old)
+        }
         syntax.register_lexer(&m.highlighter, key, compiled)
     }
     if engine, ok := field_string(L, "engine"); ok {

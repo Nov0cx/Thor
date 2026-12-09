@@ -23,6 +23,7 @@ Recorder :: struct {
     count:     int,    // nodes in the last rendered tree
     exec_ids:  u64,    // the last id rec_exec_async gave
     command:   string, // owned; the last command rec_exec_async got
+    active:    string, // the path rec_active_path answers
 }
 
 @(private = "file")
@@ -102,6 +103,11 @@ rec_write :: proc(host: rawptr, path, text: string) {
     r.text = strings.clone(text)
 }
 
+@(private = "file")
+rec_active_path :: proc(host: rawptr) -> string {
+    return (cast(^Recorder)host).active
+}
+
 // Gives back the text of the last write, whatever the path.
 @(private = "file")
 rec_read :: proc(host: rawptr, path: string) -> (string, bool) {
@@ -150,6 +156,7 @@ recording_manager :: proc(m: ^Manager, r: ^Recorder) {
             workspace = rec_workspace,
             data_root = rec_data_root,
             read = rec_read,
+            active_path = rec_active_path,
             write = rec_write,
             panel = rec_panel,
             panel_render = rec_panel_render,
@@ -1219,4 +1226,225 @@ test_sandbox_refuses_catastrophic_pattern :: proc(t: ^testing.T) {
     testing.expect(t, time.tick_since(start) < time.Second, "the pattern ran")
     testing.expect(t, ok, "pcall should catch the refusal")
     testing.expect(t, !strings.contains(strings.to_string(r.output), "ran"), "the pattern was not refused")
+}
+
+// A C-like grammar for the thor.syntax tests.
+@(private = "file")
+SYNTAX_C :: `thor.register_language {
+    name = "C", extensions = { ".c" },
+    grammar = thor.lexer {
+        ident = { first = "a-zA-Z_", rest = "a-zA-Z0-9_" },
+        keywords = { keyword = { "if", "return", "int" } },
+        strings = { { '"', escape = "\\" } },
+        comments = { line = "//", block = { "/*", "*/" } },
+        operators = { "=", ";", "+" },
+        brackets = { { "{", "}" }, { "(", ")" } },
+    },
+}
+`
+
+@(test)
+test_syntax_parse_find_and_walk :: proc(t: ^testing.T) {
+    r: Recorder
+    recorder_init(&r)
+    defer recorder_destroy(&r)
+    m: Manager
+    recording_manager(&m, &r)
+    defer manager_destroy(&m)
+
+    script := SYNTAX_C +
+        `
+thor.print("supports=" .. tostring(thor.syntax.supports("c")) .. "," .. tostring(thor.syntax.supports("nope")))
+local tree, err = thor.syntax.parse("int f(int a) {\n  // note\n  if (a) { return \"x\"; }\n}\n", "c")
+if not tree then thor.print("parse failed: " .. tostring(err)) return end
+local root = tree:root()
+thor.print("root=" .. root:type() .. " lang=" .. tree:language() .. " error=" .. tostring(root.has_error))
+local comments = tree:find { type = "comment" }
+thor.print("comment=" .. comments[1]:text() .. " row=" .. comments[1].start_row .. " col=" .. comments[1].start_column)
+local inner = tree:find { type = "string", inside = { type = "block", text = "^{ return" } }
+thor.print("inner=" .. #inner .. ":" .. inner[1]:text())
+local body = comments[1]:parent()
+thor.print("body=" .. body:type() .. " first=" .. body:child(0):text() .. " named=" .. tostring(body:child(0).named))
+thor.print("named=" .. body:named_child(0):text() .. " count=" .. body:named_child_count() .. "/" .. body:child_count())
+thor.print("next=" .. comments[1]:next():text() .. " prev=" .. comments[1]:prev():text())
+thor.print("at=" .. root:descendant_at(tree:source():find("return")):text())
+thor.print("lines=" .. #tree:find { line = 2 } .. " tokens=" .. #tree:tokens(0, 0))
+thor.print("eq=" .. tostring(comments[1] == tree:find { type = "comment" }[1]) .. " str=" .. tostring(comments[1]))
+local bad = thor.syntax.parse("a ) b", "c")
+thor.print("bad=" .. tostring(bad:root().has_error) .. " missing=" .. tostring(thor.syntax.parse("x", "nope")))
+`
+    testing.expect(t, manager_load_source(&m, "walker", "plugins/walker", script, {}), "plugin runs")
+    out := printed(&r)
+    for want in ([]string{
+        "supports=true,false",
+        "root=source lang=c error=false",
+        "comment=// note row=1 col=2",
+        `inner=1:"x"`,
+        "body=block first={ named=false",
+        "named=// note count=4/6",
+        "next=if prev={",
+        "at=return",
+        "lines=12 tokens=5",
+        "eq=true str=<comment 17..24>",
+        "bad=true missing=nil",
+    }) {
+        testing.expectf(t, strings.contains(out, want), "missing %q in %q", want, out)
+    }
+}
+
+@(test)
+test_syntax_parse_odin :: proc(t: ^testing.T) {
+    r: Recorder
+    recorder_init(&r)
+    defer recorder_destroy(&r)
+    m: Manager
+    recording_manager(&m, &r)
+    defer manager_destroy(&m)
+
+    script := `thor.register_language { name = "Odin", extensions = { ".odin" }, engine = "odin" }
+local tree = thor.syntax.parse("package p\n\n// note\nmain :: proc() {\n}\n", "odin")
+thor.print("comment=" .. tree:find { type = "comment" }[1]:text() .. " blocks=" .. #tree:find { type = "block" })`
+    testing.expect(t, manager_load_source(&m, "odin", "plugins/odin", script, {}), "plugin runs")
+    out := printed(&r)
+    testing.expectf(t, strings.contains(out, "comment=// note blocks=2"), "odin tree wrong: %q", out)
+}
+
+@(test)
+test_syntax_parse_limits :: proc(t: ^testing.T) {
+    r: Recorder
+    recorder_init(&r)
+    defer recorder_destroy(&r)
+    m: Manager
+    recording_manager(&m, &r)
+    defer manager_destroy(&m)
+
+    big := SYNTAX_C +
+        `local tree, err = thor.syntax.parse(string.rep("x", 5 * 1024 * 1024), "c")
+thor.print("big=" .. tostring(tree) .. "," .. tostring(err))
+local found, ferr = thor.syntax.parse("x", "c"):find { text = "[" }
+thor.print("pattern=" .. tostring(found) .. "," .. tostring(ferr))`
+    testing.expect(t, manager_load_source(&m, "big", "plugins/big", big, {}), "plugin runs")
+    out := printed(&r)
+    testing.expectf(t, strings.contains(out, "big=nil,source too large, use the callback form"), "a huge source was lexed: %q", out)
+    testing.expectf(t, strings.contains(out, "pattern=nil,malformed text pattern"), "a bad pattern passed: %q", out)
+
+    script := `local tree = thor.syntax.parse(string.rep("{ x; }\n", 200000), "c")
+while true do pcall(function() return tree:find { type = "block", inside = { type = "source" } } end) end`
+    start  := time.tick_now()
+    testing.expect(t, !manager_load_source(&m, "slow", "plugins/slow", script, {}), "find outran its budget")
+    elapsed := time.tick_since(start)
+    testing.expectf(t, elapsed < 4 * CALL_BUDGET, "stopped at %v", elapsed)
+}
+
+// Pumps the parses with a callback until none runs.
+@(private = "file")
+pump_syntax :: proc(t: ^testing.T, m: ^Manager) {
+    start := time.tick_now()
+    for manager_syntax_busy(m) && time.tick_since(start) < 10 * time.Second {
+        manager_poll_syntax(m)
+        time.sleep(time.Millisecond)
+    }
+    testing.expect(t, !manager_syntax_busy(m), "the parses finished")
+}
+
+@(test)
+test_syntax_parse_callback :: proc(t: ^testing.T) {
+    r: Recorder
+    recorder_init(&r)
+    defer recorder_destroy(&r)
+    m: Manager
+    recording_manager(&m, &r)
+    defer manager_destroy(&m)
+
+    script := SYNTAX_C +
+        `thor.register_language {
+    name = "Hooked", extensions = { ".hk" },
+    grammar = thor.lexer {
+        ident = { first = "a-z", rest = "a-z" },
+        patterns = { { match = "@@", hook = function(line, pos, state) return pos + 2, "keyword", state end } },
+    },
+}
+local src = string.rep("int x; // c\n", 1000) .. string.rep("y", 5 * 1024 * 1024)
+local r = thor.syntax.parse(src, "c", function(tree, err)
+    thor.print("async=" .. #tree:find { type = "comment" } .. "," .. tostring(err))
+end)
+thor.print("returned=" .. tostring(r))
+thor.syntax.parse("a @@ b @@", "hooked", function(tree, err)
+    thor.print("hooked=" .. #tree:find { type = "keyword" })
+end)
+thor.syntax.parse("main :: proc() {}", "nope", function() end)`
+    testing.expect(t, manager_load_source(&m, "async", "plugins/async", script, {}), "plugin runs")
+    pump_syntax(t, &m)
+    out := printed(&r)
+    for want in ([]string{"returned=nil", "async=1000,nil", "hooked=2"}) {
+        testing.expectf(t, strings.contains(out, want), "missing %q in %q", want, out)
+    }
+}
+
+// A plugin reload drops the callbacks of the parses still running.
+@(test)
+test_syntax_callback_dropped_on_destroy :: proc(t: ^testing.T) {
+    r: Recorder
+    recorder_init(&r)
+    defer recorder_destroy(&r)
+    m: Manager
+    recording_manager(&m, &r)
+
+    script := SYNTAX_C + `thor.syntax.parse(string.rep("int x;\n", 100000), "c", function() thor.print("ran") end)`
+    testing.expect(t, manager_load_source(&m, "drop", "plugins/drop", script, {}), "plugin runs")
+    testing.expect(t, manager_syntax_busy(&m))
+    manager_destroy(&m)
+    testing.expect(t, !strings.contains(printed(&r), "ran"), "a dropped callback ran")
+}
+
+@(test)
+test_syntax_parse_active :: proc(t: ^testing.T) {
+    r: Recorder
+    recorder_init(&r)
+    defer recorder_destroy(&r)
+    m: Manager
+    recording_manager(&m, &r)
+    defer manager_destroy(&m)
+    r.active = "src/main.c"
+    r.text = strings.clone("int main() { return 0; } // end\n")
+
+    testing.expect(t, manager_load_source(&m, "lang", "plugins/lang", SYNTAX_C, {}), "language loads")
+    no_read := `thor.print("unbound=" .. tostring(thor.syntax.parse_active))`
+    testing.expect(t, manager_load_source(&m, "noread", "plugins/noread", no_read, {}), "plugin runs")
+    script := `local tree, err = thor.syntax.parse_active()
+if not tree then thor.print("active failed: " .. tostring(err)) return end
+thor.print("active=" .. tree:language() .. ":" .. tree:find { type = "comment" }[1]:text())`
+    testing.expect(t, manager_load_source(&m, "reader", "plugins/reader", script, {.Read}), "plugin runs")
+    out := printed(&r)
+    testing.expectf(t, strings.contains(out, "unbound=nil"), "parse_active without read: %q", out)
+    testing.expectf(t, strings.contains(out, "active=c:// end"), "active tree wrong: %q", out)
+}
+
+// A node that outlives its tree answers nothing.
+@(test)
+test_syntax_node_on_freed_tree :: proc(t: ^testing.T) {
+    r: Recorder
+    recorder_init(&r)
+    defer recorder_destroy(&r)
+    m: Manager
+    recording_manager(&m, &r)
+    defer manager_destroy(&m)
+
+    index := new_plugin(&m, "freed", "plugins/freed", {})
+    lua.rawgeti(m.state, lua.REGISTRYINDEX, lua.Integer(m.plugins[index].env_ref))
+    lua.pushcfunction(m.state, syntax_tree_gc)
+    lua.setfield(m.state, -2, "free_tree")
+    lua.pop(m.state, 1)
+
+    script := SYNTAX_C +
+        `local tree = thor.syntax.parse("{ x }", "c")
+local root = tree:root()
+free_tree(tree)
+thor.print("type=" .. tostring(root:type()) .. " text=[" .. root:text() .. "] end=" .. tostring(root.end_byte))
+thor.print("child=" .. tostring(root:child(0)) .. " count=" .. tostring(root:child_count()) .. " root=" .. tostring(tree:root()))`
+    testing.expect(t, load_chunk(&m, index, "", transmute([]byte)script), "plugin runs")
+    out := printed(&r)
+    for want in ([]string{"type=nil text=[] end=nil", "child=nil count=0 root=nil"}) {
+        testing.expectf(t, strings.contains(out, want), "missing %q in %q", want, out)
+    }
 }
