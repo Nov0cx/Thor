@@ -329,7 +329,6 @@ test_live_clean_sources :: proc(t: ^testing.T) {
         "textedit",
         "theme",
         "thor",
-        "treecache",
         "update",
         "vt",
         "watch",

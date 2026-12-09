@@ -1,6 +1,6 @@
-// Plugin host: owns the Lua VM, the tree-sitter engine, and the language
-// registry plugins fill at load time. A language is backed by a tree-sitter
-// grammar or a pure-Lua lexer. Highlighting resolves to color roles.
+// Plugin host: owns the Lua VM, the syntax engines, and the language registry
+// plugins fill at load time. A language is backed by a `thor.lexer` grammar,
+// the Odin engine, or a pure-Lua lexer. Highlighting resolves to color roles.
 //
 // Each plugin runs sandboxed (see sandbox.odin): its own `_ENV`, a trimmed
 // standard library, and a `thor` table holding only what its manifest.lua grants.
@@ -22,7 +22,6 @@ import "../input"
 import "../syntax"
 import "../syntax/lexer"
 import "../theme"
-import ts "../vendor/odin-tree-sitter"
 
 // Lua's LUA_NOREF; marks a callback slot with no Lua function.
 NOREF :: -2
@@ -32,7 +31,7 @@ Language :: struct {
     name:       string,
     extensions: [dynamic]string,
     engine:     syntax.Engine,
-    grammar:    string,            // tree-sitter grammar id, or the lexer key of the Lexer engine
+    grammar:    string,            // the lexer key of the Lexer engine, "odin" for the Odin engine
     colors:     map[string]string, // capture name (or its head) -> color role
     lexer:      Callback,          // pure-Lua lexer, or an unset ref
     // The lexer reads each line on its own, so it can be given the visible lines
@@ -198,11 +197,6 @@ Manager :: struct {
     panel_refs:        map[string][dynamic]Callback, // owned, keys and refs both
     // Bounds of the canvas being drawn, so a plugin draws in canvas coordinates.
     canvas:            Canvas_Rect,
-    // Tree-sitter state backing thor.ts (see api_ts.odin).
-    ts_state:          Ts_State,
-    // `.scm` files read for plugin queries, by resolved path; a failure is cached
-    // too. Read once per manager, so an edited file takes effect on reload. Owned.
-    query_files:       map[string]Query_File,
     // Callbacks of running thor.exec calls, by the id the host gave them. Owned refs.
     exec_pending:      map[u64]Callback,
     // Running thor.syntax.parse calls with a callback, and their callbacks by job id. Owned.
@@ -217,12 +211,6 @@ Manager :: struct {
     active_owner:      int,  // the plugin whose call runs now, or -1
     // The logger of the context manager_init ran under, for lua_panic.
     logger:            runtime.Logger,
-}
-
-@(private)
-Query_File :: struct {
-    source: string, // owned; empty when found == false
-    found:  bool,
 }
 
 // Wires the host services a plugin can call. Call once after manager_init.
@@ -279,9 +267,7 @@ manager_init :: proc(m: ^Manager) {
     m.tick_at = time.tick_now()
     m.commands = make(map[string]Callback)
     m.panel_refs = make(map[string][dynamic]Callback)
-    m.query_files = make(map[string]Query_File)
     m.exec_pending = make(map[u64]Callback)
-    ts_init(m)
     syntax_init(m)
     lexer_init(m)
 }
@@ -334,17 +320,11 @@ manager_destroy :: proc(m: ^Manager) {
         delete(p.dir)
     }
     delete(m.plugins)
-    for path, qf in m.query_files {
-        delete(path)
-        delete(qf.source)
-    }
-    delete(m.query_files)
     for _, cb in m.exec_pending {
         unref(m, cb.ref)
     }
     delete(m.exec_pending)
     syntax_destroy(m)
-    ts_destroy(m)
     lexer_destroy(m)
     syntax.highlighter_destroy(&m.highlighter)
     if m.state != nil {
@@ -675,8 +655,6 @@ push_api_table :: proc(m: ^Manager, index: int) {
         bind(L, m, index, api, "panel", api_panel)
     }
 
-    push_ts_table(m, index, perms)
-    lua.setfield(L, api, "ts")
     push_syntax_table(m, index, perms)
     lua.setfield(L, api, "syntax")
 }
@@ -1362,8 +1340,7 @@ upvalueindex :: proc "c"(i: c.int) -> c.int {
 }
 
 // thor.register_language{...}: binds extensions to a grammar or a Lua lexer,
-// with a capture-name -> theme-role map. `highlights` names a .scm file in the
-// plugin folder that replaces the compiled-in highlights query for the grammar.
+// with a scope -> theme-role map.
 @(private)
 api_register_language :: proc "c"(L: ^lua.State) -> c.int {
     context = runtime.default_context()
@@ -1383,7 +1360,12 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
         lang.name = strings.clone(name)
     }
     if grammar, ok := field_string(L, "grammar"); ok {
-        lang.grammar = strings.clone(grammar)
+        report_lexer_error(m, index, fmt.tprintf("register_language: grammar = %q names a tree-sitter grammar; they are removed, use thor.lexer", grammar))
+    }
+    for key in ([]cstring{"highlights", "injections"}) {
+        if _, ok := field_string(L, key); ok {
+            report_lexer_error(m, index, fmt.tprintf("register_language: %s is a tree-sitter query; they are removed, use thor.lexer", key))
+        }
     }
     raw_field(L, "grammar")
     compiled := take_lexer(L, -1)
@@ -1435,7 +1417,7 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
         for lua.next(L, tbl) != 0 {
             if lua.type(L, -2) == .STRING && lua.type(L, -1) == .STRING {
                 key := string(lua.tostring(L, -2))
-                if lang.engine != .Tree_Sitter && !scope_color_key(key) {
+                if lang.engine != .None && !scope_color_key(key) {
                     report_lexer_error(m, index, fmt.tprintf("register_language: colors names %q, which is not a scope", key))
                 } else {
                     lang.colors[strings.clone(key)] = strings.clone(string(lua.tostring(L, -1)))
@@ -1466,17 +1448,6 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
         lua.pop(L, 1)
     }
 
-    if source, ok := field_string(L, "highlights"); ok && lang.grammar != "" && lang.engine == .Tree_Sitter {
-        apply_highlights_override(m, index, lang.grammar, source)
-    }
-    if source, ok := field_string(L, "injections"); ok && lang.grammar != "" && lang.engine == .Tree_Sitter {
-        if query, found := query_source(m, index, source); found {
-            if offset, err := syntax.set_injections(&m.highlighter, lang.grammar, query); err != .None {
-                report_query_error(m, index, source, offset, err)
-            }
-        }
-    }
-
     idx := len(m.languages)
     append(&m.languages, lang)
     for ext in m.languages[idx].extensions {
@@ -1496,86 +1467,6 @@ scope_color_key :: proc(key: string) -> bool {
         return true
     }
     return false
-}
-
-// Installs a plugin-supplied highlights query for `grammar`. `source` is either
-// a query, or the name of a .scm file in the plugin folder. A query that fails
-// to compile is reported with its offset and left unchanged, so an author sees
-// why the file lost its colors instead of guessing.
-@(private)
-apply_highlights_override :: proc(m: ^Manager, index: int, grammar, source: string) {
-    query, ok := query_source(m, index, source)
-    if !ok {
-        return
-    }
-    if offset, err := syntax.set_highlights(&m.highlighter, grammar, query); err != .None {
-        report_query_error(m, index, source, offset, err)
-    }
-}
-
-// Reports a failed query compile to the console and the log, naming the byte
-// offset the grammar choked on.
-@(private)
-report_query_error :: proc(m: ^Manager, index: int, source: string, offset: u32, err: ts.Query_Error) {
-    text := fmt.tprintf("\n[%s] query %s failed: %s at byte %d\n", plugin_id(m, index), source, query_error_text(err), offset)
-    log.warn(text)
-    if m.print_proc != nil {
-        m.print_proc(m.host, text)
-    }
-}
-
-@(private)
-query_error_text :: proc(err: ts.Query_Error) -> string {
-    switch err {
-    case .None:
-        return "ok"
-    case .Syntax:
-        return "syntax error"
-    case .Node_Type:
-        return "unknown node type for this grammar"
-    case .Field:
-        return "unknown field name"
-    case .Capture:
-        return "unknown capture"
-    case .Structure:
-        return "invalid pattern structure"
-    case .Language:
-        return "invalid grammar"
-    }
-    return "unknown error"
-}
-
-// Resolves a query argument: a `.scm` name loads from the plugin folder through
-// query_files, anything else is the query itself. Allocates with m.allocator.
-@(private)
-query_source :: proc(m: ^Manager, index: int, source: string) -> (string, bool) {
-    if !strings.has_suffix(source, ".scm") {
-        return source, true
-    }
-    p := caller_plugin(m, index)
-    if p == nil {
-        return "", false
-    }
-    path, jerr := filepath.join({p.dir, source}, context.temp_allocator)
-    if jerr != nil || !is_within(path, p.dir) {
-        log.warnf("plugin %s: query %q is outside the plugin folder", p.id, source)
-        return "", false
-    }
-
-    if qf, cached := m.query_files[path]; cached {
-        return qf.source, qf.found
-    }
-
-    key            := strings.clone(path, m.allocator)
-    data, read_err := os.read_entire_file(path, m.allocator)
-    if read_err != nil {
-        log.warnf("plugin %s: cannot read query %q", p.id, source)
-        m.query_files[key] = Query_File{found = false}
-        return "", false
-    }
-    qf := Query_File{source = string(data), found = true}
-    m.query_files[key] = qf
-    return qf.source, true
 }
 
 // Pushes a field of the argument table at stack index 1 with no metamethod, so a

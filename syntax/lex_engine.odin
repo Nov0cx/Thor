@@ -8,9 +8,10 @@ import "core:time"
 import "../prof"
 import "./lexer"
 
-// The engine a language highlights with.
+// The engine a language highlights with. None for a language with only a Lua
+// `highlight` function, or no highlighting.
 Engine :: enum u8 {
-    Tree_Sitter,
+    None,
     Lexer,
     Odin,
 }

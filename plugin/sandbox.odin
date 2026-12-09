@@ -19,7 +19,7 @@ import "../luaconf"
 // A capability a plugin must list in manifest.lua to reach the matching host
 // service. What is not listed here is always granted: register_language, print,
 // on_command, theme, workspace, active_path, keybind, refresh_git, permissions
-// and the thor.ts bindings — every one of them waits to be called.
+// and the thor.syntax bindings — every one of them waits to be called.
 Permission :: enum {
     Exec,  // thor.exec
     Read,  // thor.read

@@ -1011,7 +1011,6 @@ test_round_trip_real_files :: proc(t: ^testing.T) {
         "shell/profile_windows.odin",
         "setting/setting.odin",
         "syntax/syntax.odin",
-        "treecache/treecache.odin",
         "plugin/plugin.odin",
         "plugin/sandbox.odin",
         "plugin/view.odin",

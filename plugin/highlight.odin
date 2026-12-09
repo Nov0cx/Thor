@@ -15,9 +15,7 @@ import "../syntax/lexer"
 Span :: struct {
     start: int,
     end:   int,
-    // The tree-sitter path borrows it from the plugin's capture map, valid until the next plugin reload.
-    // The other paths allocate it with the span allocator.
-    role:  string,
+    role:  string, // allocated with the span allocator
 }
 
 // True when some registered language handles the given file extension.
@@ -97,7 +95,7 @@ name_less :: proc(a, b: string) -> bool {
 
 // Highlights `source` for the language bound to `ext`, returning role-tagged
 // spans (ascending, using `allocator`). `path` identifies the buffer so a
-// grammar-backed language re-parses only what changed since its last call; ""
+// native-grammar language re-lexes only what changed since its last call; ""
 // for a buffer with no stable identity. Empty when no plugin claims the
 // extension or highlighting fails.
 highlight :: proc(m: ^Manager, path, source, ext: string, allocator := context.allocator) -> []Span {
@@ -105,11 +103,10 @@ highlight :: proc(m: ^Manager, path, source, ext: string, allocator := context.a
     return spans
 }
 
-// True when highlight_range can answer for [lo, hi) of the buffer at `path` without compiling a query,
-// parsing or lexing the whole buffer on the calling thread. Else that work starts on a worker thread, and a
-// later call returns true. A pure-Lua language is always ready.
+// True when highlight_range can answer for [lo, hi) of the buffer at `path` without parsing or lexing the
+// whole buffer on the calling thread. Else that work starts on a worker thread, and a later call returns
+// true. A pure-Lua language is always ready.
 highlight_ready :: proc(m: ^Manager, path, source, ext: string, lo := 0, hi := max(int)) -> bool {
-    syntax.query_poll(&m.highlighter)
     idx, ok := m.by_ext[ext]
     if !ok {
         return true
@@ -120,14 +117,9 @@ highlight_ready :: proc(m: ^Manager, path, source, ext: string, lo := 0, hi := m
         return syntax.lexer_ready(&m.highlighter, path, source, lang.grammar, clamp(lo, 0, len(source)), clamp(hi, 0, len(source)))
     case .Odin:
         return len(source) >= LARGE_SOURCE_BYTES || syntax.odin_ready(&m.highlighter, path, source)
-    case .Tree_Sitter:
+    case .None:
     }
-    grammar := lang.grammar
-    if grammar == "" {
-        return true
-    }
-    query := syntax.query_ready(&m.highlighter, grammar)
-    return tree_ready(m, path, source, grammar) && query
+    return true
 }
 
 // True when fold_ranges can answer for the buffer at `path` without parsing it whole on the calling
@@ -143,15 +135,9 @@ folds_ready :: proc(m: ^Manager, path, source, ext: string) -> bool {
         return syntax.lexer_ready(&m.highlighter, path, source, lang.grammar, 0, len(source))
     case .Odin:
         return len(source) >= LARGE_SOURCE_BYTES || syntax.odin_ready(&m.highlighter, path, source)
-    case .Tree_Sitter:
+    case .None:
     }
-    return tree_ready(m, path, source, lang.grammar)
-}
-
-// A buffer past LARGE_SOURCE_BYTES parses only a window and keeps no tree, so it waits for none.
-@(private = "file")
-tree_ready :: proc(m: ^Manager, path, source, grammar: string) -> bool {
-    return len(source) >= LARGE_SOURCE_BYTES || syntax.tree_ready(&m.highlighter, path, source, grammar)
+    return true
 }
 
 // Highlights only the captures intersecting [range_start, range_end), so a
@@ -175,7 +161,7 @@ highlight_range :: proc(m: ^Manager, path, source, ext: string, range_start, ran
     lo   := clamp(range_start, 0, len(source))
     hi   := clamp(range_end, lo, len(source))
 
-    if lang.engine != .Tree_Sitter {
+    if lang.engine != .None {
         caps: []syntax.Span
         base := 0
         if lang.engine == .Lexer {
@@ -203,41 +189,6 @@ highlight_range :: proc(m: ^Manager, path, source, ext: string, range_start, ran
         return out[:], lo, hi
     }
 
-    if lang.grammar != "" {
-        if !syntax.supports(&m.highlighter, lang.grammar) {
-            return nil, 0, 0
-        }
-        // A parse of a large buffer costs seconds on the main thread, so only
-        // the window is parsed, alone and uncached.
-        base := 0
-        text, tree_path := source, path
-        range_lo, range_hi := range_start, range_end
-        if len(source) >= LARGE_SOURCE_BYTES {
-            hi = min(hi, lo + LARGE_WINDOW_BYTES)
-            lo, hi, _ = line_window(source, lo, hi, LARGE_WINDOW_BYTES)
-            base, text, tree_path = lo, source[lo:hi], ""
-            range_lo, range_hi = 0, max(int)
-        }
-        caps          := syntax.highlight_range(&m.highlighter, tree_path, text, lang.grammar, range_lo, range_hi, context.temp_allocator)
-        out           := make([dynamic]Span, allocator)
-        // An injected capture takes the colors of a language on its own grammar.
-        inner_grammar := ""
-        inner: ^Language
-        for cap in caps {
-            colors := lang
-            if cap.lang != "" && cap.lang != lang.grammar {
-                if cap.lang != inner_grammar {
-                    inner_grammar, inner = cap.lang, language_for_grammar(m, cap.lang)
-                }
-                if inner != nil {
-                    colors = inner
-                }
-            }
-            append(&out, Span{cap.start + base, cap.end + base, role_for_capture(colors, cap.capture)})
-        }
-        return out[:], lo, hi
-    }
-
     if lang.lexer.ref != NOREF {
         // A line_based lexer reads each line on its own, so it can be given the
         // window alone. It must start at a line start, or the first line arrives
@@ -257,17 +208,6 @@ highlight_range :: proc(m: ^Manager, path, source, ext: string, range_start, ran
         return run_lexer(m, lang, source, 0, allocator), 0, len(source)
     }
     return nil, 0, 0
-}
-
-// The first registered language on `grammar`, or nil.
-@(private)
-language_for_grammar :: proc(m: ^Manager, grammar: string) -> ^Language {
-    for &l in m.languages {
-        if l.grammar == grammar {
-            return &l
-        }
-    }
-    return nil
 }
 
 // Size from which a grammar parses only the window and a lexer that reads the
@@ -318,19 +258,19 @@ Fold_Range :: struct {
 }
 
 // Foldable line ranges for `source` under the language bound to `ext`, with
-// `path` identifying the buffer as for `highlight`. A grammar folds by its parse
-// tree, a plugin `fold` function answers for its language, and any other
-// language folds by indentation. Empty when no plugin claims the extension.
+// `path` identifying the buffer as for `highlight`. A plugin `fold` function
+// answers for its language, a native grammar folds by its token tree, and any
+// other language folds by indentation. Empty when no plugin claims the extension.
 fold_ranges :: proc(m: ^Manager, path, source, ext: string, allocator := context.allocator) -> []Fold_Range {
     idx, ok := m.by_ext[ext]
     if !ok {
         return nil
     }
     lang := &m.languages[idx]
-    if lang.engine != .Tree_Sitter {
-        if lang.folder.ref != NOREF {
-            return run_folder(m, lang, source, allocator)
-        }
+    if lang.folder.ref != NOREF {
+        return run_folder(m, lang, source, allocator)
+    }
+    if lang.engine != .None {
         ranges: []syntax.Fold_Range
         if lang.engine == .Lexer {
             ranges = syntax.lexer_fold_ranges(&m.highlighter, path, source, lang.grammar, context.temp_allocator)
@@ -345,21 +285,7 @@ fold_ranges :: proc(m: ^Manager, path, source, ext: string, allocator := context
         }
         return out[:]
     }
-    if lang.grammar == "" {
-        if lang.folder.ref != NOREF {
-            return run_folder(m, lang, source, allocator)
-        }
-        return indent_fold_ranges(source, allocator)
-    }
-    if !syntax.supports(&m.highlighter, lang.grammar) {
-        return nil
-    }
-    ranges := syntax.fold_ranges(&m.highlighter, path, source, lang.grammar, context.temp_allocator)
-    out    := make([dynamic]Fold_Range, 0, len(ranges), allocator)
-    for r in ranges {
-        append(&out, Fold_Range{r.start_line, r.end_line})
-    }
-    return out[:]
+    return indent_fold_ranges(source, allocator)
 }
 
 // The color role the language bound to `ext` gives `capture`. For a caller that
@@ -391,7 +317,7 @@ role_for_capture :: proc(lang: ^Language, capture: string) -> string {
             return role
         }
     }
-    if lang.engine != .Tree_Sitter {
+    if lang.engine != .None {
         return scope_role(head)
     }
     return ""

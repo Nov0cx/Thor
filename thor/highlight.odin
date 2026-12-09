@@ -300,10 +300,10 @@ thor_overlay_spans :: proc(out: ^[dynamic]editview.Highlight_Span, base, over: [
     }
 }
 
-// The tree-sitter capture name a semantic kind stands in for. Routing the
-// analyzer's classification through the same plugin color table the highlights
-// query uses means a name it proved is a parameter takes exactly the color the
-// grammar gives a parameter it could prove itself, and the mapping stays
+// The scope name a semantic kind stands in for. Routing the analyzer's
+// classification through the same plugin color table the grammar uses means a
+// name it proved is a parameter takes exactly the color the grammar gives a
+// parameter it could prove itself, and the mapping stays
 // tunable in the language's plugin. `Unresolved` is the one kind with no
 // grammar counterpart, so it names a capture of its own — a language that does
 // not want undeclared names dimmed simply leaves it unmapped.

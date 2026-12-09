@@ -666,7 +666,7 @@ test_register_language_runs_no_metamethod :: proc(t: ^testing.T) {
     manager_init(&m)
     defer manager_destroy(&m)
 
-    script := `thor.register_language(setmetatable({ name = "Meta", grammar = "odin", extensions = { ".meta" } },
+    script := `thor.register_language(setmetatable({ name = "Meta", engine = "odin", extensions = { ".meta" } },
     { __index = function() error("raised") end }))`
     testing.expect(t, manager_load_source(&m, "meta", "plugins/meta", script, {}), "plugin runs")
     testing.expect(t, supports(&m, ".meta"), "the language registered")
@@ -730,221 +730,6 @@ thor.write("bin/test/link-plugin/beside.txt", "x")`
     }
 }
 
-// A plugin parses with a compiled-in grammar, walks the tree and runs its own
-// query, with capture names naming the matched nodes.
-@(test)
-test_ts_parse_query_and_walk :: proc(t: ^testing.T) {
-    r: Recorder
-    recorder_init(&r)
-    defer recorder_destroy(&r)
-    m: Manager
-    recording_manager(&m, &r)
-    defer manager_destroy(&m)
-
-    script := `local tree, err = thor.ts.parse("package p\n\n// note\nmain :: proc() {}\n", "odin")
-if not tree then thor.print("parse failed: " .. tostring(err)) return end
-local root = tree:root()
-thor.print("root=" .. root:type() .. " children=" .. tostring(root:child_count() > 0))
-local matches = tree:query("(comment) @c")
-thor.print("matches=" .. tostring(#matches))
-thor.print("text=" .. matches[1].c:text())
-thor.print("bytes=" .. tostring(matches[1].c.start_byte) .. ".." .. tostring(matches[1].c.end_byte))`
-    testing.expect(t, manager_load_source(&m, "walker", "plugins/walker", script, {}), "plugin runs")
-
-    out := printed(&r)
-    testing.expectf(t, strings.contains(out, "children=true"), "root has no children: %q", out)
-    testing.expectf(t, strings.contains(out, "matches=1"), "query found no comment: %q", out)
-    testing.expectf(t, strings.contains(out, "text=// note"), "capture text wrong: %q", out)
-    testing.expectf(t, strings.contains(out, "bytes=11..18"), "capture offsets wrong: %q", out)
-}
-
-// A quantified capture keeps every node it bound, in match.nodes[name].
-@(test)
-test_ts_query_keeps_every_node_of_a_capture :: proc(t: ^testing.T) {
-    r: Recorder
-    recorder_init(&r)
-    defer recorder_destroy(&r)
-    m: Manager
-    recording_manager(&m, &r)
-    defer manager_destroy(&m)
-
-    script := `local tree = thor.ts.parse("package p\n\n// a\n// b\n", "odin")
-local matches, err = tree:query("((comment)+ @c)")
-if not matches then thor.print("query failed: " .. tostring(err)) return end
-thor.print("first=" .. matches[1].c:text())
-thor.print("count=" .. tostring(#matches[1].nodes.c))`
-    testing.expect(t, manager_load_source(&m, "quant", "plugins/quant", script, {}), "plugin runs")
-
-    out := printed(&r)
-    testing.expectf(t, strings.contains(out, "first=// a"), "first node wrong: %q", out)
-    testing.expectf(t, strings.contains(out, "count=2"), "nodes lost: %q", out)
-}
-
-// tree:query runs its match loop in C, where the budget hook never fires; the
-// loop checks the budget itself. A source too large to parse is refused.
-@(test)
-test_ts_query_keeps_the_budget :: proc(t: ^testing.T) {
-    r: Recorder
-    recorder_init(&r)
-    defer recorder_destroy(&r)
-    m: Manager
-    recording_manager(&m, &r)
-    defer manager_destroy(&m)
-
-    big := `local tree, err = thor.ts.parse(string.rep("x", 9 * 1024 * 1024), "odin")
-thor.print("big=" .. tostring(tree) .. "," .. tostring(err))`
-    testing.expect(t, manager_load_source(&m, "big", "plugins/big", big, {}), "plugin runs")
-    out := printed(&r)
-    testing.expectf(t, strings.contains(out, "big=nil,source too large"), "a huge source was parsed: %q", out)
-
-    script := `local tree = thor.ts.parse(string.rep("x :: 1\n", 200000), "odin")
-while true do pcall(function() return tree:query("(_) @n") end) end`
-    start  := time.tick_now()
-    testing.expect(t, !manager_load_source(&m, "slow", "plugins/slow", script, {}), "the query outran its budget")
-    elapsed := time.tick_since(start)
-    testing.expectf(t, elapsed < 4 * CALL_BUDGET, "stopped at %v", elapsed)
-}
-
-// A node that outlives its tree answers nothing: a finaliser can free the tree
-// while the node is still reachable.
-@(test)
-test_ts_node_on_freed_tree :: proc(t: ^testing.T) {
-    r: Recorder
-    recorder_init(&r)
-    defer recorder_destroy(&r)
-    m: Manager
-    recording_manager(&m, &r)
-    defer manager_destroy(&m)
-
-    // The sandbox cannot reach `__gc`, so the test hands the finaliser in.
-    index := new_plugin(&m, "freed", "plugins/freed", {})
-    lua.rawgeti(m.state, lua.REGISTRYINDEX, lua.Integer(m.plugins[index].env_ref))
-    lua.pushcfunction(m.state, tree_gc)
-    lua.setfield(m.state, -2, "free_tree")
-    lua.pop(m.state, 1)
-
-    script := `local tree = thor.ts.parse("package p\n\n// note\n", "odin")
-local root = tree:root()
-local other = tree:root()
-free_tree(tree)
-thor.print("type=" .. tostring(root:type()) .. " text=[" .. root:text() .. "]")
-thor.print("end=" .. tostring(root.end_byte) .. " named=" .. tostring(root.named))
-thor.print("child=" .. tostring(root:child(0)) .. " count=" .. tostring(root:child_count()))
-thor.print("eq=" .. tostring(root == other) .. " str=" .. tostring(root))
-thor.print("root=" .. tostring(tree:root()))`
-    testing.expect(t, load_chunk(&m, index, "", transmute([]byte)script), "plugin runs")
-
-    out := printed(&r)
-    for want in ([]string{"type=nil text=[]", "end=nil named=nil", "child=nil", "eq=false str=<node>", "root=nil"}) {
-        testing.expectf(t, strings.contains(out, want), "missing %q in %q", want, out)
-    }
-}
-
-// A plugin that parses the same buffer again gets a tree seeded off the last
-// one, so the answer must not depend on what it parsed before: an edited source,
-// an unrelated one and a second grammar all read exactly as a cold parse would.
-@(test)
-test_ts_parse_reuses_its_tree :: proc(t: ^testing.T) {
-    r: Recorder
-    recorder_init(&r)
-    defer recorder_destroy(&r)
-    m: Manager
-    recording_manager(&m, &r)
-    defer manager_destroy(&m)
-
-    script := `local function comments(src, grammar)
-    local tree = thor.ts.parse(src, grammar)
-    if not tree then return "no tree" end
-    local out = {}
-    for _, match in ipairs(tree:query("(comment) @c")) do out[#out + 1] = match.c:text() end
-    return table.concat(out, "|")
-end
-thor.print("first=" .. comments("package p\n// one\n", "odin"))
-thor.print("edited=" .. comments("package p\n// one\n// two\n", "odin"))
-thor.print("shrunk=" .. comments("package p\n// two\n", "odin"))
-thor.print("other=" .. comments("-- lua\nlocal x = 1\n", "lua"))
-thor.print("back=" .. comments("package p\n// one\n", "odin"))`
-    testing.expect(t, manager_load_source(&m, "reparse", "plugins/reparse", script, {}), "plugin runs")
-
-    out := printed(&r)
-    for want in ([]string{"first=// one", "edited=// one|// two", "shrunk=// two", "other=-- lua", "back=// one"}) {
-        testing.expectf(t, strings.contains(out, want), "missing %q in %q", want, out)
-    }
-}
-
-// A query naming a node the grammar does not have fails loudly: the plugin gets
-// an error back, and the console says which query broke and where.
-@(test)
-test_ts_query_error_is_reported :: proc(t: ^testing.T) {
-    r: Recorder
-    recorder_init(&r)
-    defer recorder_destroy(&r)
-    m: Manager
-    recording_manager(&m, &r)
-    defer manager_destroy(&m)
-
-    script := `local tree = thor.ts.parse("package p\n", "odin")
-local matches, err = tree:query("(no_such_node) @x")
-thor.print("result=" .. tostring(matches) .. " err=" .. tostring(err))`
-    testing.expect(t, manager_load_source(&m, "bad", "plugins/bad", script, {}), "plugin runs")
-
-    out := printed(&r)
-    testing.expectf(t, strings.contains(out, "result=nil"), "a broken query returned matches: %q", out)
-    testing.expectf(t, strings.contains(out, "unknown node type"), "the plugin got no reason: %q", out)
-    testing.expectf(t, strings.contains(out, "[bad] query"), "the console was not told: %q", out)
-}
-
-// A plugin calling tree:query on the same .scm name twice must read the file
-// from disk only once: query_source caches by resolved path, so a query run
-// from a canvas draw callback does not re-read its file every visible frame.
-@(test)
-test_tree_query_reads_scm_file_once :: proc(t: ^testing.T) {
-    r: Recorder
-    recorder_init(&r)
-    defer recorder_destroy(&r)
-    m: Manager
-    recording_manager(&m, &r)
-    defer manager_destroy(&m)
-
-    dir := "bin/test/query-cache-plugin"
-    _ = os.make_directory(dir)
-    path, _ := filepath.join({dir, "highlights.scm"}, context.temp_allocator)
-    testing.expect(t, os.write_entire_file(path, transmute([]byte)string("(comment) @c")) == nil, "query file written")
-    defer os.remove(path)
-
-    script := `local tree = thor.ts.parse("package p\n\n// note\n", "odin")
-tree:query("highlights.scm")
-tree:query("highlights.scm")`
-    testing.expect(t, manager_load_source(&m, "cacher", dir, script, {}), "plugin runs")
-
-    testing.expect_value(t, len(m.query_files), 1)
-}
-
-// A plugin that builds its query text misses the cache every time, so the cache
-// must stay bounded rather than hold one compiled query per string until the
-// next plugin reload.
-@(test)
-test_tree_query_cache_is_bounded :: proc(t: ^testing.T) {
-    r: Recorder
-    recorder_init(&r)
-    defer recorder_destroy(&r)
-    m: Manager
-    recording_manager(&m, &r)
-    defer manager_destroy(&m)
-
-    script := `local tree = thor.ts.parse("package p\n\nvalue := 1\n", "odin")
-local last
-for i = 1, 100 do
-    last = tree:query("(identifier) @a" .. i)
-end
-thor.print("matches=" .. tostring(#last))`
-    testing.expect(t, manager_load_source(&m, "querier", "plugins/querier", script, {}), "plugin runs")
-
-    testing.expectf(t, len(m.ts_state.queries) <= TS_QUERY_MAX, "the query cache grew to %d entries", len(m.ts_state.queries))
-    out := printed(&r)
-    testing.expectf(t, strings.contains(out, "matches=2"), "a query after the cache was dropped: %q", out)
-}
-
 // A line_based lexer is handed only the lines the window covers and its spans
 // land at their absolute offsets. One without the flag reads the whole buffer
 // and reports that, so a caller caching the spans never re-lexes on a scroll.
@@ -999,81 +784,6 @@ thor.register_language { name = "Whole", extensions = { ".whole" }, highlight = 
     testing.expect_value(t, whole_lo, 0)
     testing.expect_value(t, whole_hi, len(src))
     testing.expect_value(t, len(whole), 4)
-}
-
-// A plugin replaces the compiled-in highlights query with its own, given inline
-// or as a .scm file beside plugin.lua. Both paths end at the same query.
-@(test)
-test_plugin_supplied_highlights_query :: proc(t: ^testing.T) {
-    r: Recorder
-    recorder_init(&r)
-    defer recorder_destroy(&r)
-    m: Manager
-    recording_manager(&m, &r)
-    defer manager_destroy(&m)
-
-    inline_query := `thor.register_language {
-        name = "odin", grammar = "odin", extensions = { ".odin" },
-        highlights = "(comment) @comment",
-        colors = { comment = thor.theme.comments },
-    }`
-    testing.expect(t, manager_load_source(&m, "odin1", "plugins/odin1", inline_query, {}), "plugin runs")
-
-    src   := "package p\n\n// note\nmain :: proc() {}\n"
-    spans := highlight(&m, "", src, ".odin", context.allocator)
-    defer delete(spans)
-    testing.expectf(t, len(spans) == 1, "expected only the comment, got %d spans", len(spans))
-    if len(spans) == 1 {
-        testing.expect(t, src[spans[0].start:spans[0].end] == "// note", "the plugin's query drove the spans")
-    }
-
-    dir := "bin/test/query-plugin"
-    _ = os.make_directory(dir)
-    path, _ := filepath.join({dir, "highlights.scm"}, context.temp_allocator)
-    testing.expect(t, os.write_entire_file(path, transmute([]byte)string("(package_declaration) @keyword")) == nil, "query file written")
-    defer os.remove(path)
-
-    from_file := `thor.register_language {
-        name = "odin", grammar = "odin", extensions = { ".odin2" },
-        highlights = "highlights.scm",
-        colors = { keyword = thor.theme.keywords },
-    }`
-    testing.expect(t, manager_load_source(&m, "odin2", dir, from_file, {}), "plugin runs")
-
-    spans2 := highlight(&m, "", src, ".odin2", context.allocator)
-    defer delete(spans2)
-    testing.expectf(t, len(spans2) == 1, "expected one span from the .scm file, got %d", len(spans2))
-    if len(spans2) == 1 {
-        testing.expect(t, spans2[0].role == "keywords", "the .scm file's capture drove the color role")
-    }
-}
-
-// A highlights query that does not compile leaves the language alone and says so
-// on the console, instead of silently uncoloring every file of that language.
-@(test)
-test_broken_highlights_query_is_reported :: proc(t: ^testing.T) {
-    r: Recorder
-    recorder_init(&r)
-    defer recorder_destroy(&r)
-    m: Manager
-    recording_manager(&m, &r)
-    defer manager_destroy(&m)
-
-    script := `thor.register_language {
-        name = "odin", grammar = "odin", extensions = { ".odin" },
-        highlights = "(no_such_node) @keyword",
-        colors = { keyword = thor.theme.keywords },
-    }`
-    testing.expect(t, manager_load_source(&m, "broken", "plugins/broken", script, {}), "plugin runs")
-
-    out := printed(&r)
-    testing.expectf(t, strings.contains(out, "[broken] query"), "the console was not told: %q", out)
-    testing.expectf(t, strings.contains(out, "unknown node type"), "the reason was not given: %q", out)
-
-    // The compiled-in query still runs, so the language keeps its colors.
-    spans := highlight(&m, "", "package p\n\n// note\nmain :: proc() {}\n", ".odin", context.allocator)
-    defer delete(spans)
-    testing.expect(t, len(spans) > 1, "the default highlights query still applies")
 }
 
 // A panel reaches the host as plain nodes, and a click on a rendered button runs
@@ -1447,4 +1157,22 @@ thor.print("child=" .. tostring(root:child(0)) .. " count=" .. tostring(root:chi
     for want in ([]string{"type=nil text=[] end=nil", "child=nil count=0 root=nil"}) {
         testing.expectf(t, strings.contains(out, want), "missing %q in %q", want, out)
     }
+}
+
+// A tree-sitter grammar name or query is refused with a reason.
+@(test)
+test_register_language_refuses_tree_sitter :: proc(t: ^testing.T) {
+    r: Recorder
+    recorder_init(&r)
+    defer recorder_destroy(&r)
+    m: Manager
+    recording_manager(&m, &r)
+    defer manager_destroy(&m)
+
+    script := `thor.register_language { name = "Old", grammar = "c", highlights = "q.scm", extensions = { ".old" } }`
+    testing.expect(t, manager_load_source(&m, "old", "plugins/old", script, {}), "plugin runs")
+    testing.expect(t, !supports(&m, ".old"), "the language did not register")
+    out := printed(&r)
+    testing.expectf(t, strings.contains(out, `grammar = "c" names a tree-sitter grammar`), "no reason given: %q", out)
+    testing.expectf(t, strings.contains(out, "highlights is a tree-sitter query"), "no reason given: %q", out)
 }
