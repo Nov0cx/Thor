@@ -1,6 +1,7 @@
 # Native syntax grammars
 
-This is the design of Thor's own grammar engine. It replaces tree-sitter.
+This is the design of Thor's own grammar engine. It replaced tree-sitter, which
+is removed.
 A plugin declares a grammar as a Lua table. Thor compiles the table once and
 runs it natively, so no plugin code runs per byte.
 
@@ -20,14 +21,13 @@ rebuild. It also removes the per-grammar C builds from `deps`.
 
 ## Decisions
 
-- **Tree-sitter is replaced.** Both engines run behind one seam while
-  languages are ported. When no language uses tree-sitter, remove it, the
-  `GRAMMARS` table, its C builds, the `ts-probe` and `grammar-add` skills and
-  `thor.ts`.
+- **Tree-sitter is replaced.** Both engines ran behind one seam while
+  languages were ported. Tree-sitter, the `GRAMMARS` table, its C builds, the
+  `ts-probe` and `grammar-add` skills and `thor.ts` are removed.
 - **Odin uses `odinsyntax`.** Odin highlighting and folds come from the
   lossless, incremental parser in `lang/odin/syntax`, not from a lexer grammar.
 - **`thor.syntax` replaces `thor.ts`.** It is a node API over the token tree
-  with the same method names. No bundled plugin uses `thor.ts`.
+  with the same method names.
 - **A Lua hook is allowed, opt-in.** A rule may call Lua for one token. It runs
   under the plugin budget, and its state must fit in the line checkpoint.
 - **Scopes are a fixed set** with a default theme role each, so themes color
@@ -314,6 +314,7 @@ end)
 ```
 
 - `thor.syntax.supports(language)`.
+- A `language` is a language name or its grammar key, case ignored.
 - `thor.syntax.parse(source, language)` lexes on the frame, inside the call's
   budget. Past 4 MiB of source it returns `nil, "source too large, use the
   callback form"`.
@@ -326,19 +327,24 @@ end)
   `thor.exec`.
 - `thor.syntax.parse_active()` returns the tree the editor already holds for the
   focused buffer. It costs no lexing, so it has no size limit.
-- `tree:root()`, `tree:language()`, `tree:source()`, `tree:tokens(first, last)`.
-- `tree:find(filter)`: every node that matches a filter. Filter keys: `type`
-  (a scope or `"block"`), `inside` (a filter for an ancestor), `text` (a Lua
-  pattern on the node text), `line` (a line range).
+- `tree:root()`, `tree:language()`, `tree:source()`, `tree:tokens(first, last)`
+  (the tokens that start on rows `first ..= last`, 0-based).
+- `tree:find(filter)`: every node that matches a filter, in source order. Filter
+  keys: `type` (a scope, `"block"` or `"source"`), `inside` (a filter for an
+  ancestor), `text` (a Lua pattern on the node text), `line` (a row or
+  `{ first, last }`, 0-based; a node matches when it overlaps them).
+- Node types: `"source"` for the root, `"block"` for a bracket pair or an
+  indented run of lines, else the scope of the token. An identifier with no
+  scope is no token.
 - Node fields: `start_byte`, `end_byte`, `start_row`, `start_column`, `end_row`,
   `end_column`, `named`, `has_error`.
 - Node methods, the same names as `thor.ts`: `type()`, `text()`, `child(i)`,
-  `child_count()`, `children()`, `parent()`, `next()`, `prev()`,
-  `descendant_at(byte)`. `named_child` and `named_children` skip punctuation
-  tokens.
+  `child_count()`, `children()`, `parent()`, `next([named])`, `prev([named])`,
+  `descendant_at(byte)`. `named_child`, `named_child_count` and
+  `named_children` skip punctuation and operator tokens.
 
-`thor.ts` queries have no direct match. A plugin that used them moves to
-`find`.
+`thor.ts` queries and `field` have no direct match. A plugin that used them
+moves to `find`.
 
 ## The seam
 
@@ -346,41 +352,41 @@ end)
 
 ```odin
 Engine :: enum {
-    Tree_Sitter, // removed after the port
+    None,  // a Lua `highlight` function, or no highlighting
     Lexer,
-    Odin,        // odinsyntax
+    Odin,  // odinsyntax
 }
 ```
 
 All engines return the same `Span{start, end, role}` and the same fold ranges,
 so `thor/highlight.odin`, `thor_merge_semantic` and `editview` do not change.
-A plugin selects the engine. `grammar = "<name>"` is tree-sitter, `grammar =
-thor.lexer { … }` is `Lexer`, and `engine = "odin"` is `Odin`
-(`plugin.Language.engine`).
+A plugin selects the engine. `grammar = thor.lexer { … }` is `Lexer`, and
+`engine = "odin"` is `Odin` (`plugin.Language.engine`). A `grammar = "<name>"`
+string, `highlights` or `injections` is a registration error.
 
 The `Odin` engine (`syntax/odin_engine.odin`) keeps its own incremental
 `odinsyntax` parse for each buffer (8 slots) and maps its tokens and node kinds
 to scopes. It does not read the sema DB. The DB sits above `plugin`, but
 `odinsyntax` is a `core:`-only leaf that `syntax` can import. The first parse
 of a buffer of 1 MiB or more runs on a worker thread. Past
-`LARGE_SOURCE_BYTES` the engine parses only the visible window, as tree-sitter
-does.
+`LARGE_SOURCE_BYTES` the engine parses only the visible window.
 
 The `Lexer` engine (`syntax/lex_engine.odin`) keeps a `lexer.Doc` for each
 buffer (8 slots) and lexes only up to the window. A first lex of more than
 1 MiB runs on a worker thread, unless the grammar has a hook. Folds come from
 the token tree, which is built again for each fold request. Bracket matching
-and selection expand stay on `textedit` and the `lang` seam.
+and selection expand stay on `textedit` and the `lang` seam. `thor.syntax`
+builds its tree from the same tokens (`syntax/tree.odin`).
 
 ## Migration
 
-Steps 1 to 5 are done: `syntax/lexer`, the engine seam, Odin on `odinsyntax`,
-and every other grammar language on `thor.lexer` (`plugin/lexer_plugins_test.odin`
-checks each one). Seam (`.sm`) is the first language added on the lexer alone.
-Tree-sitter is still compiled in and still serves `thor.ts`, until step 7.
+Every step is done: `syntax/lexer`, the engine seam, Odin on `odinsyntax`,
+every other grammar language on `thor.lexer` (`plugin/lexer_plugins_test.odin`
+checks each one), `thor.syntax`, and the removal of tree-sitter. Seam (`.sm`)
+is the first language added on the lexer alone.
 
-Benchmark (`build.odin -- bench`, release flags, the 250 000-line input of
-`syntax/bigfile_bench_test.odin`):
+Benchmark from before the removal (`build.odin -- bench`, release flags, the
+250 000-line input of `syntax/bigfile_bench_test.odin`):
 
 | Measure | Tree-sitter | Native |
 |---|---|---|

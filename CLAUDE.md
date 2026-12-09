@@ -11,7 +11,7 @@ belongs in `docs/`. This file covers what is needed to change the code.
 `build.odin` is the build driver — run it from the repository root:
 
 ```bash
-odin run build.odin -file -- deps          # fetch submodules, build HarfBuzz + tree-sitter (once per machine)
+odin run build.odin -file -- deps          # fetch submodules, build HarfBuzz (once per machine)
 odin run build.odin -file                  # build into bin/debug
 odin run build.odin -file -- run           # build and start
 odin run build.odin -file -- run -release  # optimized, into bin/release
@@ -45,10 +45,9 @@ is gated on `-vet` and the tests of all four platforms. No test opens a window, 
 no display. `-vet` covers the packages `VET_PACKAGES` (`build.odin`) names — add a new package
 there, since the flag alone also reaches the third-party bindings under `vendor/`.
 
-`deps` is reproducible: each `GRAMMARS` row pins its grammar to a commit, the HarfBuzz archive is
-checked against `HARFBUZZ_SHA256`, and every built library has a stamp that names what it was built
-from, so a changed pin, version or flag builds that library again. Move a pin with
-`git ls-remote <url> HEAD`. `ODIN_VERSION` (`build.odin`) is the Odin release tag every workflow
+`deps` is reproducible: the HarfBuzz archive is checked against `HARFBUZZ_SHA256`, and the built
+library has a stamp that names the version and flags it was built from, so a change builds it again.
+`ODIN_VERSION` (`build.odin`) is the Odin release tag every workflow
 installs; move it with the toolchain a change needs.
 
 A Windows `-release` build also writes `thor.com` beside `thor.exe`: the same `main` with
@@ -63,7 +62,7 @@ all four CI platforms, packs `bin/release` (binary + `assets/`, `plugins/`, `set
 or tarball, and publishes them. The publish job needs every build job, so one broken platform makes
 no release. A manual run builds the same archives and stops before the publish.
 
-Linking needs MSVC on PATH (Thor links `harfbuzz.lib` and `libtree-sitter.lib`). `build.odin` locates
+Linking needs MSVC on PATH (Thor links `harfbuzz.lib`). `build.odin` locates
 `VsDevCmd.bat` itself via `vswhere`, so a plain shell works for `odin run build.odin`; a bare
 `odin build main` / `odin test <pkg>` requires a developer shell. `odin check` needs neither.
 
@@ -92,15 +91,11 @@ $p = Start-Process bin\debug\thor.exe -PassThru -RedirectStandardOutput out.txt
   like `build.odin`. It skips `vendor/` and `bin/`, and skips `_test.odin` files because `odin check`
   drops them. A failure exits 2 with the compiler output.
 
-Six skills in `.claude/skills/`:
+Four skills in `.claude/skills/`:
 
 - `verify` — the verification sweep to run after an Odin change: per-package type-check, the Linux
   and macOS cross-checks with their expected noise named, then `build.odin -- test`. It also covers
   the two lists a change can silently miss: the `packages` list in `run_tests` and `lang/LANGUAGE_INTELLIGENCE.md`.
-- `ts-probe` — the throwaway `zprobe_test.odin` that dumps a real parse tree. Use it before matching
-  a tree-sitter node type, field or child order.
-- `grammar-add` — adds a tree-sitter grammar, keeping `build.odin` and `syntax/syntax.odin` in step,
-  then writes the plugin.
 - `update-docs` — brings `README.md` and `docs/` back in step with the code (settings, keybinds,
   plugin permissions, build steps) after a user-facing change, and regenerates `docs/html/`. Detail
   lands in `docs/`; `README.md` gets a line only when the front page would otherwise be wrong.
@@ -190,19 +185,18 @@ be tested headlessly.
 - `render` — the Loom backend: answers Loom's measure callbacks from `font`, replays the draw list
   through `platform`, and `poll_input` turns `platform` input into Loom's event stream (AltGr
   suppression, repeat and release synthesis).
-- `syntax` / `treecache` — tree-sitter parsing and resident per-buffer trees (incremental re-parse).
-  `syntax` yields capture-name-tagged spans and knows nothing about themes or colors. It holds three
-  engines (`SYNTAX_GRAMMAR.md`): tree-sitter, `Lexer` (`lex_engine.odin`, per-buffer `lexer.Doc`s)
-  and `Odin` (`odin_engine.odin`, its own incremental `odinsyntax` parse per buffer; a span's
-  `capture` is a scope name). `syntax/lexer` (package `lexer`) is the native grammar engine: the
+- `syntax` — the highlighting engines (`SYNTAX_GRAMMAR.md`). It yields spans tagged with a scope
+  name and fold ranges, and knows nothing about themes or colors. Two engines: `Lexer`
+  (`lex_engine.odin`, per-buffer `lexer.Doc`s) and `Odin` (`odin_engine.odin`, its own incremental
+  `odinsyntax` parse per buffer). `tree.odin` builds the token tree `thor.syntax` hands out. `syntax/lexer` (package `lexer`) is the native grammar engine: the
   compiled `Grammar_Def`, a lazy byte DFA for patterns, the line scanner, line-state checkpoints
   (`Doc`, `doc_edit` stops when a line's state converges) and the token tree for folds. It imports
   only `core:`.
 - `plugin` — the Lua 5.4 VM, the language registry plugins fill at load, and the mapping from
-  tree-sitter captures to theme *roles*.
+  scopes to theme *roles*.
 - `lang` + `lang/odin` + `lang/lsp` — language intelligence (see below). `lang/lsp` may import only
-  `core:*`, `base:runtime`, `lang`, `lockfree`, `luaconf`, `shell` and `treecache` (for `source_edit`, the byte diff an
-  incremental `didChange` needs) — never `setting`, which imports `lang`.
+  `core:*`, `base:runtime`, `lang`, `lockfree`, `luaconf` and `shell` — never `setting`, which
+  imports `lang`.
   `lang/odin/syntax` (package `odinsyntax`, not `syntax`, which is taken) is the next engine's
   front end (`lang/LANGUAGE_INTELLIGENCE.md`): the lexer, the error-resilient parser (`parse`) and the
   lossless green tree. It imports only `core:`. A token is inline in an 8-byte child slot and holds
@@ -454,7 +448,7 @@ subprocess LSP client as an optional second backend behind the same seam.
   request) or `manager_request_debounced` (for triggers that fire while typing). A cancelled result
   is freed without reaching the handler, so `ok == false` always means "found nothing".
 - `lang/odin` is the in-client Odin analyzer. This branch is rebuilding it
-  (`lang/LANGUAGE_INTELLIGENCE.md`): the tree-sitter engine is removed, and only `engine.odin` (lifetime +
+  (`lang/LANGUAGE_INTELLIGENCE.md`): only `engine.odin` (lifetime +
   seam), `check.odin` (`odin check` diagnostics), `formatter.odin` + `format/` (the printer),
   `syntax_check.odin` (live syntax errors), `symbols.odin` (document and workspace symbols),
   `target.odin` + `definition.odin` + `references.odin` (the caret target, definition, references,
@@ -519,13 +513,6 @@ subprocess LSP client as an optional second backend behind the same seam.
   (analyzer and formatter). Read it
   before adding a feature here, and update it after.
 
-Tree-sitter grammar shapes (used by highlighting) are a usual source of bugs: node names often do
-not match intuition (in tree-sitter-odin, `x := v` is `assignment_statement`, `p: Point` is
-`var_declaration`). The repo's technique for settling such a question: drop a
-throwaway `z*_test.odin` that recursively prints `ts.node_type` / `node_is_named` / `node_text` for
-**all** children (not `ts.node_string`, which hides the anonymous tokens that matter), run it with
-`-define:ODIN_TEST_NAMES=`, then delete it. The `ts-probe` skill carries that probe ready to run.
-
 ## Syntax highlighting and plugins
 
 Every language is a Lua plugin at `plugins/<id>/plugin.lua`, backed by a native `thor.lexer { … }`
@@ -533,23 +520,21 @@ grammar (`plugin/api_lexer.odin`; every grammar language but Odin), `engine = "o
 pure-Lua `highlight` function returning `{start, end, role}` spans. `plugin.Language.engine` picks the
 engine; a native engine's scopes take their role from `colors`, else `DEFAULT_SCOPE_ROLES`
 (`plugin/highlight.odin`). `plugin/lexer_plugins_test.odin` holds one case per lexer plugin: a new or
-changed grammar adds its checks there. No bundled plugin uses tree-sitter (`grammar = "<name>"`) any
-more; step 7 of `SYNTAX_GRAMMAR.md` removes it. Extensionless names (`Makefile`, `Dockerfile`) work
+changed grammar adds its checks there. Tree-sitter is removed: `register_language` refuses a
+`grammar = "<name>"` string and the `highlights`/`injections` queries with a console message.
+Extensionless names (`Makefile`, `Dockerfile`) work
 because `thor_highlight_key` falls back from extension to basename.
 
-Colors resolve grammar capture → theme role (plugin) → `ui.Color` (`theme.role_color`); the
+Colors resolve grammar scope → theme role (plugin) → `ui.Color` (`theme.role_color`); the
 analyzer's semantic tokens are layered over the grammar spans in `thor/highlight.odin`
 (`thor_merge_semantic` must emit ascending, non-overlapping spans — the editor walks them with one
 forward-only cursor).
 
-A new language uses `thor.lexer`, not tree-sitter. Until step 7, a tree-sitter grammar still means
-keeping **two lists in sync**, or the build breaks for everyone:
-the `GRAMMARS` table in `build.odin` (with the commit the grammar is pinned to) and the hard imports
-+ `h.languages[...]` registrations in `syntax/syntax.odin`. No workflow needs an edit — each calls
-`build.odin -- deps`, which reads `GRAMMARS`. Then add the `plugins/<id>/plugin.lua`.
-Grammars are compiled in; *queries* are data — a plugin's `highlights = "highlights.scm"` (or an
-inline query) replaces the built-in one via `syntax.set_highlights`, and a query that fails to
-compile is reported with its offset instead of silently uncoloring the language.
+`thor.syntax` (`plugin/api_syntax.odin`) gives plugins the token tree of a native grammar:
+`parse` on the frame (4 MiB at most), `parse` with a callback on a worker thread (a grammar with a
+Lua hook lexes on the main thread in 4 ms slices) and `parse_active` from the editor's own lexed
+state. `manager_poll_syntax` runs the callbacks once a frame; `manager_destroy` joins the workers and
+drops the callbacks.
 
 Each plugin runs sandboxed (`plugin/sandbox.odin`): its own `_ENV`, a trimmed standard library (no
 io/package/debug/`load`), path-confined file access, a two-second wall-clock budget per call, and a
@@ -582,8 +567,8 @@ languages the new set registers decide how the restored files color.
 Two rules keep the layering: a Lua C callback runs under `runtime.default_context()`, so anything
 allocating host-owned data must first set `context.allocator = m.allocator`; and the `plugin` package
 never touches UI — `thor.panel` describes a view as `View_Node` data (`plugin/view.odin`) that
-`thor/plugin_panel.odin` declares as Loom nodes, and `thor.ts` (`plugin/api_ts.odin`) hands out tree and
-node userdata over the same seam. `plugins/README.md` is the plugin-author-facing reference.
+`thor/plugin_panel.odin` declares as Loom nodes, and `thor.syntax` (`plugin/api_syntax.odin`) hands out
+tree and node userdata over the same seam. `plugins/README.md` is the plugin-author-facing reference.
 
 ## Runtime resources and configuration
 

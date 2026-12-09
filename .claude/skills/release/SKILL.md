@@ -116,8 +116,8 @@ gh run watch <run-id> --exit-status
 ```
 
 `gh run watch` returns non-zero on a failed run. The four build jobs run in
-parallel and take a while — HarfBuzz, the tree-sitter parsers and the tests are
-built from scratch on every runner.
+parallel and take a while — HarfBuzz and the tests are built from scratch on
+every runner.
 
 On a failure, read the failed step, fix, and rerun. The archives are
 deterministic, so a rerun of a flaky job is fine:

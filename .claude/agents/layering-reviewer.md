@@ -22,8 +22,8 @@ font                      (platform + HarfBuzz, no Loom)
 snippet / search / markdown / vt / msvc   (leaves)
 editview                  (textedit, font, snippet, setting, Loom)
 render                    (font, platform, Loom)
-syntax / treecache
-plugin                    (input, syntax, treecache)
+syntax                    (syntax/lexer, odinsyntax)
+plugin                    (input, syntax)
 lang  ->  lang/odin
       ->  lang/lsp  ->  shell (incl. shell/child_*)
 setting / watch / shell / update
@@ -69,8 +69,8 @@ allow. The ones that matter most:
 
 **The plugin package never touches UI.** `thor.panel` describes a view as
 `View_Node` data (`plugin/view.odin`) that `thor/plugin_panel.odin` declares as
-Loom nodes; `thor.ts` (`plugin/api_ts.odin`) hands out tree and node userdata
-over the same seam. Flag any `plugin/` file reaching for Loom
+Loom nodes; `thor.syntax` (`plugin/api_syntax.odin`) hands out tree and node
+userdata over the same seam. Flag any `plugin/` file reaching for Loom
 (`vendor/loom/loom`), `render`, `font`, `theme` or `editview`. `input` is
 allowed.
 
@@ -93,12 +93,8 @@ forget the check. Flag a new request path that checks the setting itself instead
 of going through the manager, and a caller with a fallback that skips
 `manager_allows(ext, kind)`.
 
-**Three lists in sync.** Adding a tree-sitter grammar touches the `GRAMMARS`
-table in `build.odin`, the imports plus `h.languages[...]` registrations in
-`syntax/syntax.odin`, and the four `.github/workflows/{windows,ubuntu,arch,macos}.yml`.
-If the diff touches one, verify it touches all of them, plus `plugins/<id>/plugin.lua`.
-A miss breaks the build for everyone. (`release.yml` needs no edit — it calls
-`build.odin -- deps`, which reads `GRAMMARS`.)
+**Grammar plugins are tested.** A new or changed `thor.lexer` grammar in
+`plugins/<id>/plugin.lua` needs its case in `plugin/lexer_plugins_test.odin`.
 
 **New test package.** When a package gets its first `_test.odin`, it must be
 added to the `packages` list in `run_tests` (`build.odin`) or CI skips it

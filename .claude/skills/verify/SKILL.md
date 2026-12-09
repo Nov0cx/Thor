@@ -22,8 +22,8 @@ odin check <package-dir> -no-entry-point
 ```
 
 Package directories: `piecetable`, `textedit`, `input`, `font`, `theme`,
-`snippet`, `search`, `markdown`, `editview`, `render`, `syntax`, `treecache`,
-`plugin`, `lang`, `lang/odin`, `lang/lsp`, `setting`, `watch`, `shell`, `vt`,
+`snippet`, `search`, `markdown`, `editview`, `render`, `syntax`,
+`syntax/lexer`, `plugin`, `lang`, `lang/odin`, `lang/lsp`, `setting`, `watch`, `shell`, `vt`,
 `msvc`, `update`, `thor`. The UI library is the `vendor/loom` submodule and is
 not checked here.
 For the entry package use `odin check main` (no `-no-entry-point`). For
@@ -55,7 +55,7 @@ The Windows Odin distribution misses libraries these targets need:
 
 Filter those two signatures out. **Any other error is real** — in particular any
 error whose path is under `thor/`, `lang/`, `shell/`, `watch/`, `render/`,
-`font/`, `theme/`, `editview/`, `input/`, `plugin/`, `syntax/`, `treecache/`,
+`font/`, `theme/`, `editview/`, `input/`, `plugin/`, `syntax/`,
 `textedit/` or `piecetable/`.
 
 Do not read the exit code through a pipe — it reports the pipe's status, not
@@ -67,7 +67,7 @@ for; it does not prove the whole tree compiles for that target.
 
 ## 3. Run the tests
 
-Linking needs MSVC on PATH (Thor links `harfbuzz.lib` and `libtree-sitter.lib`),
+Linking needs MSVC on PATH (Thor links `harfbuzz.lib`),
 so a bare `odin test <pkg>` needs a developer shell. `build.odin` finds
 `VsDevCmd.bat` itself via `vswhere`, so prefer the driver:
 

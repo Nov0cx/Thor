@@ -39,8 +39,8 @@ Cheap facts that set the document's frame and that agents would each redo:
 - Files, lines, test files and test lines per package directory, from one `find` over non-vendor
   `.odin` files (`bin/`, `build/`, `vendor/`, `.claude/` excluded). The 34 known packages:
   `atomicfile`, `prof`, `lockfree`, `luaconf`, `piecetable`, `textedit`, `input`, `platform`,
-  `font`, `theme`, `snippet`, `search`, `markdown`, `editview`, `render`, `syntax`, `treecache`,
-  `plugin`, `lang`, `lang/odin`, `lang/odin/syntax`, `lang/odin/syntax/gen`, `lang/odin/sema`,
+  `font`, `theme`, `snippet`, `search`, `markdown`, `editview`, `render`, `syntax`,
+  `syntax/lexer`, `plugin`, `lang`, `lang/odin`, `lang/odin/syntax`, `lang/odin/syntax/gen`, `lang/odin/sema`,
   `lang/odin/format`, `lang/lsp`, `setting`, `watch`, `shell`, `vt`, `msvc`, `update`, `thor`,
   `main`, `tools/profreport`. A directory the list does not name is a new package: add it here and
   to an agent below.
@@ -51,8 +51,8 @@ Cheap facts that set the document's frame and that agents would each redo:
 - `lang/LANGUAGE_INTELLIGENCE.md`'s stated gaps: §10 "Missing" and §11 "Known issues".
 - The `packages` list in `run_tests` (`build.odin`) against the packages that hold a `_test.odin`
   — a mismatch means CI silently skips a suite. `VET_PACKAGES` against every repository package.
-- The three grammar lists: `GRAMMARS` (`build.odin`), the imports and `h.languages[...]` in
-  `syntax/syntax.odin`, and `plugins/<id>/plugin.lua`.
+- The grammar plugins: each `thor.lexer` grammar in `plugins/<id>/plugin.lua` against its case in
+  `plugin/lexer_plugins_test.odin`.
 - The plugin count under `plugins/`, the shipped `settings/*.lua` (`settings`, `keybinds`,
   `comments`, `tips`, `lsp`) and `.thor/*.lua` — section 7 compares against them.
 
@@ -66,7 +66,7 @@ file no group names goes to the group of its nearest seam.
 1. `piecetable` + `textedit`
 2. `font` + `render` + `theme` + `input` + `platform`
 3. `editview` + `snippet` + `search` + `markdown`
-4. `plugin` + `syntax` + `treecache` + the Lua under `plugins/`
+4. `plugin` + `syntax` + `syntax/lexer` + the Lua under `plugins/`
 5. `lang` + `lang/lsp`
 6. `lang/odin` requests: `engine`, `check`, `config`, `package_live`, `syntax_check`,
    `telemetry`, `body_check`, `name_check`, `vet_check`, `target`, `definition`,
@@ -122,7 +122,7 @@ Out of scope: `vendor/` (Loom, the UI library, included), `bin/`, `build/`, `ass
 Each agent's brief carries the rules only its files have, taken from CLAUDE.md:
 - the Loom and `render.draw` rules, raylib only in `platform` (2, 16, 17);
 - the snippet sync at each editor intent, the inlay and zone rules (3);
-- the sandbox, the callback allocator, the three grammar lists (4);
+- the sandbox, the callback allocator, the grammar plugin tests (4);
 - the `lang/lsp` import list, lock order and UTF-16 position conversion (5);
 - the snapshot, `request_checker` and `Text_Edit`-only rules (6, 7);
 - the sema lock order, refcounts, Checker lifetime and freeze rules (9, 10, 11);
