@@ -1,50 +1,57 @@
--- Python syntax highlighting. Uses the compiled-in tree-sitter "python" grammar
--- and maps its highlight-query capture names to theme color roles. Capture names
--- are matched by their head too, so "constant.builtin" falls back to "constant".
+-- Python: keywords, built-in types and constants, decorators, strings with
+-- prefixes, triple-quoted strings, f-string fields, comments, indentation folds
+-- and function and class names at a call or a definition.
 
-local t = thor.theme
+local FIELD = { { open = "{", close = "}" } }
 
 thor.register_language {
     name       = "Python",
     extensions = { ".py", ".pyw", ".pyi" },
-    grammar    = "python",
-    colors = {
-        keyword     = t.keywords,
-        conditional = t.keywords,
-        ["repeat"]  = t.keywords,
-        include     = t.keywords,
-        exception   = t.keywords,
-        label       = t.keywords,
-
-        ["function"] = t.functions,
-        method       = t.functions,
-        constructor  = t.functions,
-
-        type = t.warning,
-        tag  = t.tags,
-
-        constant  = t.conflict,
-        boolean   = t.conflict,
-        character = t.conflict,
-
-        number = t.numbers,
-        float  = t.numbers,
-
-        string   = t.strings,
-        escape   = t.strings,
-        comment  = t.comments,
-        operator = t.operators,
-
-        namespace = t.accent_secondary,
-        module    = t.accent_secondary,
-
-        parameter              = t.parameters,
-        ["variable.parameter"] = t.parameters,
-        ["variable.builtin"]   = t.conflict,
-        variable               = t.variables,
-        field                  = t.variables,
-        property               = t.variables,
-
-        attribute = t.attributes,
+    grammar    = thor.lexer {
+        keywords      = {
+            keyword  = {
+                "and", "as", "assert", "async", "await", "break", "case", "class", "continue", "def", "del",
+                "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is",
+                "lambda", "match", "nonlocal", "not", "or", "pass", "raise", "return", "try", "type",
+                "while", "with", "yield",
+            },
+            type     = {
+                "bool", "bytearray", "bytes", "complex", "dict", "float", "frozenset", "int", "list",
+                "object", "set", "str", "tuple",
+            },
+            constant = { "True", "False", "None", "self", "cls", "NotImplemented", "Ellipsis", "__name__" },
+        },
+        numbers       = "python",
+        strings       = {
+            { '"""', escape = "\\", multiline = true },
+            { "'''", escape = "\\", multiline = true },
+            { '"', escape = "\\" },
+            { "'", escape = "\\" },
+            { 'f"""', close = '"""', escape = "\\", multiline = true, interpolate = FIELD },
+            { "f'''", close = "'''", escape = "\\", multiline = true, interpolate = FIELD },
+            { 'f"', close = '"', escape = "\\", interpolate = FIELD },
+            { "f'", close = "'", escape = "\\", interpolate = FIELD },
+            { 'F"', close = '"', escape = "\\", interpolate = FIELD },
+            { "F'", close = "'", escape = "\\", interpolate = FIELD },
+            { 'r"""', close = '"""', multiline = true },
+            { "r'''", close = "'''", multiline = true },
+            { 'r"', close = '"' },
+            { "r'", close = "'" },
+            { 'R"', close = '"' },
+            { "R'", close = "'" },
+        },
+        comments      = { line = "#" },
+        operators     = {
+            "**=", "//=", ">>=", "<<=", "->", ":=", "**", "//", "<<", ">>", "<=", ">=", "==", "!=", "+=",
+            "-=", "*=", "/=", "%=", "&=", "|=", "^=", "@=", "+", "-", "*", "/", "%", "&", "|", "^", "~",
+            "=", "<", ">",
+        },
+        brackets      = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
+        indent_blocks = true,
+        calls         = true,
+        declares      = { def = "function", class = "type" },
+        line_start    = {
+            { match = [=[@[A-Za-z_][\w.]*]=], scope = "attribute" },
+        },
     },
 }
