@@ -683,6 +683,47 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {{"Allocator", "warning"}, {"error.", "keywords"}, {"OutOfMemory;", "conflict"}, {"u32", "warning"}},
             {0, 2},
         },
+        {
+            ".ts",
+            "function f(s: string) {\n" +
+                "  const re = /[\"'(]+\\//g, n = a / b / c;\n" +
+                "  if (s.match(/^#x=([a-z0-9_-]+)$/)) return /x/.test(s);\n" +
+                "  const o = {\n" +
+                "    type: `a ${s}\n b`,\n" +
+                "    get: map.get(s), d: m.delete(s) ?? x?.type,\n" +
+                "  };\n" +
+                "  foo(/* note */ s);\n" +
+                "}\n",
+            {
+                {"/[\"'(]", "strings"},
+                {"/g", "strings"},
+                {"/ b", "operators"},
+                {"b /", ""},
+                {"/^#x", "strings"},
+                {"0-9_-", "strings"},
+                {"/x/", "strings"},
+                {"test", "functions"},
+                {"type:", ""},
+                {"get:", ""},
+                {"get(s)", "functions"},
+                {"delete", "functions"},
+                {"type,", ""},
+                {"/* note */", "comments"},
+            },
+            {0, 9},
+        },
+        {
+            ".tsx",
+            "const [v, set] = useState<string>(\"\");\nconst ok = a<b && c > d;\nreturn (\n  <div id={`x ${f({a: 1})}`}><b>hi</b></div>\n);\n",
+            {{"string>", "warning"}, {"a<b", ""}, {"<b &&", "operators"}, {"div", "tags"}, {"<b>", "foreground"}, {"b>hi", "tags"}, {"div>\n", "tags"}},
+            {2, 4},
+        },
+        {
+            ".js",
+            "const re = /\"[(]/g;\nx = m.get(k).delete(1) / 2 / 3;\nconst o = {\n  get: 1,\n};\n",
+            {{"/\"[(]/g", "strings"}, {"get(k)", "functions"}, {"delete", "functions"}, {"/ 2", "operators"}, {"get:", ""}},
+            {2, 4},
+        },
     }
 
     for c in cases {

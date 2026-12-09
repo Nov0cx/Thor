@@ -1,6 +1,19 @@
 -- JavaScript and JSX: keywords, constants, strings, template strings with
 -- `${ }` fields, comments, JSX tags, upper-case class names and function names
--- at a call or a definition.
+-- at a call or a definition. A regular expression literal is a string where a
+-- value starts; a keyword after `.` is a property name; `<` opens a tag only
+-- where a value starts.
+
+-- A regular expression literal: a class may hold `/`, the body does not start with `*`.
+local CLASS      = [=[\[(?:[^\]\\\n]|\\.)*\]]=]
+local REGEX      = [=[/(?:[^/*\\\[\n]|\\.|]=] .. CLASS .. [=[)(?:[^/\\\[\n]|\\.|]=] .. CLASS .. [=[)*/[dgimsuyv]*]=]
+-- The tokens a regular expression literal or a tag can follow.
+local BEFORE     = [=[(?:=>|[=(,:\[!&|?{};])+\s*]=]
+local BEFORE_TAG = [=[(?:=>|[=(,:\[!&|?{};>])\s*]=]
+local TAG        = [=[[A-Za-z][\w.\-]*]=]
+-- Keywords that are also common property names.
+local KEYS       = "get|set|delete|from|of|as|in|new|async|await|function|class|return|import|export|void|"
+    .. "typeof|let|var|const|with|yield|static"
 
 thor.register_language {
     name       = "JavaScript",
@@ -31,9 +44,22 @@ thor.register_language {
         brackets  = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
         calls     = true,
         declares  = { ["function"] = "function", class = "type" },
+        line_start = {
+            { match = "(" .. REGEX .. ")", captures = { "string" } },
+            { match = "(" .. KEYS .. [=[)\s*:]=], captures = { "" }, lookahead = true },
+            { match = [=[(<)(]=] .. TAG .. [=[)[\s/>]]=], captures = { "punctuation", "tag" }, relex = true, lookahead = true },
+            { match = [=[(<)(]=] .. TAG .. [=[)$]=], captures = { "punctuation", "tag" }, relex = true },
+        },
         patterns  = {
-            { match = [=[(</?)([A-Za-z][\w.\-]*)[\s/>]]=], captures = { "punctuation", "tag" }, lookahead = true },
-            { match = [=[(</?)([A-Za-z][\w.\-]*)$]=], captures = { "punctuation", "tag" } },
+            { match = BEFORE .. "(" .. REGEX .. ")", captures = { "string" }, relex = true },
+            { match = [=[(return|typeof|case|in|of|yield|await|delete|void)\s+(]=] .. REGEX .. ")", captures = { "keyword", "string" }, relex = true },
+            { match = [=[\??\.\s*([A-Za-z_$][\w$]*)\s*\(]=], captures = { "function" }, lookahead = true },
+            { match = [=[\??\.\s*([a-z_$][\w$]*)]=], captures = { "" } },
+            { match = [=[(</)(]=] .. TAG .. ")", captures = { "punctuation", "tag" }, relex = true },
+            { match = BEFORE_TAG .. [=[(<)(]=] .. TAG .. [=[)[\s/>]]=], captures = { "punctuation", "tag" }, relex = true, lookahead = true },
+            { match = BEFORE_TAG .. [=[(<)(]=] .. TAG .. [=[)$]=], captures = { "punctuation", "tag" }, relex = true },
+            { match = [=[(return)\s*(<)(]=] .. TAG .. [=[)[\s/>]]=], captures = { "keyword", "punctuation", "tag" }, relex = true, lookahead = true },
+            { match = [=[(return)\s*(<)(]=] .. TAG .. [=[)$]=], captures = { "keyword", "punctuation", "tag" }, relex = true },
             { match = [=[[A-Z][A-Z0-9_]+\b]=], scope = "constant" },
             { match = [=[[A-Z][A-Za-z0-9_$]*\b]=], scope = "type" },
             { match = [=[([A-Za-z_$][\w$]*)\s*[:=]\s*(async\s+)?(function|\([^)]*\)\s*=>)]=], captures = { "function" }, lookahead = true },
