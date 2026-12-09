@@ -1,5 +1,5 @@
-// Where the MSVC tools are. The build driver needs them to link harfbuzz.lib and
-// libtree-sitter.lib, the terminal to offer a developer prompt as a shell.
+// Where the MSVC tools are. The build driver needs them to link harfbuzz.lib,
+// the terminal to offer a developer prompt as a shell.
 package msvc
 
 import "core:fmt"

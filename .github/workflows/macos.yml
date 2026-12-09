@@ -63,24 +63,7 @@ jobs:
           release: ${{ steps.odin_pin.outputs.tag }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      # The key holds build.odin, which pins each grammar to a commit, so a new
-      # pin makes a new cache.
-      - name: Name the tree-sitter cache
-        id: ts
-        shell: bash
-        run: echo "rev=$(git rev-parse HEAD:vendor/odin-tree-sitter)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache tree-sitter
-        uses: actions/cache@v4
-        with:
-          path: |
-            vendor/odin-tree-sitter/tree-sitter
-            vendor/odin-tree-sitter/parsers
-          key: tree-sitter-${{ runner.os }}-${{ runner.arch }}-${{ steps.ts.outputs.rev }}-${{ hashFiles('build.odin', 'syntax/syntax.odin') }}-v1
-
-      # build.odin builds the parsers of its GRAMMARS list, each at its pinned
-      # commit, and skips each library the cache restored, so this workflow
-      # keeps no list of its own.
+      # build.odin gets the submodules.
       - name: Build the dependencies
         run: odin run build.odin -file -- deps -verbose
 

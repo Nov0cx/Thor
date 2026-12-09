@@ -62,11 +62,11 @@ jobs:
         with:
           submodules: recursive
 
-      # Puts cl/lib/link on PATH; required to build HarfBuzz, the tree-sitter
-      # runtime/parsers, and to link Thor (vendor:harfbuzz + libtree-sitter).
+      # Puts cl/lib/link on PATH; required to build HarfBuzz and to link Thor
+      # (vendor:harfbuzz).
       - uses: ilammy/msvc-dev-cmd@v1
 
-      # The keys match windows.yml, so a release starts from the libraries the
+      # The key matches windows.yml, so a release starts from the library the
       # branch runs built. build.odin holds the HarfBuzz version.
       - name: Name the caches
         id: keys
@@ -78,7 +78,6 @@ jobs:
             exit 1
           fi
           echo "harfbuzz=$harfbuzz" >> "$GITHUB_OUTPUT"
-          echo "rev=$(git rev-parse HEAD:vendor/odin-tree-sitter)" >> "$GITHUB_OUTPUT"
 
       - name: Cache HarfBuzz
         id: harfbuzz
@@ -88,14 +87,6 @@ jobs:
             vendor/odin-harfbuzz/libs/harfbuzz.lib
             vendor/harfbuzz.stamp
           key: harfbuzz-windows-mt-${{ steps.keys.outputs.harfbuzz }}-v2
-
-      - name: Cache tree-sitter
-        uses: actions/cache@v4
-        with:
-          path: |
-            vendor/odin-tree-sitter/tree-sitter
-            vendor/odin-tree-sitter/parsers
-          key: tree-sitter-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.rev }}-${{ hashFiles('build.odin', 'syntax/syntax.odin') }}-v1
 
       # Only the HarfBuzz build needs Python, meson and ninja.
       - uses: actions/setup-python@v5
@@ -125,9 +116,7 @@ jobs:
         run: python -m pip install --upgrade pip meson ninja
 
       # HarfBuzz is a local static library on Windows. build.odin builds it from
-      # a checksummed archive, and the parsers of its GRAMMARS list each at its
-      # pinned commit. It skips each library a cache restored, so this workflow
-      # keeps no list of its own.
+      # a checksummed archive, and skips it when the cache restored it.
       - name: Build the dependencies
         run: odin run build.odin -file -- deps -verbose
 
@@ -231,20 +220,6 @@ jobs:
             make -C "$src"
           fi
 
-      # The key matches ubuntu.yml. build.odin skips each library the cache
-      # restored.
-      - name: Name the tree-sitter cache
-        id: ts
-        run: echo "rev=$(git rev-parse HEAD:vendor/odin-tree-sitter)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache tree-sitter
-        uses: actions/cache@v4
-        with:
-          path: |
-            vendor/odin-tree-sitter/tree-sitter
-            vendor/odin-tree-sitter/parsers
-          key: tree-sitter-focal-${{ runner.arch }}-${{ steps.ts.outputs.rev }}-${{ hashFiles('build.odin', 'syntax/syntax.odin') }}-v1
-
       - name: Build the dependencies
         run: odin run build.odin -file -- deps -verbose
 
@@ -337,20 +312,6 @@ jobs:
             make -C "$src"
           fi
 
-      # The key matches arch.yml. build.odin skips each library the cache
-      # restored.
-      - name: Name the tree-sitter cache
-        id: ts
-        run: echo "rev=$(git rev-parse HEAD:vendor/odin-tree-sitter)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache tree-sitter
-        uses: actions/cache@v4
-        with:
-          path: |
-            vendor/odin-tree-sitter/tree-sitter
-            vendor/odin-tree-sitter/parsers
-          key: tree-sitter-arch-${{ runner.os }}-${{ runner.arch }}-${{ steps.ts.outputs.rev }}-${{ hashFiles('build.odin', 'syntax/syntax.odin') }}-v1
-
       - name: Build the dependencies
         run: odin run build.odin -file -- deps -verbose
 
@@ -433,20 +394,6 @@ jobs:
         with:
           release: ${{ steps.odin_pin.outputs.tag }}
           token: ${{ secrets.GITHUB_TOKEN }}
-
-      # The key matches macos.yml. build.odin skips each library the cache
-      # restored.
-      - name: Name the tree-sitter cache
-        id: ts
-        run: echo "rev=$(git rev-parse HEAD:vendor/odin-tree-sitter)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache tree-sitter
-        uses: actions/cache@v4
-        with:
-          path: |
-            vendor/odin-tree-sitter/tree-sitter
-            vendor/odin-tree-sitter/parsers
-          key: tree-sitter-${{ runner.os }}-${{ runner.arch }}-${{ steps.ts.outputs.rev }}-${{ hashFiles('build.odin', 'syntax/syntax.odin') }}-v1
 
       - name: Build the dependencies
         run: odin run build.odin -file -- deps -verbose

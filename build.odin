@@ -11,7 +11,7 @@
 //    odin run build.odin -file -- check          # type-check, no binary
 //    odin run build.odin -file -- test           # run the package tests
 //    odin run build.odin -file -- test -release  # run them with the release flags
-//    odin run build.odin -file -- deps           # get and build HarfBuzz and tree-sitter
+//    odin run build.odin -file -- deps           # get the submodules and build HarfBuzz
 //    odin run build.odin -file -- bench          # time parse, diagnostics and completion against the budgets
 //    odin run build.odin -file -- gen_syntax     # write the Odin syntax kinds and views from syntax.schema
 //    odin run build.odin -file -- -h             # list the flags
@@ -32,7 +32,6 @@ import syntaxgen "lang/odin/syntax/gen"
 import "msvc"
 
 EXE_EXT :: ".exe" when ODIN_OS == .Windows else ""
-LIB_EXT :: ".lib" when ODIN_OS == .Windows else ".a"
 EXE     :: "thor" + EXE_EXT
 
 // The Odin release tag every workflow installs. Move it with the toolchain a change needs.
@@ -61,15 +60,11 @@ HARFBUZZ_FLAGS := []string{
     "-Dutilities=disabled",
 }
 
-// The file beside a built library that names what it was built from. A library
-// with no stamp, or with a different one, is built again.
-STAMP :: "thor.stamp"
-
 // The packages -vet examines, by package name. The flag otherwise reaches the
 // third-party bindings under vendor/, which this repository cannot correct.
 // Add a package here when it is new.
 VET_PACKAGES :: "main,thor,atomicfile,lockfree,editview,font,input,lang,lsp,luaconf,odin,odinfmt,odinsema,odinsyntax,syntaxgen,markdown,msvc,piecetable," +
-    "platform,plugin,prof,profreport,render,search,setting,shell,snippet,syntax,lexer,textedit,theme,treecache," +
+    "platform,plugin,prof,profreport,render,search,setting,shell,snippet,syntax,lexer,textedit,theme," +
     "update,vt,watch"
 
 ICON_FILE    :: "assets/branding/thor.ico"
@@ -365,7 +360,6 @@ run_tests :: proc() -> bool {
         "textedit",
         "theme",
         "thor",
-        "treecache",
         "update",
         "vt",
         "watch",
@@ -754,48 +748,6 @@ copy_raylib_dll :: proc(dir: string) -> bool {
     }
 }
 
-// A tree-sitter grammar that syntax/syntax.odin imports.
-Grammar :: struct {
-    name: string, // the parser directory and the generated package name
-    url:  string,
-    rev:  string, // the commit the parser is built from
-    path: string, // the subdirectory that holds grammar.js, when not the root
-}
-
-// The list mirrors the imports of syntax/syntax.odin. A missing parser breaks
-// the build of the whole program, so keep the two in step. Each grammar is
-// pinned: `git ls-remote <url> HEAD` gives the commit to move a row to. Formats
-// without a grammar use a Lua lexer in plugins/<id>/plugin.lua.
-GRAMMARS := []Grammar{
-    {"odin", "https://github.com/tree-sitter-grammars/tree-sitter-odin", "d2ca8efb4487e156a60d5bd6db2598b872629403", ""},
-    {"lua", "https://github.com/tree-sitter-grammars/tree-sitter-lua", "10fe0054734eec83049514ea2e718b2a56acd0c9", ""},
-    {"c", "https://github.com/tree-sitter/tree-sitter-c", "b780e47fc780ddc8da13afa35a3f4ed5c157823d", ""},
-    {"cpp", "https://github.com/tree-sitter/tree-sitter-cpp", "c009222808634c1014f82438d4883753516a2c24", ""},
-    {"go", "https://github.com/tree-sitter/tree-sitter-go", "2346a3ab1bb3857b48b29d779a1ef9799a248cd7", ""},
-    {"javascript", "https://github.com/tree-sitter/tree-sitter-javascript", "58404d8cf191d69f2674a8fd507bd5776f46cb11", ""},
-    // typescript and tsx are two grammars in one repository.
-    {"typescript", "https://github.com/tree-sitter/tree-sitter-typescript", "75b3874edb2dc714fb1fd77a32013d0f8699989f", "typescript"},
-    {"tsx", "https://github.com/tree-sitter/tree-sitter-typescript", "75b3874edb2dc714fb1fd77a32013d0f8699989f", "tsx"},
-    {"jai", "https://github.com/constantitus/tree-sitter-jai", "96440b0f78a45bed1668d5693f26c0d30b4d1a84", ""},
-    {"rust", "https://github.com/tree-sitter/tree-sitter-rust", "77a3747266f4d621d0757825e6b11edcbf991ca5", ""},
-    {"python", "https://github.com/tree-sitter/tree-sitter-python", "26855eabccb19c6abf499fbc5b8dc7cc9ab8bc64", ""},
-    {"ruby", "https://github.com/tree-sitter/tree-sitter-ruby", "ad907a69da0c8a4f7a943a7fe012712208da6dee", ""},
-    {"java", "https://github.com/tree-sitter/tree-sitter-java", "e10607b45ff745f5f876bfa3e94fbcc6b44bdc11", ""},
-    {"kotlin", "https://github.com/fwcd/tree-sitter-kotlin", "1852ea17b7f60fb3f9d84e0b1555d56b46b39fb1", ""},
-    {"zig", "https://github.com/tree-sitter-grammars/tree-sitter-zig", "6479aa13f32f701c383083d8b28360ebd682fb7d", ""},
-    // The repository name c-sharp is not an Odin identifier.
-    {"c_sharp", "https://github.com/tree-sitter/tree-sitter-c-sharp", "8c0abe0b84a3681d3e6852ce2e2a1eecb4f731c5", ""},
-    {"php", "https://github.com/tree-sitter/tree-sitter-php", "58d5643086ae60e93a3746cca648363ee97c8761", "php"},
-    {"haskell", "https://github.com/tree-sitter/tree-sitter-haskell", "97288e585b0bd44199720280d067fa35bacd81ff", ""},
-    {"ocaml", "https://github.com/tree-sitter/tree-sitter-ocaml", "3b2e14e0697d405c9aa0beddfa09b71f45abc504", "grammars/ocaml"},
-    {"starlark", "https://github.com/tree-sitter-grammars/tree-sitter-starlark", "a453dbf3ba433db0e5ec621a38a7e59d72e4dc69", ""},
-    {"hcl", "https://github.com/tree-sitter-grammars/tree-sitter-hcl", "64ad62785d442eb4d45df3a1764962dafd5bc98b", ""},
-    {"nix", "https://github.com/nix-community/tree-sitter-nix", "32c3ce98afdafc2ec9aedf0280a678750f76254c", ""},
-    {"pascal", "https://github.com/Isopod/tree-sitter-pascal", "042119eca2e18a60e56317fb06ee3ba5c32cb447", ""},
-    {"nim", "https://github.com/alaviss/tree-sitter-nim", "ac72ba30d16edf0be021588a9301ede4accd6cf4", ""},
-    {"commonlisp", "https://github.com/tree-sitter-grammars/tree-sitter-commonlisp", "32323509b3d9fe96607d151c2da2c9009eb13a2f", ""},
-}
-
 // Gets the submodules and builds their native libraries. These are gitignored
 // inside the submodules, so each machine builds them once.
 build_deps :: proc() -> bool {
@@ -803,11 +755,10 @@ build_deps :: proc() -> bool {
         return false
     }
     when ODIN_OS == .Windows {
-        if !build_harfbuzz() {
-            return false
-        }
+        return build_harfbuzz()
+    } else {
+        return true
     }
-    return build_tree_sitter()
 }
 
 // Builds harfbuzz.lib, which the bindings expect at odin-harfbuzz/libs. Only
@@ -880,100 +831,6 @@ archive_verified :: proc(path: string) -> bool {
     return string(hex.encode(digest[:], context.temp_allocator)) == HARFBUZZ_SHA256
 }
 
-// Builds the tree-sitter runtime and each parser of GRAMMARS into the submodule.
-// A library with a current stamp stays.
-build_tree_sitter :: proc() -> bool {
-    repo := "vendor/odin-tree-sitter"
-
-    // The submodule commit selects the runtime version and writes the bindings,
-    // so each stamp names it.
-    binding, found := capture({"git", "rev-parse", "HEAD"}, repo)
-    if !found {
-        return false
-    }
-
-    runtime := join(repo, "tree-sitter")
-    if !os.exists(join(runtime, "libtree-sitter" + LIB_EXT)) || !stamp_current(join(runtime, STAMP), binding) {
-        // Without -clean the tool asks on stdin before it replaces a library.
-        if !exec_msvc({"odin", "run", "build", "--", "install", "-clean"}, repo) {
-            return false
-        }
-        if !stamp_write(join(runtime, STAMP), binding) {
-            return false
-        }
-    }
-
-    for g in GRAMMARS {
-        dir  := join(repo, "parsers", g.name)
-        want := fmt.tprintf("%s %s %s %s", g.url, g.rev, g.path, binding)
-        if os.exists(join(dir, "parser" + LIB_EXT)) && stamp_current(join(dir, STAMP), want) {
-            continue
-        }
-        mirror, fetched := fetch_grammar(g)
-        if !fetched {
-            return false
-        }
-        // The repository is positional. -name keeps the generated package, the
-        // tree_sitter_<id> binding and the parser directory in agreement, and
-        // -yes replaces a parser that is already there.
-        args := make([dynamic]string, context.temp_allocator)
-        append(&args, "odin", "run", "build", "--", "install-parser", mirror)
-        append(&args, fmt.tprintf("-name=%s", g.name))
-        if g.path != "" {
-            append(&args, fmt.tprintf("-path=%s", g.path))
-        }
-        append(&args, "-yes")
-        if !exec_msvc(args[:], repo) {
-            return false
-        }
-        if !stamp_write(join(dir, STAMP), want) {
-            return false
-        }
-    }
-    return true
-}
-
-// Gets the pinned commit of a grammar into a bare repository under bin/deps and
-// returns its absolute path. install-parser clones the default branch of the
-// repository it is given and takes no revision, so it is given this one, whose
-// HEAD is the pinned commit.
-fetch_grammar :: proc(g: Grammar) -> (mirror: string, ok: bool) {
-    root := join("bin", "deps", "grammars")
-    // install-parser appends .git to a name that does not end with it.
-    dir  := join(root, fmt.tprintf("%s.git", g.name))
-    if !mkdir(root) {
-        return "", false
-    }
-    // A write into a new repository fails at random on Windows when a scanner
-    // or a file watcher holds the file open, so the fetch gets three tries.
-    // unpackLimit keeps the commit as one pack, which is one file to write.
-    FETCH_TRIES :: 3
-    fetched := false
-    for try in 1 ..= FETCH_TRIES {
-        if !remove_tree(dir) || !exec({"git", "init", "--quiet", "--bare", dir}) {
-            return "", false
-        }
-        if exec({"git", "-c", "fetch.unpackLimit=1", "fetch", "--quiet", "--depth=1", g.url, g.rev}, dir) {
-            fetched = true
-            break
-        }
-        fmt.eprintfln("[build] fetch %d of %d of %s failed", try, FETCH_TRIES, g.url)
-    }
-    if !fetched {
-        fmt.eprintfln("[build] the commit %s of %s is not available", g.rev, g.url)
-        return "", false
-    }
-    if !exec({"git", "update-ref", "--no-deref", "HEAD", "FETCH_HEAD"}, dir) {
-        return "", false
-    }
-    abs, err := os.get_absolute_path(dir, context.temp_allocator)
-    if err != nil {
-        fmt.eprintfln("[build] the path %s is not resolvable: %v", dir, err)
-        return "", false
-    }
-    return abs, true
-}
-
 stamp_current :: proc(path, want: string) -> bool {
     data, err := os.read_entire_file(path, context.temp_allocator)
     return err == nil && string(data) == want
@@ -998,7 +855,7 @@ remove_tree :: proc(path: string) -> bool {
 }
 
 // Does a command with cl, link and the MSVC environment on PATH. Thor links
-// harfbuzz.lib and libtree-sitter.lib, so its build needs them too. A shell that
+// harfbuzz.lib, so its build needs them too. A shell that
 // is already a developer shell has VSINSTALLDIR set and needs no wrapper.
 //
 // The command goes through a generated batch file. VsDevCmd.bat sits under a path
@@ -1109,19 +966,4 @@ exec :: proc(args: []string, working_dir := "", quiet := false, secret := "") ->
         return false
     }
     return state.exit_code == 0
-}
-
-// Does a command and returns what it wrote to stdout, without the outer spaces.
-capture :: proc(args: []string, working_dir := "") -> (out: string, ok: bool) {
-    desc                       := os.Process_Desc{command = args, working_dir = working_dir}
-    state, stdout, stderr, err := os.process_exec(desc, context.temp_allocator)
-    if err != nil {
-        fmt.eprintfln("[build] a start of %q failed: %v", args[0], err)
-        return "", false
-    }
-    if state.exit_code != 0 {
-        fmt.eprintfln("[build] %s failed: %s", command_line(args), strings.trim_space(string(stderr)))
-        return "", false
-    }
-    return strings.trim_space(string(stdout)), true
 }
