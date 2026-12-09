@@ -89,7 +89,7 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
                 {"A {", "warning"},
                 {"\"hi\"", "strings"},
                 {"// note", "comments"},
-                {"[Serializable]", "attributes"},
+                {"Serializable", "attributes"},
                 {"@\"C:", "strings"},
                 {"\"\"", "conflict"},
                 {"{n}", "foreground"},
@@ -540,6 +540,45 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
                 {"static_cast", "keywords"},
             },
             {1, 7},
+        },
+        {
+            ".cs",
+            "[Obsolete(\"old (x\")]\n" +
+                "public Task<Result> Run(List<Item> items, int? count, Node[] nodes) {\n" +
+                "    var map = new Dictionary<string, Entry>();\n" +
+                "    var w = new StringWriter(value);\n" +
+                "    if (o is Widget w2 && assemblyName != null) return (Shape)o;\n" +
+                "    var t = typeof(Handler);\n" +
+                "    var q = from c in cs join d in ds on c.Id equals d.Id group c by c.Key into g select g;\n" +
+                "    return a ? b : c;\n" +
+                "}\n",
+            {
+                {"Obsolete", "attributes"},
+                {"\"old (x\"", "strings"},
+                {"Task", "warning"},
+                {"Result", "warning"},
+                {"Run", "functions"},
+                {"List", "warning"},
+                {"Item", "warning"},
+                {"count", ""},
+                {"Node", "warning"},
+                {"new Dictionary", "keywords"},
+                {"Dictionary", "warning"},
+                {"string, Entry", "warning"},
+                {"Entry", "warning"},
+                {"StringWriter", "warning"},
+                {"value", ""},
+                {"Widget", "warning"},
+                {"assemblyName", ""},
+                {"Shape", "warning"},
+                {"Handler", "warning"},
+                {"on c", "keywords"},
+                {"equals", "keywords"},
+                {"group", "keywords"},
+                {"by", "keywords"},
+                {"a ?", ""},
+            },
+            {1, 8},
         },
     }
 

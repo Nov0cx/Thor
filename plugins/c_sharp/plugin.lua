@@ -1,8 +1,17 @@
 -- C#: keywords, types, verbatim, interpolated and raw strings, characters,
 -- comments, doc comments, preprocessor lines and function names at a call or a
--- definition.
+-- definition. A type name is colored where a declaration, a parameter, a cast,
+-- a generic argument list, `new`, `is`, `as` or `typeof` uses it.
 
 local INTERP = { { open = "{", close = "}" } }
+
+local ID    = [=[[A-Za-z_]\w*]=]
+local QID   = "(?:" .. ID .. [=[\s*\.\s*)*(]=] .. ID .. [=[)\??]=]
+-- A generic name and up to three plain type arguments.
+local GEN   = "(" .. ID .. [=[)\s*<\s*]=] .. QID .. [=[(?:\s*,\s*]=] .. QID .. [=[)?(?:\s*,\s*]=] .. QID .. [=[)?\s*>]=]
+-- Type arguments with one level of nesting.
+local TARGS = [=[<(?:[\w.\s,?\[\]]|<[\w.\s,?\[\]]*>)*>]=]
+local ARRAY = [=[(?:\[[,\s]*\])*]=]
 
 thor.register_language {
     name       = "C#",
@@ -16,10 +25,10 @@ thor.register_language {
                 "interface", "internal", "is", "lock", "nameof", "namespace", "new", "operator", "out",
                 "override", "params", "partial", "private", "protected", "public", "readonly", "record",
                 "ref", "required", "return", "sealed", "set", "sizeof", "stackalloc", "static", "struct",
-                "switch", "throw", "try", "typeof", "unchecked", "unsafe", "using", "value", "var",
+                "switch", "throw", "try", "typeof", "unchecked", "unsafe", "using", "var",
                 "virtual", "volatile", "when", "where", "while", "yield", "and", "or", "not", "with",
-                "from", "select", "orderby", "group", "join", "let", "into", "on", "equals", "by",
-                "ascending", "descending", "global", "file", "scoped",
+                "from", "select", "orderby", "join", "let", "into", "ascending", "descending", "global",
+                "scoped",
             },
             type     = {
                 "bool", "byte", "sbyte", "char", "decimal", "double", "float", "int", "uint", "long",
@@ -52,7 +61,21 @@ thor.register_language {
         },
         line_start = {
             { match = [=[#\s*\w+.*]=], scope = "preproc" },
-            { match = [=[\[[A-Za-z_][\w.]*(\([^)]*\))?\]]=], scope = "attribute" },
+            { match = [=[\[(?:\w+:\s*)?([A-Za-z_][\w.]*)\s*[(\],]]=], captures = { "attribute" }, relex = true },
+        },
+        patterns   = {
+            { match = [=[(new|is|as)\s+(?:[A-Za-z_]\w*\s*\.\s*)*([A-Za-z_]\w*)(?:\s*[;=,)({])?]=], captures = { "keyword", "type" }, relex = true },
+            { match = [=[(new)\s+(?:[A-Za-z_]\w*\s*\.\s*)*]=] .. GEN, captures = { "keyword", "type", "type", "type", "type" }, relex = true },
+            { match = [=[(typeof|sizeof|default)\s*\(\s*(?:[A-Za-z_]\w*\s*\.\s*)*([A-Za-z_]\w*)]=], captures = { "keyword", "type" }, relex = true },
+            { match = "(" .. ID .. ")" .. ARRAY .. [=[\s+]=] .. ID .. [=[\s*[;=,)({]]=], captures = { "type" }, relex = true },
+            { match = "(" .. ID .. ")" .. ARRAY .. [=[\?\s*]=] .. ID .. [=[\s*[;=,){]]=], captures = { "type" }, relex = true },
+            { match = GEN, captures = { "type", "type", "type", "type" }, relex = true },
+            { match = "(" .. ID .. [=[)\s*]=] .. TARGS, captures = { "type" }, relex = true },
+            { match = "(" .. ID .. [=[)\s*]=] .. TARGS .. [=[\s*\(]=], captures = { "function" }, relex = true },
+            { match = GEN .. [=[\s*\(]=], captures = { "function", "type", "type", "type" }, relex = true },
+            { match = [=[\(\s*([A-Z]\w*)\s*\)\s*[\w(]]=], captures = { "type" }, relex = true },
+            { match = [=[(on)\s+[\w.]+\s+(equals)\s]=], captures = { "keyword", "keyword" }, relex = true },
+            { match = [=[(group)\s+[\w.]+\s+(by)\s]=], captures = { "keyword", "keyword" }, relex = true },
         },
     },
 }
