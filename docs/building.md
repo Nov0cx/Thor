@@ -2,8 +2,8 @@
 
 ## Get the code
 
-Thor vendors HarfBuzz and tree-sitter bindings as git submodules, so clone with
-them:
+Thor vendors the HarfBuzz bindings and the Loom UI library as git submodules,
+so clone with them:
 
 ```bash
 git clone --recurse-submodules https://github.com/Nov0cx/Thor
@@ -18,24 +18,20 @@ Thor depends on:
 - [HarfBuzz](https://harfbuzz.github.io/) (via the
   [odin-harfbuzz](https://codeberg.org/mgavioli/odin-harfbuzz) bindings) for
   ligature shaping.
-- [tree-sitter](https://tree-sitter.github.io/tree-sitter/) (via
-  [odin-tree-sitter](https://github.com/laytan/odin-tree-sitter)) for syntax
-  highlighting.
 - Lua 5.4 (Odin's bundled `vendor:lua`) for the plugin system.
 
-HarfBuzz and the tree-sitter runtime/grammars are local build artifacts, built
-once per machine. The one-time setup:
+HarfBuzz is a local build artifact on Windows, built once per machine. The
+one-time setup:
 
 ```bash
 odin run build.odin -file -- deps
 ```
 
 This locates the MSVC tools itself on Windows (via `vswhere`), so no developer
-shell is needed just to run it. It builds HarfBuzz and every tree-sitter
-grammar `build.odin`'s `GRAMMARS` list names. The build is reproducible: each
-grammar is pinned to a commit, and the HarfBuzz archive is checked against a
-SHA-256. Run `deps` again after a pull that moves a pin or the HarfBuzz
-version; it rebuilds only the libraries that changed. For the manual recipes
+shell is needed just to run it. It gets the submodules and, on Windows, builds
+HarfBuzz. The build is reproducible: the HarfBuzz archive is checked against a
+SHA-256. Run `deps` again after a pull that moves the HarfBuzz version; it
+rebuilds HarfBuzz only when it changed. For the manual recipes
 behind each step (useful if `deps` fails), see
 [`vendor/README.md`](../vendor/README.md).
 
@@ -81,7 +77,7 @@ release build also writes `thor.com`, the console program a shell runs for
 `thor fmt` and `thor --version`.
 
 ```bash
-odin run build.odin -file -- deps           # get and build HarfBuzz + tree-sitter, once
+odin run build.odin -file -- deps           # get the submodules and build HarfBuzz, once
 odin run build.odin -file                   # build, debug
 odin run build.odin -file -- run            # build and start
 odin run build.odin -file -- run -release   # build and start an optimized one
@@ -96,7 +92,7 @@ odin run build.odin -file -- -h             # list the flags
 
 `run.bat` and `run.sh` are one-line wrappers for `-- run`.
 
-Linking needs MSVC on PATH (Thor links `harfbuzz.lib` and `libtree-sitter.lib`).
+Linking needs MSVC on PATH (Thor links `harfbuzz.lib`).
 `odin run build.odin` finds `VsDevCmd.bat` itself via `vswhere`, so a plain
 shell works for it; a bare `odin build main` needs a developer shell.
 `odin check` needs neither.
@@ -118,7 +114,7 @@ and complete once the editor closes normally. Open it at
 <https://gravitymoth.com/spall/spall-web.html>.
 
 `-profile` records the frame phases (poll, language dispatch, plugins, build,
-present), the startup and shutdown steps, highlighting, tree-sitter parses and
+present), the startup and shutdown steps, highlighting, syntax parses and
 one zone per language request, file load and save, git status and font bake
 on their own threads. Each worker thread has one zone for its whole job, and a
 language request shows its wait in the queue, its revision and its file.
@@ -152,7 +148,7 @@ Or one package at a time from a developer shell:
 odin test font     # font/icon atlas pipeline + ligature shaping
 odin test theme    # theme loading and the generator
 odin test thor     # async file load/save round-trip
-odin test syntax   # tree-sitter highlighting
+odin test syntax   # highlighting engines and the token tree
 odin test plugin   # Lua plugin host
 odin test textedit # buffer, cursors, undo/redo
 odin test lang/odin # Odin language intelligence

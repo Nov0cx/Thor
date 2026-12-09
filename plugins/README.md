@@ -136,7 +136,7 @@ trust. Thor asks again when the plugin widens what it wants.
 
 Always available: `thor.register_language`, `thor.print`, `thor.keybind`,
 `thor.on_command`, `thor.workspace`, `thor.data_path`, `thor.active_path`,
-`thor.refresh_git`, `thor.permissions`, `thor.theme` and `thor.ts`. Each one waits to be called, so a
+`thor.refresh_git`, `thor.permissions`, `thor.theme` and `thor.syntax` (less `parse_active`, which needs `read`). Each one waits to be called, so a
 plugin that asks for no permission runs only when the user does something.
 
 `thor.data_path(name)` gives the absolute path of `name` in the plugin's own
@@ -268,10 +268,9 @@ so `colors` is optional and only overrides a scope for that language. Without
 `grammar`, supply a `highlight` function returning `{ start, end, role }` byte
 spans instead.
 
-`grammar = "<name>"` still selects a tree-sitter grammar compiled into Thor, with
-`colors` mapping its capture names (or their head, so `type.builtin` falls back
-to `type`) to roles, and optional `highlights` and `injections` queries (below).
-No bundled plugin uses it, and it is removed in a later release.
+Tree-sitter is removed. A `grammar = "<name>"` string, `highlights` or
+`injections` is refused with a console message; a language with nothing else
+to highlight it does not register.
 
 ### Native grammars: `thor.lexer`
 
@@ -394,67 +393,50 @@ thor.register_language {
 }
 ```
 
-For a tree-sitter grammar, `highlights` replaces its compiled-in highlights query.
- A name ending
-in `.scm` is read from the plugin's folder; anything else is the query itself. A
-query that does not compile is reported on the console with its byte offset and
-reason, and the language keeps the built-in query.
+## Syntax trees
 
-A query may filter a pattern with `#eq?`, `#any-of?`, `#match?` (a regular
-expression), `#lua-match?` (a Lua pattern), `#contains?`, `#has-parent?`,
-`#has-ancestor?` and the `#not-` form of each. `#is? local` never holds and
-`#is-not? local` always holds, since Thor tracks no local scopes. `#set! key
-value` states a property of the match: `priority` (default 100; a higher one
-wins an overlap), and the injection keys below; `#is? key [value]` tests one.
-Other directives are ignored. A predicate Thor does not evaluate, or one
-with too few operands, never holds, which retires its whole pattern; the console
-names it once.
-
-`injections` replaces the grammar's compiled-in injections query, read the same
-way. A match names the range with `@injection.content` and its language with
-`@injection.language` or `#set! injection.language "name"`; the range is
-parsed with that grammar and colored by the first language registered on it.
-Only compiled-in grammars can be injected (a name such as `js` or `py` maps to
-its grammar), one level deep, at most 128 ranges per highlight. Without
-`#set! injection.include-children` the child nodes of the range are left out.
-Each range parses on its own; `injection.combined` is read but not joined.
-The bundled languages are on `thor.lexer`, so the compiled-in injections
-queries no longer apply to them.
-
-Grammars stay compiled into the editor. Adding one is a source change (see
-`CLAUDE.md`); queries over an existing grammar are data.
-
-## Tree-sitter
+`thor.syntax` hands out the token tree of a language on `thor.lexer` or the
+Odin engine.
 
 ```lua
-local tree, err = thor.ts.parse(source, "odin")
-local root = tree:root()
+local tree, err = thor.syntax.parse(source, "c")
+for _, n in ipairs(tree:find { type = "comment" }) do thor.print(n:text()) end
 
-for _, match in ipairs(tree:query "(comment) @c") do
-    thor.print(match.c:text())
-end
+thor.syntax.parse(big_source, "c", function(tree, err)
+    if tree then thor.print(#tree:find { type = "block" }) end
+end)
 ```
 
-- `thor.ts.supports(grammar)` — whether the grammar is in this build.
-- `thor.ts.parse(source, grammar)` — a tree, or `nil, message`. Parsing the same
-  buffer again as it is edited costs the edit, not the file: the last tree the
-  plugin parsed under that grammar seeds the next parse.
-- `thor.ts.parse_active(grammar)` (permission `read`) — the same, for the buffer
-  in the focused pane, sharing the tree the editor already colors it with.
-- `tree:root()`, `tree:language()`, `tree:source()`.
-- `tree:query(source)` — the query inline or as a `.scm` file in the plugin's
-  folder. Returns an array of matches, each `{ pattern = n, [capture] = node }`,
-  or `nil, message` when the query does not compile. `[capture]` is the first
-  node a capture bound; `nodes[capture]` lists every node, for a quantified
-  capture such as `(comment)+ @c`.
+- `thor.syntax.supports(language)` — a language name or grammar key, case
+  ignored.
+- `thor.syntax.parse(source, language)` — a tree, or `nil, message`. It lexes
+  on the frame inside the call's budget; past 4 MiB it returns
+  `nil, "source too large, use the callback form"`.
+- `thor.syntax.parse(source, language, fn)` — returns at once; `fn(tree, err)`
+  runs on a later frame. A worker lexes a copy of the source, with no size
+  limit and a budget of 30 seconds (`nil, "parse stopped after 30 s"` past it).
+  A grammar with a Lua hook lexes on the main thread in 4 ms slices per frame.
+  A callback still pending when the plugins reload is dropped.
+- `thor.syntax.parse_active()` (permission `read`) — the tree of the buffer in
+  the focused pane, from the tokens the editor already holds.
+- `tree:root()`, `tree:language()`, `tree:source()`, `tree:tokens(first, last)`
+  (the tokens that start on rows `first` to `last`, 0-based).
+- `tree:find(filter)` — every node that matches, in source order, or
+  `nil, message` for a bad filter. Keys: `type`, `inside` (a filter that an
+  ancestor must match), `text` (a Lua pattern on the node text) and `line` (a
+  row or `{ first, last }`, 0-based; a node matches when it overlaps them).
+- Node types: `"source"` (the root), `"block"` (a bracket pair, or an indented
+  run of lines for an `indent_blocks` grammar) and the scope of a token. A
+  multi-line string or comment is one token. An identifier with no scope is no
+  token.
 - Node fields: `start_byte`, `end_byte`, `start_row`, `start_column`, `end_row`,
-  `end_column`, `named`, `missing`, `has_error`.
+  `end_column`, `named`, `has_error`. A punctuation or operator token is not
+  named; `has_error` marks an unmatched bracket and every node around it.
 - Node methods: `type()`, `text()`, `child(i)`, `child_count()`,
   `named_child(i)`, `named_child_count()`, `children()`, `named_children()`,
-  `field(name)`, `parent()`, `next()`, `prev()`, `descendant_at(byte)`.
+  `parent()`, `next([named])`, `prev([named])`, `descendant_at(byte)`.
 
-Child indexes are 0-based, as in tree-sitter itself. A tree stays alive as long
-as any node off it does.
+Child indexes are 0-based. A tree stays alive as long as any node off it does.
 
 ## Panels
 

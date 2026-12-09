@@ -9,7 +9,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 A code editor written in [Odin](https://odin-lang.org/) with
-[raylib](https://pkg.odin-lang.org/vendor/raylib/v6/). Tree-sitter syntax
+[raylib](https://pkg.odin-lang.org/vendor/raylib/v6/). Native syntax
 highlighting, an in-client Odin language server, LSP support for every other
 language, a real terminal, a built-in Git UI, image, 3D model and markdown
 previews, and a sandboxed Lua plugin system.
@@ -25,7 +25,7 @@ build from source:
 ```bash
 git clone --recurse-submodules https://github.com/Nov0cx/Thor
 cd Thor
-odin run build.odin -file -- deps   # once per machine: HarfBuzz + tree-sitter
+odin run build.odin -file -- deps   # once per machine: submodules + HarfBuzz
 odin run build.odin -file -- run    # build and start
 ```
 

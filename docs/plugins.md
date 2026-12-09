@@ -23,8 +23,8 @@ parameters inside the macro body. It is used for `.fasm`, `.fasmg`, `.fasm2`
 and `.ash`, and for a `.asm` file that starts like FASM: `format`, `entry`,
 `include '…'`, `macro`, `end macro` or `calminstruction`.
 
-Code folds by the parse tree for a grammar language, by bracket pairs (or
-indentation) for a native grammar, and by the syntax tree for Odin. A language with a pure-Lua
+Code folds by bracket pairs (or indentation) for a native grammar, and by the
+syntax tree for Odin. A language with a pure-Lua
 lexer folds by indentation: a line folds over the deeper-indented lines after
 it, and a closing `}`, `]` or `)` at its indent folds with them. A plugin can
 supply its own folds instead.

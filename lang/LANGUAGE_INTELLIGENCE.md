@@ -45,8 +45,8 @@ Status on branch `odin_analyzer`:
   (decision in section 9).
 - `lang/lsp` is complete: milestones M0 to M11 are built.
 
-tree-sitter remains for **highlighting** of every language, Odin included. It is not used for
-analysis.
+Highlighting is the native grammar engine (`SYNTAX_GRAMMAR.md`); Odin highlights from the same
+`odinsyntax` parser. Tree-sitter is removed.
 
 ---
 
@@ -497,8 +497,8 @@ server table.
 
 ### 7.1 Package rules
 
-`lang/lsp` may import only `core:*`, `base:runtime`, `lang`, `lockfree`, `luaconf`, `shell` and
-`treecache`. It must **not** import `setting` (`setting` imports `lang`; that is a cycle), `msvc`,
+`lang/lsp` may import only `core:*`, `base:runtime`, `lang`, `lockfree`, `luaconf` and `shell`.
+It must **not** import `setting` (`setting` imports `lang`; that is a cycle), `msvc`,
 `ui` or `thor`.
 
 Files:
@@ -592,7 +592,7 @@ Thor advertises only what it can consume, so servers do not send shapes it drops
 - `workDoneProgress`, `workspace.configuration`, `workspaceFolders`.
 
 `textDocumentSync` is full text, or incremental when the server advertises it
-(`treecache.source_edit` computes the covering span). `didSave` carries the text when the server's
+(`source_edit` in `diff.odin` computes the covering span). `didSave` carries the text when the server's
 `SaveOptions.includeText` asks for it. A server is started by the first document
 event for a key it claims, never at init. While a server is `.Starting`, `supports` answers true for
 everything it is configured for, so the first requests are not swallowed.
@@ -875,7 +875,7 @@ on its line). This is the test that stops false positives.
    option sets.
 
 **8. Highlighting is separate.** Colour comes from a plugin (`plugins/<id>/plugin.lua`) with a
-tree-sitter grammar or a pure-Lua `highlight` function. Use the `grammar-add` skill for a grammar.
+`thor.lexer` grammar, the Odin engine, or a pure-Lua `highlight` function.
 The analyzer adds semantic tokens on top (`thor_merge_semantic`). Tokens must be ascending and
 non-overlapping.
 
@@ -997,10 +997,9 @@ buffer once. Grammar highlighting parses only the window (`LARGE_WINDOW_BYTES`, 
 uncached; a Lua lexer that reads the whole source is skipped (`LARGE_SOURCE_BYTES`).
 Measured on a generated 58 MB Odin buffer (release flags):
 
-- **Tree-sitter, whole buffer.** The first parse took 17.7 s and each edit about 5.7 s on the main
-  thread, so large buffers no longer reach it. A window parsed alone costs about 1 ms per KB. The
-  colours at a window edge can be wrong when it starts inside a construct. A real fix is an
-  off-thread parse or a line lexer.
+- **Highlighting.** Tree-sitter took 17.7 s for the first parse and about 5.7 s per edit. The native
+  engines replaced it: a whole Odin parse is about 0.5 s on a worker, and a lexer grammar re-lexes
+  only the lines whose state changed (`SYNTAX_GRAMMAR.md`, Migration).
 - **Keystroke.** `textedit.text` is one contiguous string with free space at both ends, so an edit
   moves the shorter side: nothing near either end, about 3.6 ms in the middle (half the buffer).
   The line table keeps the shift of the lines after an edit pending, so the next edit writes only
