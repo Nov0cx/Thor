@@ -119,10 +119,10 @@ The semantic tokens of the analyzers and of LSP servers use the same set
 | `ident` | Byte classes of the first and the next bytes of an identifier. Non-ASCII bytes are identifier bytes when `unicode = true`. |
 | `keywords` | Scope → word list. An identifier in a list gets that scope. `case_insensitive = true` folds ASCII case. |
 | `numbers` | A preset (`c`, `rust`, `python`, `go`, `odin`, `lua`, `json`) or a table: `hex`, `bin`, `oct`, `float`, `exponent`, `separator`, `suffixes`. |
-| `strings` | Delimited spans: `open` (or entry `[1]`), `close` (default: same as `open`), `escape`, `multiline`, `scope` (default `string`), `interpolate` (see injections). |
+| `strings` | Delimited spans: `open` (or entry `[1]`), `close` (default: same as `open`), `escape`, `multiline`, `scope` (default `string`), `interpolate` (see injections). A one-byte `escape` also takes the next character; a longer one stands alone, so `escape = "''"` reads Pascal `'it''s'` and C# `@"a""b"`. |
 | `raw` | Tagged delimiters: `start`, a run of `fill` bytes (the tag; a byte-class body, `"^("` is any byte but `(`), then `mid`. The span ends at `close_start`, the same tag, then `close_end`. Rust `r#"…"#` is `{ start = "r", fill = "#", mid = '"', close_start = '"' }`; Lua `[==[…]==]` is `{ start = "[", fill = "=", mid = "[", close_start = "]", close_end = "]" }`. The tag is stored in the checkpoint. |
-| `heredoc` | `{ start = "<<", strip = "-", quotes = [['"]] }`: the word after `start` (after an optional `strip` byte and quotes) ends the span on a later line. `strip` allows an indented end tag. A quoted tag turns off `interpolate`. The tag is stored in the checkpoint. |
-| `comments` | `line` (one or a list), `block` (`{ open, close }`, `nested = true`). |
+| `heredoc` | `{ start = "<<", strip = "-", quotes = [['"]] }`: the word after `start` (after an optional `strip` byte and quotes) ends the span on a later line. `strip` is a set of bytes (`"-~"`), and one of them allows an indented end tag. `indent = true` always allows it. `trailing = true` lets code follow the end tag on its line (Jai and Seam `#string END;`). A quoted tag turns off `interpolate`. The tag is stored in the checkpoint. |
+| `comments` | `line` (one or a list), `doc` (line openers with the `doc` scope, `"///"`), `block` (`{ open, close }`, `nested = true`). A second block form is a `strings` entry with `scope = "comment"`. |
 | `operators` | Matched longest first. Scope `operator`. |
 | `calls` | `true` gives an identifier the `function` scope when the next byte after white space is `(`. A table sets the trigger: `{ next = "(" }`, or `{ next = "!" }` for a Rust macro. A keyword is never a call. |
 | `embed`, `until_` | A state whose body is another lexer language (`embed = "css"`) up to the pattern `until_`. The embedded grammar keeps only its state stack across lines. |
@@ -135,6 +135,9 @@ The semantic tokens of the analyzers and of LSP servers use the same set
 
 A `patterns` entry handles a token that the primitives do not describe:
 `{ match = "...", scope = "..." }` or `captures = { "scope1", "scope2" }`.
+With `lookahead = true` (captures only) the token ends after the last capture,
+and the rest of the match is lexed again: `([A-Za-z_]\w*)\s*::\s*\(` marks a
+procedure name and leaves `::` and `(` to the operators and brackets.
 The syntax is the `core:text/regex` syntax without backreferences,
 lookaround and non-greedy repeats, so every pattern compiles to a DFA (see
 below). The longest match wins, and the earliest rule wins a tie. `^`, `$` and
@@ -158,7 +161,9 @@ grammar = thor.lexer {
 }
 ```
 
-The state stack is at most 15 deep. A deeper push is ignored and logged once.
+A state with `inherit = true` starts from a copy of the main state's
+primitives. The state stack is at most 15 deep. A deeper push is ignored and
+logged once.
 
 ### Lua hook
 
@@ -201,7 +206,9 @@ reload compiles it again.
 For each position, in this order:
 
 1. Pattern DFA of the state, when the state has patterns and the class table
-   marks the byte as a pattern start.
+   marks the byte as a pattern start. An opener at least as long as the match
+   wins over it (`#string` over `#\w+`), and so does a keyword when the match
+   is exactly that word (`NaN` over `[A-Z]\w*`).
 2. Opener table: strings, comments, raw, heredoc.
 3. Identifier → keyword lookup.
 4. Number preset.
@@ -367,9 +374,10 @@ and selection expand stay on `textedit` and the `lang` seam.
 
 ## Migration
 
-Steps 1 to 4 are done: `syntax/lexer`, the engine seam, INI and shell on
-`thor.lexer`, and Odin on `odinsyntax`. Tree-sitter still serves the other
-languages.
+Steps 1 to 5 are done: `syntax/lexer`, the engine seam, Odin on `odinsyntax`,
+and every other grammar language on `thor.lexer` (`plugin/lexer_plugins_test.odin`
+checks each one). Seam (`.sm`) is the first language added on the lexer alone.
+Tree-sitter is still compiled in and still serves `thor.ts`, until step 7.
 
 Benchmark (`build.odin -- bench`, release flags, the 250 000-line input of
 `syntax/bigfile_bench_test.odin`):

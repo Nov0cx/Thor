@@ -528,20 +528,22 @@ throwaway `z*_test.odin` that recursively prints `ts.node_type` / `node_is_named
 
 ## Syntax highlighting and plugins
 
-Every language is a Lua plugin at `plugins/<id>/plugin.lua`, backed by a tree-sitter grammar
-(`grammar = "<name>"`, capture names mapped to theme roles), a native `thor.lexer { … }` grammar
-(`plugin/api_lexer.odin`; INI and shell), `engine = "odin"` (Odin), or a pure-Lua `highlight`
-function returning `{start, end, role}` spans. `plugin.Language.engine` picks the engine; a native
-engine's scopes take their role from `colors`, else `DEFAULT_SCOPE_ROLES` (`plugin/highlight.odin`).
-Tree-sitter is being replaced language by language (`SYNTAX_GRAMMAR.md`, steps 5–7). Extensionless names
-(`Makefile`, `Dockerfile`) work because `thor_highlight_key` falls back from extension to basename.
+Every language is a Lua plugin at `plugins/<id>/plugin.lua`, backed by a native `thor.lexer { … }`
+grammar (`plugin/api_lexer.odin`; every grammar language but Odin), `engine = "odin"` (Odin), or a
+pure-Lua `highlight` function returning `{start, end, role}` spans. `plugin.Language.engine` picks the
+engine; a native engine's scopes take their role from `colors`, else `DEFAULT_SCOPE_ROLES`
+(`plugin/highlight.odin`). `plugin/lexer_plugins_test.odin` holds one case per lexer plugin: a new or
+changed grammar adds its checks there. No bundled plugin uses tree-sitter (`grammar = "<name>"`) any
+more; step 7 of `SYNTAX_GRAMMAR.md` removes it. Extensionless names (`Makefile`, `Dockerfile`) work
+because `thor_highlight_key` falls back from extension to basename.
 
 Colors resolve grammar capture → theme role (plugin) → `ui.Color` (`theme.role_color`); the
 analyzer's semantic tokens are layered over the grammar spans in `thor/highlight.odin`
 (`thor_merge_semantic` must emit ascending, non-overlapping spans — the editor walks them with one
 forward-only cursor).
 
-Adding a tree-sitter grammar means keeping **two lists in sync**, or the build breaks for everyone:
+A new language uses `thor.lexer`, not tree-sitter. Until step 7, a tree-sitter grammar still means
+keeping **two lists in sync**, or the build breaks for everyone:
 the `GRAMMARS` table in `build.odin` (with the commit the grammar is pinned to) and the hard imports
 + `h.languages[...]` registrations in `syntax/syntax.odin`. No workflow needs an edit — each calls
 `build.odin -- deps`, which reads `GRAMMARS`. Then add the `plugins/<id>/plugin.lua`.
