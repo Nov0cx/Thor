@@ -1,33 +1,56 @@
--- Pascal syntax highlighting (Delphi/FreePascal dialects). Uses the compiled-in
--- tree-sitter "pascal" grammar and maps its highlight-query capture names to
--- theme color roles. Capture names are matched by their head too, so
--- "type.parameter" falls back to "type".
-
-local t = thor.theme
+-- Pascal and Delphi: case-insensitive keywords, built-in types, constants,
+-- compiler directives, strings with `''`, character codes, `//`, `{ }` and
+-- `(* *)` comments, block words and routine names after `procedure` and
+-- `function`.
 
 thor.register_language {
     name       = "Pascal",
     extensions = { ".pas", ".pp", ".inc", ".lpr", ".dpr" },
-    grammar    = "pascal",
-    colors = {
-        keyword = t.keywords,
-
-        ["function"] = t.functions,
-
-        type = t.warning,
-
-        constant = t.conflict,
-
-        number = t.numbers,
-        string  = t.strings,
-        comment = t.comments,
-        operator = t.operators,
-
-        ["variable.parameter"] = t.parameters,
-        variable                = t.variables,
-
-        punctuation = t.operators,
-        -- Catch-all: any identifier the query's heuristics did not classify.
-        identifier  = t.variables,
+    grammar    = thor.lexer {
+        case_insensitive = true,
+        keywords         = {
+            keyword  = {
+                "and", "array", "as", "asm", "case", "class", "const", "constructor", "destructor", "div",
+                "do", "downto", "else", "except", "exports", "file", "finalization", "finally", "for",
+                "function", "goto", "if", "implementation", "in", "inherited", "initialization", "inline",
+                "interface", "is", "label", "library", "mod", "not", "object", "of", "on", "or", "out",
+                "packed", "procedure", "program", "property", "raise", "repeat", "resourcestring", "set",
+                "shl", "shr", "then", "threadvar", "to", "type", "unit", "until", "uses", "var", "while",
+                "with", "xor", "absolute", "abstract", "override", "overload", "private", "protected",
+                "public", "published", "reintroduce", "virtual", "forward", "external", "strict", "exit",
+                "specialize", "generic", "helper", "operator",
+            },
+            type     = {
+                "integer", "cardinal", "shortint", "smallint", "longint", "int64", "byte", "word", "longword",
+                "qword", "real", "single", "double", "extended", "currency", "boolean", "char", "widechar",
+                "ansichar", "string", "ansistring", "widestring", "unicodestring", "shortstring", "pchar",
+                "pointer", "variant", "text", "tobject",
+            },
+            constant = { "true", "false", "nil", "self", "result" },
+        },
+        numbers          = { float = true, exponent = true },
+        strings          = {
+            { "'", escape = "''" },
+            { "(*", close = "*)", multiline = true, scope = "comment" },
+            { "{", close = "}", multiline = true, scope = "comment" },
+        },
+        comments         = { line = "//" },
+        operators        = { ":=", "<=", ">=", "<>", "..", "+", "-", "*", "/", "=", "<", ">", "^", "@", ":" },
+        brackets         = {
+            { "(", ")" }, { "[", "]" }, { "begin", "end" }, { "case", "end" }, { "record", "end" },
+            { "try", "end" }, { "repeat", "until" },
+        },
+        declares         = {
+            procedure = "function", ["function"] = "function", constructor = "function",
+            destructor = "function", program = "namespace", unit = "namespace",
+        },
+        patterns         = {
+            { match = [=[\{\$[^}]*\}]=], scope = "preproc" },
+            { match = [=[\(\*\$([^*]|\*[^)])*\*\)]=], scope = "preproc" },
+            { match = [=[#(\$[0-9A-Fa-f]+|[0-9]+)]=], scope = "character" },
+            { match = [=[\$[0-9A-Fa-f]+]=], scope = "number" },
+            { match = [=[%[01]+]=], scope = "number" },
+            { match = [=[&[0-7]+]=], scope = "number" },
+        },
     },
 }
