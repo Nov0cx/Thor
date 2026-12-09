@@ -609,18 +609,15 @@ scan_token :: proc(sc: ^Scan, st: ^State) {
     }
     if .Pattern in st.class[b] {
         if end, rule, ok := dfa_match(&st.patterns, line, rel, at_ls); ok {
+            if .Opener in st.class[b] && try_open(sc, st, b, sc.ls + end - sc.pos) {
+                return
+            }
             apply_rule(sc, &st.pattern_rules[rule], sc.pos, sc.ls + end)
             return
         }
     }
-    if .Opener in st.class[b] {
-        rest := src[sc.pos:sc.seg_end]
-        for o in st.openers[b] {
-            if strings.has_prefix(rest, o.text) && scan_open(sc, o) {
-                sc.prev_word = ""
-                return
-            }
-        }
+    if .Opener in st.class[b] && try_open(sc, st, b, 0) {
+        return
     }
     if .Ident_First in st.class[b] {
         scan_ident(sc, st)
@@ -658,6 +655,19 @@ scan_token :: proc(sc: ^Scan, st: ^State) {
         sc.pos += 1
     }
     sc.prev_word = ""
+}
+
+// Starts the first opener at sc.pos that is at least `min_len` bytes long and applies.
+@(private)
+try_open :: proc(sc: ^Scan, st: ^State, b: u8, min_len: int) -> bool {
+    rest := sc.lx.src[sc.pos:sc.seg_end]
+    for o in st.openers[b] {
+        if len(o.text) >= min_len && strings.has_prefix(rest, o.text) && scan_open(sc, o) {
+            sc.prev_word = ""
+            return true
+        }
+    }
+    return false
 }
 
 @(private)

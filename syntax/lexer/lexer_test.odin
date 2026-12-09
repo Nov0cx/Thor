@@ -196,6 +196,19 @@ test_heredoc_strip_set_and_trailing :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_opener_beats_equal_pattern :: proc(t: ^testing.T) {
+    heredocs := [?]Heredoc_Def{{start = "#string", indent = true}}
+    patterns := [?]Pattern_Def{{match = `#[a-z]+`, scope = .Preproc, hook = -1}}
+    g        := must_compile(t, {name = "op", main = {heredoc = heredocs[:], patterns = patterns[:]}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "#load x\n#string END\nbody\nEND\n#stringly")
+    testing.expect_value(t, scope_of(seen, "#load"), Scope.Preproc)
+    testing.expect_value(t, scope_of(seen, "#string"), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "body"), Scope.String)
+    testing.expect_value(t, scope_of(seen, "#stringly"), Scope.Preproc)
+}
+
+@(test)
 test_doubled_quote_escape :: proc(t: ^testing.T) {
     strs := [?]String_Def{{open = "'", escape = "''"}}
     g    := must_compile(t, {name = "pas", main = {strings = strs[:]}})
