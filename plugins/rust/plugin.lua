@@ -1,50 +1,49 @@
--- Rust syntax highlighting. Uses the compiled-in tree-sitter "rust" grammar and
--- maps its highlight-query capture names to theme color roles. Capture names are
--- matched by their head too, so "type.builtin" falls back to "type".
-
-local t = thor.theme
+-- Rust: keywords, primitive and upper-case types, lifetimes, attributes, macros,
+-- strings, raw strings, characters, nested comments, doc comments and function
+-- names at a call or a definition.
 
 thor.register_language {
     name       = "Rust",
     extensions = { ".rs" },
-    grammar    = "rust",
-    colors = {
-        keyword     = t.keywords,
-        conditional = t.keywords,
-        ["repeat"]  = t.keywords,
-        include     = t.keywords,
-        exception   = t.keywords,
-        label       = t.keywords,
-
-        ["function"] = t.functions,
-        method       = t.functions,
-        constructor  = t.functions,
-
-        type = t.warning,
-        tag  = t.tags,
-
-        constant  = t.conflict,
-        boolean   = t.conflict,
-        character = t.conflict,
-
-        number = t.numbers,
-        float  = t.numbers,
-
-        string   = t.strings,
-        escape   = t.strings,
-        comment  = t.comments,
-        operator = t.operators,
-
-        namespace = t.accent_secondary,
-        module    = t.accent_secondary,
-
-        parameter              = t.parameters,
-        ["variable.parameter"] = t.parameters,
-        ["variable.builtin"]   = t.conflict,
-        variable               = t.variables,
-        field                  = t.variables,
-        property               = t.variables,
-
-        attribute = t.attributes,
+    grammar    = thor.lexer {
+        keywords  = {
+            keyword  = {
+                "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
+                "extern", "fn", "for", "if", "impl", "in", "let", "loop", "macro_rules", "match", "mod",
+                "move", "mut", "pub", "ref", "return", "static", "struct", "super", "trait", "type",
+                "union", "unsafe", "use", "where", "while", "yield", "gen", "try",
+            },
+            type     = {
+                "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64",
+                "i128", "isize", "f32", "f64",
+            },
+            constant = { "true", "false", "self", "Self" },
+        },
+        numbers   = "rust",
+        strings   = {
+            { '"', escape = "\\", multiline = true },
+        },
+        raw       = {
+            { start = "r", fill = "#", mid = '"', close_start = '"' },
+            { start = "br", fill = "#", mid = '"', close_start = '"' },
+            { start = "cr", fill = "#", mid = '"', close_start = '"' },
+        },
+        comments  = { line = "//", doc = { "///", "//!" }, block = { "/*", "*/" }, nested = true },
+        operators = {
+            "<<=", ">>=", "..=", "...", "::", "->", "=>", "..", "<<", ">>", "<=", ">=", "==", "!=", "&&",
+            "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "+", "-", "*", "/", "%", "&", "|", "^",
+            "!", "=", "<", ">", "?", ":", "@",
+        },
+        brackets  = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
+        calls     = true,
+        declares  = { fn = "function", struct = "type", enum = "type", trait = "type", type = "type", union = "type", mod = "namespace" },
+        patterns  = {
+            { match = [=['(\\[^']*|[^\\'])']=], scope = "character" },
+            { match = [=['[A-Za-z_]\w*]=], scope = "keyword" },
+            { match = [=[#!?\[[^\]]*\]]=], scope = "attribute" },
+            { match = [=[([A-Za-z_]\w*!)\s*[(\[{]]=], captures = { "function" }, lookahead = true },
+            { match = [=[[A-Z][A-Z0-9_]+\b]=], scope = "constant" },
+            { match = [=[[A-Z][A-Za-z0-9_]*\b]=], scope = "type" },
+        },
     },
 }
