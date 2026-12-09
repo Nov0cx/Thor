@@ -62,7 +62,7 @@ Interpolate_Def :: struct {
 String_Def :: struct {
     open:        string,
     close:       string, // defaults to `open`
-    escape:      string,
+    escape:      string, // one byte escapes the next character; a longer escape stands alone
     multiline:   bool,
     scope:       Scope, // defaults to .String
     interpolate: []Interpolate_Def,

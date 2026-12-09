@@ -345,7 +345,7 @@ scan_span :: proc(sc: ^Scan, k: int) {
             if rule.escape != "" && strings.has_prefix(rest, rule.escape) {
                 emit(sc, sc.piece, j, rule.scope)
                 e := j + len(rule.escape)
-                if e < sc.seg_end {
+                if len(rule.escape) == 1 && e < sc.seg_end {
                     _, size := utf8.decode_rune(src[e:sc.seg_end])
                     e += max(size, 1)
                 }

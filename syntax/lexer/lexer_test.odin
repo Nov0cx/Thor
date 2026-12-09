@@ -196,6 +196,24 @@ test_heredoc_strip_set_and_trailing :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_doubled_quote_escape :: proc(t: ^testing.T) {
+    strs := [?]String_Def{{open = "'", escape = "''"}}
+    g    := must_compile(t, {name = "pas", main = {strings = strs[:]}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "x := 'it''s'; y := ''''")
+    testing.expect_value(t, scope_of(seen, "'it"), Scope.String)
+    testing.expect_value(t, scope_of(seen, "s'"), Scope.String)
+    escapes := 0
+    for s in seen {
+        if s.scope == .Escape {
+            testing.expect_value(t, s.text, "''")
+            escapes += 1
+        }
+    }
+    testing.expect_value(t, escapes, 2)
+}
+
+@(test)
 test_pattern_lookahead :: proc(t: ^testing.T) {
     caps     := [?]Scope{.Function}
     patterns := [?]Pattern_Def{{match = `([A-Za-z_]\w*)\s*::\s*\(`, captures = caps[:], lookahead = true, hook = -1}}
