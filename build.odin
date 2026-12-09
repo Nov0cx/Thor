@@ -414,7 +414,7 @@ BENCHES :: []struct {
     {"lang/odin/syntax", "odinsyntax.test_bench_parse,odinsyntax.test_bench_reparse"},
     {"lang/odin", "odin.test_bench_diagnostics,odin.test_bench_diagnostics_edit,odin.test_bench_completion,odin.test_bench_cold_prewarm,odin.test_bench_memory"},
     {"textedit", "textedit.test_bench_big_file"},
-    {"syntax", "syntax.test_bench_big_file_highlight"},
+    {"syntax", "syntax.test_bench_big_file_highlight,syntax.test_bench_odin_engine,syntax.test_bench_lexer_engine"},
     {"editview", "editview.test_bench_fold_rows"},
 }
 

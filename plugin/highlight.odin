@@ -119,7 +119,7 @@ highlight_ready :: proc(m: ^Manager, path, source, ext: string, lo := 0, hi := m
     case .Lexer:
         return syntax.lexer_ready(&m.highlighter, path, source, lang.grammar, clamp(lo, 0, len(source)), clamp(hi, 0, len(source)))
     case .Odin:
-        return syntax.odin_ready(&m.highlighter, path, source)
+        return len(source) >= LARGE_SOURCE_BYTES || syntax.odin_ready(&m.highlighter, path, source)
     case .Tree_Sitter:
     }
     grammar := lang.grammar
@@ -142,7 +142,7 @@ folds_ready :: proc(m: ^Manager, path, source, ext: string) -> bool {
     case .Lexer:
         return syntax.lexer_ready(&m.highlighter, path, source, lang.grammar, 0, len(source))
     case .Odin:
-        return syntax.odin_ready(&m.highlighter, path, source)
+        return len(source) >= LARGE_SOURCE_BYTES || syntax.odin_ready(&m.highlighter, path, source)
     case .Tree_Sitter:
     }
     return tree_ready(m, path, source, lang.grammar)
@@ -177,21 +177,28 @@ highlight_range :: proc(m: ^Manager, path, source, ext: string, range_start, ran
 
     if lang.engine != .Tree_Sitter {
         caps: []syntax.Span
+        base := 0
         if lang.engine == .Lexer {
             caps = syntax.lexer_highlight_range(&m.highlighter, path, source, lang.grammar, lo, hi, context.temp_allocator)
+        } else if len(source) >= LARGE_SOURCE_BYTES {
+            // A whole parse of a large buffer costs too much for each edit, so the window is parsed alone.
+            hi = min(hi, lo + LARGE_WINDOW_BYTES)
+            lo, hi, _ = line_window(source, lo, hi, LARGE_WINDOW_BYTES)
+            base = lo
+            caps = syntax.odin_highlight_range(&m.highlighter, "", source[lo:hi], 0, hi - lo, context.temp_allocator)
         } else {
             caps = syntax.odin_highlight_range(&m.highlighter, path, source, lo, hi, context.temp_allocator)
         }
         out := make([dynamic]Span, 0, len(caps), allocator)
         for cap in caps {
             if role := role_for_capture(lang, cap.capture); role != "" {
-                append(&out, Span{cap.start, cap.end, strings.clone(role, allocator)})
+                append(&out, Span{cap.start + base, cap.end + base, strings.clone(role, allocator)})
             }
         }
         // A token that crosses the window edge is reported whole.
         if len(caps) > 0 {
-            lo = min(lo, caps[0].start)
-            hi = max(hi, caps[len(caps) - 1].end)
+            lo = min(lo, caps[0].start + base)
+            hi = max(hi, caps[len(caps) - 1].end + base)
         }
         return out[:], lo, hi
     }
@@ -327,6 +334,8 @@ fold_ranges :: proc(m: ^Manager, path, source, ext: string, allocator := context
         ranges: []syntax.Fold_Range
         if lang.engine == .Lexer {
             ranges = syntax.lexer_fold_ranges(&m.highlighter, path, source, lang.grammar, context.temp_allocator)
+        } else if len(source) >= LARGE_SOURCE_BYTES {
+            return nil
         } else {
             ranges = syntax.odin_fold_ranges(&m.highlighter, path, source, context.temp_allocator)
         }

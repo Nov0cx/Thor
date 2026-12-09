@@ -600,17 +600,33 @@ odin_walk :: proc(w: ^Odin_Walk, node: ^odinsyntax.Syntax_Node) {
 }
 
 // Spans of the Odin tokens that intersect [lo, hi), tagged with scope names.
+// An empty `path` parses `source` alone and keeps nothing.
 odin_highlight_range :: proc(h: ^Highlighter, path, source: string, lo, hi: int, allocator := context.allocator) -> []Span {
-    entry := odin_parse(&h.odin, path, source)
-    if entry == nil {
-        return nil
+    parse: ^odinsyntax.Parse
+    alone: odinsyntax.Parse
+    if path == "" {
+        err: runtime.Allocator_Error
+        alone, err = odinsyntax.parse(source, h.odin.alloc)
+        if err != nil {
+            return nil
+        }
+        parse = &alone
+    } else {
+        entry := odin_parse(&h.odin, path, source)
+        if entry == nil {
+            return nil
+        }
+        parse = &entry.parse
+    }
+    defer if path == "" {
+        odinsyntax.parse_destroy(&alone, h.odin.alloc)
     }
     out  := make([dynamic]Span, allocator)
-    root := odinsyntax.node_root(entry.parse.tree)
+    root := odinsyntax.node_root(parse.tree)
     w    := Odin_Walk{
         lo = u32(clamp(lo, 0, len(source))),
         hi = u32(clamp(hi, 0, len(source))),
-        text = entry.parse.tree.text,
+        text = parse.tree.text,
         packages = odin_packages(&root),
         out = &out,
     }
