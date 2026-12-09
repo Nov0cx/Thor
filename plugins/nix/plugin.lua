@@ -1,30 +1,34 @@
--- Nix syntax highlighting. Uses the compiled-in tree-sitter "nix" grammar and
--- maps its highlight-query capture names to theme color roles. Capture names
--- are matched by their head too, so "string.special.path" falls back to
--- "string".
+-- Nix: keywords, constants, strings and indented strings with `${ }`
+-- interpolation, paths, comments and attribute names before `=`.
 
-local t = thor.theme
+local INTERP = { { open = "${", close = "}" } }
 
 thor.register_language {
     name       = "Nix",
     extensions = { ".nix" },
-    grammar    = "nix",
-    colors = {
-        keyword = t.keywords,
-
-        ["function"] = t.functions,
-
-        number = t.numbers,
-        escape = t.strings,
-        string  = t.strings,
-        comment = t.comments,
-        operator = t.operators,
-
-        ["variable.builtin"]   = t.conflict,
-        ["variable.parameter"] = t.parameters,
-        variable                = t.variables,
-        property                = t.variables,
-
-        punctuation = t.operators,
+    grammar    = thor.lexer {
+        ident     = { first = "a-zA-Z_", rest = "a-zA-Z0-9_'\\-" },
+        keywords  = {
+            keyword  = { "assert", "else", "if", "in", "inherit", "let", "or", "rec", "then", "with" },
+            constant = { "true", "false", "null", "builtins", "import" },
+        },
+        numbers   = { float = true, exponent = true },
+        strings   = {
+            { '"', escape = "\\", multiline = true, interpolate = INTERP },
+            { "''", multiline = true, interpolate = INTERP },
+        },
+        comments  = { line = "#", block = { "/*", "*/" } },
+        operators = {
+            "->", "//", "++", "==", "!=", "<=", ">=", "&&", "||", "...", "+", "-", "*", "/", "!", "?", "=",
+            "<", ">", "@", ":",
+        },
+        brackets  = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
+        patterns  = {
+            { match = [=[(\.\.?)?/[A-Za-z0-9._\-+][A-Za-z0-9._\-+/]*]=], scope = "link" },
+            { match = [=[~/[A-Za-z0-9._\-+/]+]=], scope = "link" },
+            { match = [=[<[A-Za-z0-9._\-+/]+>]=], scope = "link" },
+            { match = [=[[a-z]+://[^\s;]+]=], scope = "link" },
+            { match = [=[([A-Za-z_][\w'\-]*)\s*=[^=]]=], captures = { "property" }, lookahead = true },
+        },
     },
 }
