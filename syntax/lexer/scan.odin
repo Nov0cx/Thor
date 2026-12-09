@@ -121,6 +121,19 @@ top_frame :: #force_inline proc(sc: ^Scan) -> u8 {
     return sc.stack.f[sc.stack.n - 1]
 }
 
+// The state that lexes code at the top frame: the main state in an interpolation, nil in a span.
+@(private)
+frame_state :: proc(sc: ^Scan) -> ^State {
+    top := top_frame(sc)
+    if top >= FRAME_INTERP {
+        return &sc.g.states[0]
+    }
+    if top >= FRAME_SPAN {
+        return nil
+    }
+    return &sc.g.states[top]
+}
+
 @(private)
 push_frame :: proc(sc: ^Scan, frame: u8) -> bool {
     if int(sc.stack.n) >= MAX_DEPTH {
@@ -236,14 +249,40 @@ scan_interp :: proc(sc: ^Scan, i: int) {
     if sc.pos >= sc.seg_end {
         return
     }
+    top := top_frame(sc)
     if strings.has_prefix(src[sc.pos:sc.seg_end], rule.close) {
+        // A frame of the same interpolation below is a bracket opened inside it.
+        if sc.stack.n > 1 && sc.stack.f[sc.stack.n - 2] == top {
+            emit(sc, sc.pos, sc.pos + len(rule.close), .Punctuation, {.Close})
+            sc.pos += len(rule.close)
+            pop_frame(sc)
+            return
+        }
         emit(sc, sc.pos, sc.pos + len(rule.close), .Punctuation)
         sc.pos += len(rule.close)
         pop_frame(sc)
         sc.piece = sc.pos
         return
     }
+    start := sc.pos
     scan_token(sc, &sc.g.states[0])
+    if len(rule.close) == 1 && sc.pos == start + 1 && src[start] == opening_bracket(rule.close[0]) {
+        push_frame(sc, top)
+    }
+}
+
+// The opening bracket of a closing one, 0 for another byte.
+@(private)
+opening_bracket :: proc(close: u8) -> u8 {
+    switch close {
+    case '}':
+        return '{'
+    case ')':
+        return '('
+    case ']':
+        return '['
+    }
+    return 0
 }
 
 // Finds the first of three bytes; 0 matches nothing for `b` and `c`.
@@ -601,13 +640,13 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
     } else if rule.has_regex && rule.relex {
         if cap := rule_captures(sc.g, rule, src[start:end]); cap.matched {
             cur := start
-            st  := &sc.g.states[top_frame(sc)]
+            st  := frame_state(sc)
             for i in 0 ..< min(len(rule.captures), MAX_CAPTURES) {
                 if cap.pos[i][0] < 0 {
                     continue
                 }
                 cs, ce := start + int(cap.pos[i][0]), start + int(cap.pos[i][1])
-                if ce <= cs || cs < cur || rule.captures[i] == .None || is_keyword_text(st, src[cs:ce]) {
+                if ce <= cs || cs < cur || rule.captures[i] == .None || (st != nil && is_keyword_text(st, src[cs:ce])) {
                     continue
                 }
                 relex_gap(sc, cur, cs, start)
@@ -725,11 +764,11 @@ relex_gap :: proc(sc: ^Scan, from, to, match_start: int) {
     sc.no_pattern = from == match_start ? from : -1
     sc.pos = from
     for sc.pos < to {
-        top := top_frame(sc)
-        if top >= FRAME_SPAN {
+        st := frame_state(sc)
+        if st == nil {
             break
         }
-        scan_token(sc, &sc.g.states[top])
+        scan_token(sc, st)
     }
     sc.seg_end, sc.gap, sc.no_pattern = saved_end, saved_gap, saved_skip
     sc.pos = to

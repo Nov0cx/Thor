@@ -548,6 +548,37 @@ test_interpolation :: proc(t: ^testing.T) {
     testing.expect_value(t, scope_of(seen, " b\""), Scope.String)
     last := seen[len(seen) - 1]
     testing.expect_value(t, last.scope, Scope.Keyword)
+
+    nested := lex_all(g, "\"$(f (x) (y)) z\"")
+    testing.expect_value(t, scope_of(nested, "y"), Scope.None)
+    testing.expect_value(t, scope_of(nested, " z\""), Scope.String)
+}
+
+@(test)
+test_relex_guards :: proc(t: ^testing.T) {
+    one      := [?]Scope{.Type}
+    two      := [?]Scope{.None, .Type}
+    patterns := [?]Pattern_Def{
+        {match = `(\w+)\s+\w+\s*;`, captures = one[:], relex = true, hook = -1},
+        {match = `(\w+)\s+(\w+)\s*=`, captures = two[:], relex = true, not_keyword = 1, hook = -1},
+    }
+    interps  := [?]Interpolate_Def{{open = "${", close = "}"}}
+    strs     := [?]String_Def{{open = "`", escape = "\\", interpolate = interps[:]}, {open = "\"", escape = "\\"}}
+    kws      := [?]Keyword_Def{{scope = .Keyword, words = {"return", "var"}}}
+    ops      := [?]string{"=", ";"}
+    g        := must_compile(t, {name = "rg", main = {keywords = kws[:], patterns = patterns[:], strings = strs[:], operators = ops[:]}})
+    defer grammar_destroy(g)
+
+    seen := lex_all(g, "Foo a; return b; x Bar = var Baz = 1; `${Qux c;}` \"\\x41\\101\\u{1F600}z\"")
+    testing.expect_value(t, scope_of(seen, "Foo"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "return"), Scope.Keyword)
+    testing.expect_value(t, scope_of(seen, "Bar"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "Baz"), Scope.None)
+    testing.expect_value(t, scope_of(seen, "Qux"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "\\x41"), Scope.Escape)
+    testing.expect_value(t, scope_of(seen, "\\101"), Scope.Escape)
+    testing.expect_value(t, scope_of(seen, "\\u{1F600}"), Scope.Escape)
+    testing.expect_value(t, scope_of(seen, "z\""), Scope.String)
 }
 
 @(test)
