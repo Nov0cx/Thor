@@ -17,7 +17,7 @@ thor.register_language {
                 "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64",
                 "i128", "isize", "f32", "f64",
             },
-            constant = { "true", "false", "self", "Self" },
+            constant = { "true", "false", "self", "Self", "Some", "None", "Ok", "Err" },
         },
         numbers   = "rust",
         strings   = {
@@ -40,7 +40,8 @@ thor.register_language {
         patterns  = {
             { match = [=['(\\[^']*|[^\\'])']=], scope = "character" },
             { match = [=['[A-Za-z_]\w*]=], scope = "keyword" },
-            { match = [=[#!?\[[^\]]*\]]=], scope = "attribute" },
+            { match = [=[(#!?)\[\s*([A-Za-z_][\w:]*)]=], captures = { "attribute", "attribute" }, relex = true },
+            { match = [=[([a-z_][a-z0-9_]*)::]=], captures = { "namespace" }, lookahead = true, not_keyword = 1 },
             { match = [=[([A-Za-z_]\w*!)\s*[(\[{]]=], captures = { "function" }, lookahead = true },
             { match = [=[[A-Z][A-Z0-9_]+\b]=], scope = "constant" },
             { match = [=[[A-Z][A-Za-z0-9_]*\b]=], scope = "type" },

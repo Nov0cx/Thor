@@ -648,6 +648,35 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             },
             {4, 13},
         },
+        {
+            ".rs",
+            "#[cfg(not(target_os = \"macos\"))]\n" +
+                "fn run(p: &std::path::Path) -> Option<u8> {\n" +
+                "    match crate::util::find(p) {\n" +
+                "        Some(x) => Ok(x),\n" +
+                "        None => Err(Error::new(\"\\u{FFFD}\")),\n" +
+                "    }\n" +
+                "}\n",
+            {
+                {"#[", "attributes"},
+                {"cfg", "attributes"},
+                {"(not", "foreground"},
+                {"not(", "functions"},
+                {"\"macos\"", "strings"},
+                {"std", "accent_secondary"},
+                {"path::", "accent_secondary"},
+                {"Path", "warning"},
+                {"crate", "keywords"},
+                {"util", "accent_secondary"},
+                {"Some", "conflict"},
+                {"Ok", "conflict"},
+                {"None", "conflict"},
+                {"Err", "conflict"},
+                {"Error", "warning"},
+                {"\\u{FFFD}", "conflict"},
+            },
+            {1, 6},
+        },
     }
 
     for c in cases {
