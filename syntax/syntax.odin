@@ -124,6 +124,10 @@ Highlighter :: struct {
     async_failed:        map[string]bool,
     // First parses of large buffers on worker threads (tree_ready). Owned.
     parsing:             [dynamic]^Parse_Job,
+    // Lexer grammars and their resident buffers.
+    lex:                 Lex_Engine,
+    // Resident odinsyntax parses of the Odin engine.
+    odin:                Odin_Engine,
 }
 
 // A compiled #match? pattern. `ok` is false for a pattern that does not compile,
@@ -160,6 +164,8 @@ highlighter_create :: proc() -> Highlighter {
     h.injections["php"] = ts_php.INJECTIONS
     h.injections["rust"] = ts_rust.INJECTIONS
     treecache.init(&h.trees)
+    lex_engine_init(&h.lex)
+    odin_engine_init(&h.odin)
     h.languages["odin"] = Language_Entry{ts_odin.tree_sitter_odin(), ts_odin.HIGHLIGHTS + "\n" + ODIN_ALIASES}
     h.languages["lua"] = Language_Entry{ts_lua.tree_sitter_lua(), ts_lua.HIGHLIGHTS}
     h.languages["c"] = Language_Entry{ts_c.tree_sitter_c(), ts_c.HIGHLIGHTS}
@@ -195,6 +201,8 @@ highlighter_create :: proc() -> Highlighter {
 highlighter_destroy :: proc(h: ^Highlighter) {
     query_jobs_destroy(h)
     parse_jobs_destroy(h)
+    lex_engine_destroy(&h.lex)
+    odin_engine_destroy(&h.odin)
     for key, query in h.queries {
         ts.query_delete(query)
         delete(key.lang_id)

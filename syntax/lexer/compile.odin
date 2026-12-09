@@ -519,6 +519,7 @@ compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Er
         append(&st.pattern_rules, rule)
         if e := dfa_add(&st.patterns, p.match, i); e != nil {
             pe := e.?
+            defer delete(pe.message)
             return Compile_Error{fmt.aprintf("state %q: %s", d.name, pe.message), pe.offset}
         }
     }
@@ -788,18 +789,17 @@ registry_destroy :: proc(r: ^Registry) {
     delete(r.by_name)
 }
 
-// Adds a grammar under `name`. A later grammar of the same name replaces the earlier one.
+// Adds a grammar under `name`. A later grammar of the same name takes the id of the earlier one.
 registry_add :: proc(r: ^Registry, name: string, g: ^Grammar) {
-    append(&r.grammars, g)
-    if _, has := r.by_name[name]; has {
-        r.by_name[name] = u16(len(r.grammars))
-    } else {
-        r.by_name[strings.clone(name)] = u16(len(r.grammars))
-    }
     g.registry = r
+    if id, has := r.by_name[name]; has {
+        r.grammars[id - 1] = g
+        return
+    }
+    append(&r.grammars, g)
+    r.by_name[strings.clone(name)] = u16(len(r.grammars))
 }
 
-@(private)
 registry_find :: proc(r: ^Registry, name: string) -> (^Grammar, u16) {
     if r == nil {
         return nil, 0
