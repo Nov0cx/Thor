@@ -1,3 +1,10 @@
+# 2026.12.2
+
+- File > Open recent lists the recent folders and has a "Clear recently opened" row.
+- Odin highlighting and folds come from Thor's own Odin parser, which is faster on large files.
+- INI and shell highlighting use the native grammar engine. A shell `$( )` inside a string and a here-document color correctly.
+- Plugins: `thor.lexer { … }` compiles a native grammar for `register_language`, `engine = "odin"` selects the Odin parser, and each scope has a default color.
+
 # 2026.12.1
 
 - Tutorial: the pane chords (focus pane, file to pane) and Ctrl+Z of a multi-file edit count for their steps.
