@@ -325,3 +325,22 @@ lexer_fold_ranges :: proc(h: ^Highlighter, path, source, lang_id: string, alloca
     }
     return out[:]
 }
+
+// The compiled grammar of a lexer language, nil when none is registered.
+lexer_grammar :: proc(h: ^Highlighter, lang_id: string) -> ^lexer.Grammar {
+    return h.lex.grammars[lang_id] or_else nil
+}
+
+// Every token of the buffer at `path`, from its resident lexed state, lexed to the end.
+lexer_buffer_tokens :: proc(h: ^Highlighter, path, source, lang_id: string, allocator := context.allocator) -> []lexer.Doc_Token {
+    e     := &h.lex
+    g, ok := e.grammars[lang_id]
+    if !ok {
+        return nil
+    }
+    lex_poll(e)
+    entry := lex_entry(e, g, path, lang_id, source, len(source))
+    doc   := &entry.doc
+    lexer.doc_lex_until(doc, entry.source, lexer.doc_line_count(doc))
+    return lexer.doc_tokens(doc, 0, len(entry.source), allocator)
+}

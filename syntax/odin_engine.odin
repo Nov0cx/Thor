@@ -8,6 +8,7 @@ import "core:thread"
 
 import odinsyntax "../lang/odin/syntax"
 import "../prof"
+import "./lexer"
 
 // Buffers whose Odin parse stays resident.
 ODIN_SLOTS     :: 8
@@ -693,4 +694,80 @@ odin_fold_ranges :: proc(h: ^Highlighter, path, source: string, allocator := con
         return a.start_line < b.start_line
     })
     return out[:]
+}
+
+// The tokens of the buffer at `path` with their scopes, the brackets flagged Open and Close.
+odin_buffer_tokens :: proc(h: ^Highlighter, path, source: string, allocator := context.allocator) -> []lexer.Doc_Token {
+    entry := odin_parse(&h.odin, path, source)
+    if entry == nil {
+        return nil
+    }
+    return odin_parse_tokens(&entry.parse, allocator)
+}
+
+// The tokens of `source`, parsed alone with `alloc`. Safe on a worker thread.
+odin_source_tokens :: proc(source: string, alloc: runtime.Allocator, allocator := context.allocator) -> (tokens: []lexer.Doc_Token, ok: bool) {
+    parse, err := odinsyntax.parse(source, alloc)
+    if err != nil {
+        return nil, false
+    }
+    defer odinsyntax.parse_destroy(&parse, alloc)
+    return odin_parse_tokens(&parse, allocator), true
+}
+
+@(private)
+odin_parse_tokens :: proc(parse: ^odinsyntax.Parse, allocator: runtime.Allocator) -> []lexer.Doc_Token {
+    text  := parse.tree.text
+    spans := make([dynamic]Span, context.temp_allocator)
+    root  := odinsyntax.node_root(parse.tree)
+    w     := Odin_Walk{lo = 0, hi = u32(len(text)), text = text, packages = odin_packages(&root), out = &spans}
+    odin_walk(&w, &root)
+    out := make([dynamic]lexer.Doc_Token, 0, len(spans) + len(spans) / 2, allocator)
+    si  := 0
+    odin_leaves(parse.tree.root, 0, spans[:], &si, &out)
+    return out[:]
+}
+
+@(private)
+odin_leaves :: proc(n: ^odinsyntax.Green_Node, offset: u32, spans: []Span, si: ^int, out: ^[dynamic]lexer.Doc_Token) {
+    off := offset
+    for c in odinsyntax.green_children(n) {
+        start := int(off)
+        end   := int(off + odinsyntax.element_len(c))
+        off += odinsyntax.element_len(c)
+        if sub, is_node := odinsyntax.element_node(c); is_node {
+            odin_leaves(sub, u32(start), spans, si, out)
+            continue
+        }
+        tok, _ := odinsyntax.element_token(c)
+        flags: lexer.Token_Flags
+        #partial switch tok.kind {
+        case .Whitespace, .Newline, .Line_Continuation, .Bom, .EOF:
+            continue
+        case .Open_Paren, .Open_Bracket, .Open_Brace:
+            flags = {.Open}
+        case .Close_Paren, .Close_Bracket, .Close_Brace:
+            flags = {.Close}
+        }
+        if end <= start {
+            continue
+        }
+        for si^ < len(spans) && spans[si^].end <= start {
+            si^ += 1
+        }
+        pos := start
+        for si^ < len(spans) && spans[si^].start < end {
+            sp       := spans[si^]
+            scope, _ := lexer.scope_from_name(sp.capture)
+            pos = min(sp.end, end)
+            append(out, lexer.Doc_Token{start = max(sp.start, start), end = pos, scope = scope, flags = flags})
+            if sp.end > end {
+                break
+            }
+            si^ += 1
+        }
+        if pos < end && flags != {} {
+            append(out, lexer.Doc_Token{start = pos, end = end, scope = .Punctuation, flags = flags})
+        }
+    }
 }
