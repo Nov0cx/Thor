@@ -52,7 +52,7 @@ thor_update_highlights :: proc(thor: ^Thor, file: ^Open_File) {
     }
 
     // A query that still compiles, or a first parse that still runs, keeps the old colors; the next frame asks again.
-    if !plugin.highlight_ready(&thor.plugins, file.path, textedit.text(&file.state), key) {
+    if !plugin.highlight_ready(&thor.plugins, file.path, textedit.text(&file.state), key, win_start, win_end) {
         return
     }
     clear(&file.highlights)

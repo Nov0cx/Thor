@@ -8,16 +8,15 @@ import "core:strings"
 import lua "vendor:lua/5.4"
 
 import "../syntax"
+import "../syntax/lexer"
 
 // A highlight span tagged with a theme color role (see theme.role_color).
 // An empty role means "use the default foreground".
 Span :: struct {
     start: int,
     end:   int,
-    // Borrowed, never freed by the caller: the grammar path points into the
-    // plugin's own capture map, the lexer path into the span allocator (Lua
-    // frees its strings when the call returns). Read it before the next
-    // highlight call or a plugin reload, which invalidate both.
+    // The tree-sitter path borrows it from the plugin's capture map, valid until the next plugin reload.
+    // The other paths allocate it with the span allocator.
     role:  string,
 }
 
@@ -106,16 +105,24 @@ highlight :: proc(m: ^Manager, path, source, ext: string, allocator := context.a
     return spans
 }
 
-// True when highlight_range can answer for the buffer at `path` without compiling a query or parsing the
-// whole buffer on the calling thread. Else that work starts on a worker thread, and a later call returns
-// true. A pure-Lua language is always ready.
-highlight_ready :: proc(m: ^Manager, path, source, ext: string) -> bool {
+// True when highlight_range can answer for [lo, hi) of the buffer at `path` without compiling a query,
+// parsing or lexing the whole buffer on the calling thread. Else that work starts on a worker thread, and a
+// later call returns true. A pure-Lua language is always ready.
+highlight_ready :: proc(m: ^Manager, path, source, ext: string, lo := 0, hi := max(int)) -> bool {
     syntax.query_poll(&m.highlighter)
     idx, ok := m.by_ext[ext]
     if !ok {
         return true
     }
-    grammar := m.languages[idx].grammar
+    lang := &m.languages[idx]
+    switch lang.engine {
+    case .Lexer:
+        return syntax.lexer_ready(&m.highlighter, path, source, lang.grammar, clamp(lo, 0, len(source)), clamp(hi, 0, len(source)))
+    case .Odin:
+        return syntax.odin_ready(&m.highlighter, path, source)
+    case .Tree_Sitter:
+    }
+    grammar := lang.grammar
     if grammar == "" {
         return true
     }
@@ -130,7 +137,15 @@ folds_ready :: proc(m: ^Manager, path, source, ext: string) -> bool {
     if !ok || m.languages[idx].grammar == "" {
         return true
     }
-    return tree_ready(m, path, source, m.languages[idx].grammar)
+    lang := &m.languages[idx]
+    switch lang.engine {
+    case .Lexer:
+        return syntax.lexer_ready(&m.highlighter, path, source, lang.grammar, 0, len(source))
+    case .Odin:
+        return syntax.odin_ready(&m.highlighter, path, source)
+    case .Tree_Sitter:
+    }
+    return tree_ready(m, path, source, lang.grammar)
 }
 
 // A buffer past LARGE_SOURCE_BYTES parses only a window and keeps no tree, so it waits for none.
@@ -159,6 +174,27 @@ highlight_range :: proc(m: ^Manager, path, source, ext: string, range_start, ran
     lang := &m.languages[idx]
     lo   := clamp(range_start, 0, len(source))
     hi   := clamp(range_end, lo, len(source))
+
+    if lang.engine != .Tree_Sitter {
+        caps: []syntax.Span
+        if lang.engine == .Lexer {
+            caps = syntax.lexer_highlight_range(&m.highlighter, path, source, lang.grammar, lo, hi, context.temp_allocator)
+        } else {
+            caps = syntax.odin_highlight_range(&m.highlighter, path, source, lo, hi, context.temp_allocator)
+        }
+        out := make([dynamic]Span, 0, len(caps), allocator)
+        for cap in caps {
+            if role := role_for_capture(lang, cap.capture); role != "" {
+                append(&out, Span{cap.start, cap.end, strings.clone(role, allocator)})
+            }
+        }
+        // A token that crosses the window edge is reported whole.
+        if len(caps) > 0 {
+            lo = min(lo, caps[0].start)
+            hi = max(hi, caps[len(caps) - 1].end)
+        }
+        return out[:], lo, hi
+    }
 
     if lang.grammar != "" {
         if !syntax.supports(&m.highlighter, lang.grammar) {
@@ -284,6 +320,22 @@ fold_ranges :: proc(m: ^Manager, path, source, ext: string, allocator := context
         return nil
     }
     lang := &m.languages[idx]
+    if lang.engine != .Tree_Sitter {
+        if lang.folder.ref != NOREF {
+            return run_folder(m, lang, source, allocator)
+        }
+        ranges: []syntax.Fold_Range
+        if lang.engine == .Lexer {
+            ranges = syntax.lexer_fold_ranges(&m.highlighter, path, source, lang.grammar, context.temp_allocator)
+        } else {
+            ranges = syntax.odin_fold_ranges(&m.highlighter, path, source, context.temp_allocator)
+        }
+        out := make([dynamic]Fold_Range, 0, len(ranges), allocator)
+        for r in ranges {
+            append(&out, Fold_Range{r.start_line, r.end_line})
+        }
+        return out[:]
+    }
     if lang.grammar == "" {
         if lang.folder.ref != NOREF {
             return run_folder(m, lang, source, allocator)
@@ -316,19 +368,66 @@ role_for :: proc(m: ^Manager, ext, capture: string) -> string {
     return role_for_capture(&m.languages[idx], capture)
 }
 
-// Resolves a tree-sitter capture to a color role: exact match first, then the
-// capture's head ("type.builtin" -> "type"), else "" for the default.
+// Resolves a capture to a color role: exact match first, then the capture's head
+// ("type.builtin" -> "type"); a Lexer or Odin language then takes the scope's
+// default role. "" for the default foreground.
 @(private)
 role_for_capture :: proc(lang: ^Language, capture: string) -> string {
     if role, ok := lang.colors[capture]; ok {
         return role
     }
-    if head := syntax.capture_head(capture); head != capture {
+    head := syntax.capture_head(capture)
+    if head != capture {
         if role, ok := lang.colors[head]; ok {
             return role
         }
     }
+    if lang.engine != .Tree_Sitter {
+        return scope_role(head)
+    }
     return ""
+}
+
+// The default theme role of a grammar scope, "" for a name outside the set.
+scope_role :: proc(scope: string) -> string {
+    s, ok := lexer.scope_from_name(scope)
+    if !ok {
+        switch scope {
+        case "unresolved", "inactive", "deprecated":
+            return "muted"
+        case "field":
+            return DEFAULT_SCOPE_ROLES[.Property]
+        }
+        return ""
+    }
+    return DEFAULT_SCOPE_ROLES[s]
+}
+
+// The theme role each scope takes unless a language's `colors` overrides it.
+DEFAULT_SCOPE_ROLES := [lexer.Scope]string{
+    .None = "",
+    .Comment = "comments",
+    .Doc = "comments",
+    .Keyword = "keywords",
+    .Type = "warning",
+    .Function = "functions",
+    .String = "strings",
+    .Character = "strings",
+    .Escape = "conflict",
+    .Number = "numbers",
+    .Constant = "conflict",
+    .Operator = "operators",
+    .Punctuation = "foreground",
+    .Variable = "variables",
+    .Parameter = "parameters",
+    .Property = "variables",
+    .Attribute = "attributes",
+    .Preproc = "conflict",
+    .Namespace = "accent_secondary",
+    .Tag = "tags",
+    .Heading = "keywords",
+    .Link = "links",
+    .Invalid = "error",
 }
 
 // Calls a language's Lua lexer with the source and collects the returned list

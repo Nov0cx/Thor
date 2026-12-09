@@ -20,6 +20,7 @@ import lua "vendor:lua/5.4"
 
 import "../input"
 import "../syntax"
+import "../syntax/lexer"
 import "../theme"
 import ts "../vendor/odin-tree-sitter"
 
@@ -30,7 +31,8 @@ NOREF :: -2
 Language :: struct {
     name:       string,
     extensions: [dynamic]string,
-    grammar:    string,
+    engine:     syntax.Engine,
+    grammar:    string,            // tree-sitter grammar id, or the lexer key of the Lexer engine
     colors:     map[string]string, // capture name (or its head) -> color role
     lexer:      Callback,          // pure-Lua lexer, or an unset ref
     // The lexer reads each line on its own, so it can be given the visible lines
@@ -132,10 +134,11 @@ Host :: struct {
 
 // The single Lua state shared by all plugins. Not reentrant: one thread only.
 Manager :: struct {
-    state:             ^lua.State,         // owned
-    highlighter:       syntax.Highlighter, // owned
-    languages:         [dynamic]Language,  // owned
-    by_ext:            map[string]int,     // ".odin" -> index into languages; keys borrowed from languages
+    state:             ^lua.State,          // owned
+    highlighter:       syntax.Highlighter,  // owned
+    lexer_hooks:       [dynamic]Lexer_Hook, // owned; pattern hooks of `thor.lexer` grammars
+    languages:         [dynamic]Language,   // owned
+    by_ext:            map[string]int,      // ".odin" -> index into languages; keys borrowed from languages
     // Used for every alloc and free, since Lua C callbacks run under a default context.
     allocator:         runtime.Allocator,
     plugins:           [dynamic]Plugin, // owned
@@ -275,6 +278,7 @@ manager_init :: proc(m: ^Manager) {
     m.query_files = make(map[string]Query_File)
     m.exec_pending = make(map[u64]Callback)
     ts_init(m)
+    lexer_init(m)
 }
 
 manager_destroy :: proc(m: ^Manager) {
@@ -335,6 +339,7 @@ manager_destroy :: proc(m: ^Manager) {
     }
     delete(m.exec_pending)
     ts_destroy(m)
+    lexer_destroy(m)
     syntax.highlighter_destroy(&m.highlighter)
     if m.state != nil {
         lua.close(m.state)
@@ -604,12 +609,25 @@ push_api_table :: proc(m: ^Manager, index: int) {
     }
     lua.setfield(L, api, "theme")
 
+    // Every grammar scope, as `thor.scope.<name>`.
+    lua.createtable(L, 0, c.int(len(lexer.Scope)))
+    for name in lexer.SCOPE_NAMES {
+        if name == "" {
+            continue
+        }
+        cs := strings.clone_to_cstring(name, context.temp_allocator)
+        lua.pushstring(L, cs)
+        lua.setfield(L, -2, cs)
+    }
+    lua.setfield(L, api, "scope")
+
     bind :: proc(L: ^lua.State, m: ^Manager, index: int, api: c.int, name: cstring, fn: lua.CFunction) {
         push_closure(L, m, index, fn)
         lua.setfield(L, api, name)
     }
 
     bind(L, m, index, api, "register_language", api_register_language)
+    bind(L, m, index, api, "lexer", api_lexer)
     bind(L, m, index, api, "print", api_print)
     bind(L, m, index, api, "keybind", api_keybind)
     bind(L, m, index, api, "on_command", api_on_command)
@@ -1359,6 +1377,27 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
     if grammar, ok := field_string(L, "grammar"); ok {
         lang.grammar = strings.clone(grammar)
     }
+    raw_field(L, "grammar")
+    compiled := take_lexer(L, -1)
+    lua.pop(L, 1)
+    if compiled != nil {
+        // A lexer is keyed by the lowercase language name, which `embed` and `interpolate` name.
+        key := strings.to_lower(lang.name != "" ? lang.name : plugin_id(m, index))
+        lang.engine = .Lexer
+        lang.grammar = key
+        syntax.register_lexer(&m.highlighter, key, compiled)
+    }
+    if engine, ok := field_string(L, "engine"); ok {
+        switch engine {
+        case "odin":
+            lang.engine = .Odin
+            if lang.grammar == "" {
+                lang.grammar = strings.clone("odin")
+            }
+        case:
+            report_lexer_error(m, index, fmt.tprintf("register_language: unknown engine %q", engine))
+        }
+    }
 
     raw_field(L, "extensions")
     if lua.istable(L, -1) {
@@ -1384,7 +1423,12 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
         lua.pushnil(L)
         for lua.next(L, tbl) != 0 {
             if lua.type(L, -2) == .STRING && lua.type(L, -1) == .STRING {
-                lang.colors[strings.clone(string(lua.tostring(L, -2)))] = strings.clone(string(lua.tostring(L, -1)))
+                key := string(lua.tostring(L, -2))
+                if lang.engine != .Tree_Sitter && !scope_color_key(key) {
+                    report_lexer_error(m, index, fmt.tprintf("register_language: colors names %q, which is not a scope", key))
+                } else {
+                    lang.colors[strings.clone(key)] = strings.clone(string(lua.tostring(L, -1)))
+                }
             }
             lua.pop(L, 1)
         }
@@ -1411,10 +1455,10 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
         lua.pop(L, 1)
     }
 
-    if source, ok := field_string(L, "highlights"); ok && lang.grammar != "" {
+    if source, ok := field_string(L, "highlights"); ok && lang.grammar != "" && lang.engine == .Tree_Sitter {
         apply_highlights_override(m, index, lang.grammar, source)
     }
-    if source, ok := field_string(L, "injections"); ok && lang.grammar != "" {
+    if source, ok := field_string(L, "injections"); ok && lang.grammar != "" && lang.engine == .Tree_Sitter {
         if query, found := query_source(m, index, source); found {
             if offset, err := syntax.set_injections(&m.highlighter, lang.grammar, query); err != .None {
                 report_query_error(m, index, source, offset, err)
@@ -1428,6 +1472,19 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
         m.by_ext[ext] = idx
     }
     return 0
+}
+
+// True for a key a Lexer or Odin language may color: a scope, or a capture only the analyzers' semantic tokens use.
+@(private)
+scope_color_key :: proc(key: string) -> bool {
+    if _, ok := lexer.scope_from_name(key); ok {
+        return true
+    }
+    switch key {
+    case "unresolved", "inactive", "deprecated", "field":
+        return true
+    }
+    return false
 }
 
 // Installs a plugin-supplied highlights query for `grammar`. `source` is either
