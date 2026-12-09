@@ -677,6 +677,12 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             },
             {1, 6},
         },
+        {
+            ".zig",
+            "fn open(a: std.mem.Allocator) error{OutOfMemory}!u32 {\n    return error.OutOfMemory;\n}\n",
+            {{"Allocator", "warning"}, {"error.", "keywords"}, {"OutOfMemory;", "conflict"}, {"u32", "warning"}},
+            {0, 2},
+        },
     }
 
     for c in cases {

@@ -41,6 +41,7 @@ thor.register_language {
         patterns  = {
             { match = [=[\\\\.*]=], scope = "string" },
             { match = [=[@[A-Za-z_]\w*]=], scope = "function" },
+            { match = [=[(error)\s*\.\s*([A-Za-z_]\w*)]=], captures = { "keyword", "constant" }, relex = true },
             { match = [=[[iu][0-9]+\b]=], scope = "type" },
             { match = [=[[A-Z][A-Za-z0-9_]*\b]=], scope = "type" },
         },
