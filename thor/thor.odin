@@ -135,6 +135,9 @@ Thor :: struct {
     welcome_recent:                []string,
     welcome_recent_at:             time.Tick,
     welcome_recent_valid:          bool,
+    // The File menu's recent folders, snapshot when the menu opens. Owned.
+    menu_recent:                   [dynamic]Menu_Recent,
+    menu_recent_items:             [dynamic]Menu_Item,
     // The active terminal's console; nil when the last terminal is closed.
     // Modal picker for Preferences (theme/font), with live preview.
     // Modal prompt listing the plugins waiting on a permission answer.
@@ -1149,6 +1152,9 @@ shutdown :: proc(thor: ^Thor) {
     }
     delete(thor.open_files)
     thor_welcome_recent_free(thor)
+    thor_menu_recent_free(thor)
+    delete(thor.menu_recent)
+    delete(thor.menu_recent_items)
     delete(thor.zombie_files)
     thor_file_search_destroy(thor)
     thor_clear_update(thor)

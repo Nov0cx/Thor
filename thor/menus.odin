@@ -399,12 +399,72 @@ thor_prompt_new_folder :: proc(data: rawptr, name: string) {
     }
 }
 
+// One row of the File menu's recent folders.
+Menu_Recent :: struct {
+    thor:   ^Thor,
+    path:   string, // owned
+    name:   string, // borrowed from path
+    parent: string, // owned
+}
+
+// Frees the recent folder snapshot of the File menu.
+thor_menu_recent_free :: proc(thor: ^Thor) {
+    for &r in thor.menu_recent {
+        delete(r.path)
+        delete(r.parent)
+    }
+    clear(&thor.menu_recent)
+    clear(&thor.menu_recent_items)
+}
+
+// Snapshots the recent folders, the current workspace left out, as submenu rows.
+thor_menu_recent_items :: proc(thor: ^Thor) -> []Menu_Item {
+    thor_menu_recent_free(thor)
+    paths := thor_recent_workspaces(context.temp_allocator)
+    here  := thor.workspace_dir != "" ? thor_normal_workspace(thor.workspace_dir) : ""
+    for path in paths {
+        if here != "" && thor_normal_workspace(path) == here {
+            continue
+        }
+        owned := strings.clone(path)
+        append(&thor.menu_recent, Menu_Recent{thor = thor, path = owned, name = filepath.base(owned), parent = filepath.dir(owned)})
+    }
+    for &r in thor.menu_recent {
+        append(&thor.menu_recent_items, Menu_Item{title = r.name, shortcut = r.parent, run = thor_menu_recent_open, data = &r, enabled = true})
+    }
+    if len(thor.menu_recent) == 0 {
+        append(&thor.menu_recent_items, Menu_Item{title = "No recent folders"})
+    }
+    append(&thor.menu_recent_items, Menu_Item{separator = true})
+    append(&thor.menu_recent_items, Menu_Item{title = "Clear recently opened", run = thor_menu_recent_clear, data = thor, enabled = len(thor.menu_recent) > 0})
+    return thor.menu_recent_items[:]
+}
+
+@(private = "file")
+thor_menu_recent_open :: proc(data: rawptr) {
+    r    := cast(^Menu_Recent)data
+    // The request can reopen the menu list, so the path is copied first.
+    path := strings.clone(r.path, context.temp_allocator)
+    thor_open_folder_request(r.thor, path)
+}
+
+@(private = "file")
+thor_menu_recent_clear :: proc(data: rawptr) {
+    thor := cast(^Thor)data
+    if !thor_clear_recent_workspaces() {
+        thor_flash_status(thor, "Could not clear the recent folders", is_error = true)
+        return
+    }
+    thor.welcome_recent_valid = false
+}
+
 thor_open_file_menu :: proc(data: rawptr) {
     thor := cast(^Thor)data
     thor_menu_clear(thor)
     thor_menu_add(thor, "Open file...", thor_cmd_open_file, thor, action = "open_file")
     thor_menu_add(thor, "Open folder...", thor_cmd_open_folder, thor, action = "open_folder")
     thor_menu_add(thor, "Open folder in new window...", thor_cmd_open_folder_new_window, thor, action = "open_folder_new_window")
+    thor_menu_add_submenu(thor, "Open recent", thor_menu_recent_items(thor))
     thor_menu_add_separator(thor)
     thor_menu_add(thor, "New file", thor_cmd_new_file, thor, action = "new_file")
     thor_menu_add(thor, "New folder", thor_cmd_new_folder, thor, action = "new_folder")

@@ -80,6 +80,24 @@ test_recent_workspaces :: proc(t: ^testing.T) {
     capped := thor_recent_workspaces(context.temp_allocator)
     testing.expect(t, len(capped) <= RECENT_WORKSPACES_MAX, "recent workspaces must stay capped")
     testing.expect(t, strings.equal_fold(capped[0], cap_dirs[len(cap_dirs) - 1]), "the most recently recorded folder must still lead")
+
+    // The File menu lists the folders, then a clear empties the list.
+    thor := new(Thor)
+    defer free(thor)
+    defer delete(thor.menu_recent)
+    defer delete(thor.menu_recent_items)
+    defer thor_menu_recent_free(thor)
+    items := thor_menu_recent_items(thor)
+    testing.expect_value(t, len(items), len(capped) + 2)
+    testing.expect(t, items[0].run != nil && items[0].enabled, "a recent folder row opens the folder")
+    testing.expect(t, items[len(items) - 1].enabled, "clear is enabled while folders are listed")
+
+    testing.expect(t, thor_clear_recent_workspaces(), "the clear wrote the file")
+    testing.expect_value(t, len(thor_recent_workspaces(context.temp_allocator)), 0)
+    items = thor_menu_recent_items(thor)
+    testing.expect_value(t, len(items), 3)
+    testing.expect(t, !items[0].enabled, "an empty list shows one disabled row")
+    testing.expect(t, !items[len(items) - 1].enabled, "clear is disabled for an empty list")
 }
 
 // A folder saved into a session (an older build let one open) is dropped on

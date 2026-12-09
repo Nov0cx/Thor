@@ -69,7 +69,6 @@ KEY_STEM_MAX :: 64
 
 // A workspace path in its comparison form: lowercased on Windows (the only
 // platform guaranteed case-insensitive), '/' separators, no trailing separator.
-@(private = "file")
 thor_normal_workspace :: proc(workspace_dir: string) -> string {
     cased := workspace_dir
     when ODIN_OS == .Windows {
@@ -247,6 +246,18 @@ thor_record_recent_workspace :: proc(workspace: string) {
     if werr := atomicfile.write(RECENT_WORKSPACES_FILE, data, durable = false); werr != nil {
         log.errorf("Could not write %q: %v", RECENT_WORKSPACES_FILE, werr)
     }
+}
+
+// Empties the recent workspace list.
+thor_clear_recent_workspaces :: proc() -> bool {
+    if !os.is_dir("sessions") {
+        return true
+    }
+    if err := atomicfile.write(RECENT_WORKSPACES_FILE, transmute([]byte)string("[]"), durable = false); err != nil {
+        log.errorf("Could not write %q: %v", RECENT_WORKSPACES_FILE, err)
+        return false
+    }
+    return true
 }
 
 // Writes the current open files and panel layout to this workspace's session

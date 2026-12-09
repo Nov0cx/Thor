@@ -19,6 +19,7 @@ Menu_Item :: struct {
     data:      rawptr,
     enabled:   bool,
     separator: bool,
+    submenu:   []Menu_Item, // borrowed; a row with children opens a flyout
 }
 
 Menu :: struct {
@@ -32,6 +33,12 @@ Menu :: struct {
     return_focus:  string,
     // The box takes the focus on the next frame, so no pane reads keys under it.
     focus_pending: bool,
+    // Row whose flyout is open, -1 for none.
+    sub_open:      int,
+    // Rect of that row, the flyout anchor.
+    sub_from:      ui.Rect,
+    // Flyout size of the last frame, zero until the first layout.
+    sub_size:      ui.Vec2,
 }
 
 thor_menu_init :: proc(thor: ^Thor) {
@@ -50,6 +57,11 @@ thor_menu_add :: proc(thor: ^Thor, title: string, run: proc(data: rawptr), data:
     append(&thor.menu.items, Menu_Item{title = title, shortcut = shortcut, action = action, run = run, data = data, enabled = enabled})
 }
 
+// Adds a row that opens `items` in a flyout. `items` is borrowed and must live while the menu is open.
+thor_menu_add_submenu :: proc(thor: ^Thor, title: string, items: []Menu_Item, enabled := true) {
+    append(&thor.menu.items, Menu_Item{title = title, submenu = items, enabled = enabled})
+}
+
 thor_menu_add_separator :: proc(thor: ^Thor) {
     append(&thor.menu.items, Menu_Item{separator = true})
 }
@@ -63,6 +75,8 @@ thor_menu_open :: proc(thor: ^Thor, position: ui.Vec2, from := ui.Rect{}) {
     thor.menu.anchor = position
     thor.menu.from = from
     thor.menu.size = {}
+    thor.menu.sub_open = -1
+    thor.menu.sub_size = {}
     thor.menu.focus_pending = true
     thor.menu_open = true
 }
@@ -88,8 +102,15 @@ thor_menu_view :: proc(thor: ^Thor) {
     m := &thor.menu
 
     if ui.take_key(.Escape) {
-        thor_menu_close(thor)
+        if m.sub_open >= 0 {
+            m.sub_open = -1
+        } else {
+            thor_menu_close(thor)
+        }
         return
+    }
+    if m.sub_open >= len(m.items) {
+        m.sub_open = -1
     }
 
     // The backdrop catches a click anywhere else, which dismisses the menu.
@@ -142,10 +163,24 @@ thor_menu_view :: proc(thor: ^Thor) {
 
         for item, i in m.items {
             ui.push_id_int(i64(i))
-            if menu_row(thor, item) {
+            row := menu_row(thor, item)
+            if row.picked {
                 picked = item
             }
+            if item.submenu != nil && item.enabled && (row.hover_entered || row.clicked) {
+                m.sub_open = i
+                m.sub_from = row.rect
+                m.sub_size = {}
+            } else if row.hover_entered && !item.separator && m.sub_open != i {
+                m.sub_open = -1
+            }
             ui.pop_id()
+        }
+    }
+
+    if m.sub_open >= 0 {
+        if sub_picked, ok := menu_flyout(thor, m.items[m.sub_open].submenu, vp); ok {
+            picked = sub_picked
         }
     }
 
@@ -162,12 +197,64 @@ thor_menu_view :: proc(thor: ^Thor) {
     }
 }
 
-// One row. Reports whether it was picked; a separator and a disabled row never are.
+// The flyout of the open submenu row, beside it and kept inside the window.
 @(private = "file")
-menu_row :: proc(thor: ^Thor, item: Menu_Item) -> bool {
+menu_flyout :: proc(thor: ^Thor, items: []Menu_Item, vp: ui.Vec2) -> (picked: Menu_Item, ok: bool) {
+    m    := &thor.menu
+    from := m.sub_from
+    x, y := from.x + from.w, from.y - f32(tk_sp(.XS))
+    if m.sub_size.x > 0 {
+        if x + m.sub_size.x > vp.x {
+            x = max(from.x - m.sub_size.x, 0)
+        }
+        if y + m.sub_size.y > vp.y {
+            y = max(vp.y - m.sub_size.y, 0)
+        }
+    }
+    box := ui.scope(
+        {
+            key = "menu-flyout",
+            flags = {.Clickable},
+            props = {
+                position = .Fixed,
+                inset = {l = x, t = y},
+                w = ui.FIT,
+                min_w = tk(MENU_MIN_W),
+                h = ui.FIT,
+                dir = .Column,
+                pad = tk_pad_all(.XS),
+                bg = thor.theme.second_background,
+                radius = tk_rad(.Popup),
+                border = {width = ui.all(1), color = thor.theme.border},
+                shadow = tk_shadow(thor, .Popup),
+            },
+        },
+    )
+    m.sub_size = {box.rect.w, box.rect.h}
+    for item, i in items {
+        ui.push_id_int(i64(i))
+        if menu_row(thor, item).picked {
+            picked, ok = item, true
+        }
+        ui.pop_id()
+    }
+    return
+}
+
+@(private = "file")
+Menu_Row :: struct {
+    picked:        bool,
+    clicked:       bool,
+    hover_entered: bool,
+    rect:          ui.Rect,
+}
+
+// One row. A separator, a disabled row and a submenu row are never picked.
+@(private = "file")
+menu_row :: proc(thor: ^Thor, item: Menu_Item) -> Menu_Row {
     if item.separator {
         ui.leaf({key = "sep", props = {w = ui.Grow(1), h = ui.Px(1), margin = tk_pad(.S, .XS), bg = thor.theme.border}})
-        return false
+        return {}
     }
 
     it := ui.scope(
@@ -191,11 +278,13 @@ menu_row :: proc(thor: ^Thor, item: Menu_Item) -> bool {
     )
     ui.label(item.title, {key = "title", props = {w = ui.Grow(1), color = item.enabled ? thor.theme.foreground : thor.theme.disabled, text_wrap = .None}})
     chord := item.shortcut
-    if chord == "" {
+    if item.submenu != nil {
+        chord = "›"
+    } else if chord == "" {
         chord = thor_action_shortcut(thor, item.action)
     }
     if chord != "" {
         ui.label(chord, {key = "sc", props = {color = thor.theme.muted_color, text_wrap = .None}})
     }
-    return item.enabled && it.clicked
+    return {picked = item.enabled && item.submenu == nil && it.clicked, clicked = it.clicked, hover_entered = it.hover_entered, rect = it.rect}
 }
