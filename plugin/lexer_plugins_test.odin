@@ -16,13 +16,32 @@ Plugin_Case :: struct {
     fold:   [2]int, // a fold that must exist, {-1, -1} for none
 }
 
+// The first message a plugin printed while it loaded.
+@(private = "file")
+Load_Log :: struct {
+    buf: [8192]u8,
+    n:   int,
+}
+
+@(private = "file")
+record_print :: proc(host: rawptr, text: string) {
+    l := cast(^Load_Log)host
+    if l.n == 0 {
+        l.n = copy(l.buf[:], text)
+    }
+}
+
 // Each bundled grammar plugin on thor.lexer colors its key constructs, keeps its spans ordered and folds.
 @(test)
 test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
     m: Manager
     manager_init(&m)
     defer manager_destroy(&m)
+    load_log: Load_Log
+    m.host = &load_log
+    m.print_proc = record_print
     manager_load(&m)
+    testing.expectf(t, load_log.n == 0, "a plugin printed while it loaded: %s", string(load_log.buf[:load_log.n]))
 
     cases := []Plugin_Case{
         {
@@ -371,6 +390,86 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
                 {"@note", "attributes"},
             },
             {2, 9},
+        },
+        {
+            ".sm",
+            "Box :: struct { v: *Vec; a: [..] Item; b: [4]Slot; m: HashMap(Key, $V); }\n" +
+                "Id :: #type,distinct u32;\n" +
+                "make :: (p: Basic.Pool, args: ..Arg) -> *Box, Err {\n" +
+                "    for item, i: list { x := Box.{}; y := Cell.[]; }\n" +
+                "    s: struct { n: int; }\n" +
+                "    q := cast(*Node) p;\n" +
+                "    r := cast(Small) q;\n" +
+                "    z := sizeOf(Thing) + newArray(10, Elem);\n" +
+                "    w := new(Cell(Inner));\n" +
+                "    cb: (a: Left) -> Right;\n" +
+                "}\n",
+            {
+                {"Box ::", "warning"},
+                {"*Vec", "operators"},
+                {"Vec;", "warning"},
+                {"[..]", "foreground"},
+                {"..] Item", "operators"},
+                {"Item;", "warning"},
+                {"4]Slot", "numbers"},
+                {"Slot", "warning"},
+                {"HashMap", "warning"},
+                {"Key,", "warning"},
+                {"$V", "warning"},
+                {"Id ::", "warning"},
+                {"#type", "conflict"},
+                {"distinct", "keywords"},
+                {"u32", "warning"},
+                {"make", "functions"},
+                {"Basic", ""},
+                {"Pool", "warning"},
+                {"..Arg", "operators"},
+                {"Arg)", "warning"},
+                {"-> *", "operators"},
+                {"Box, Err", "warning"},
+                {"Err", "warning"},
+                {"for item", "keywords"},
+                {"item,", ""},
+                {"list", ""},
+                {"Box.{", "warning"},
+                {"Cell.[", "warning"},
+                {"struct { n", "keywords"},
+                {"int;", "warning"},
+                {"cast(*", "keywords"},
+                {"(*Node", "foreground"},
+                {"Node", "warning"},
+                {"Small", "warning"},
+                {"sizeOf", "functions"},
+                {"Thing", "warning"},
+                {"10", "numbers"},
+                {"Elem", "warning"},
+                {"Inner", "warning"},
+                {"Left", "warning"},
+                {"Right", "warning"},
+            },
+            {2, 10},
+        },
+        {
+            ".sm",
+            "decode :: (s: string) -> cp: u32, size: s64 {\n" +
+                "    m: HashMap(u32, Value);\n" +
+                "    f: Fixed(s32, n);\n" +
+                "    print(\"%\", sizeOf(c) + typeInfo(Thing));\n" +
+                "    return .{ a };\n" +
+                "}\n",
+            {
+                {"cp:", ""},
+                {"u32", "warning"},
+                {"size:", ""},
+                {"HashMap", "warning"},
+                {"Value", "warning"},
+                {"Fixed", "warning"},
+                {"n)", ""},
+                {"c)", ""},
+                {"Thing", "warning"},
+                {"return", "keywords"},
+            },
+            {0, 5},
         },
     }
 
