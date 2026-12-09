@@ -1,46 +1,37 @@
--- Go syntax highlighting. Uses the compiled-in tree-sitter "go" grammar and
--- maps its highlight-query capture names to theme color roles. Capture names
--- are matched by their head too, so "type.builtin" falls back to "type".
-
-local t = thor.theme
+-- Go: keywords, built-in types and constants, interpreted and raw strings,
+-- runes, comments, package names and function names at a call or a definition.
 
 thor.register_language {
     name       = "Go",
     extensions = { ".go" },
-    grammar    = "go",
-    colors = {
-        keyword      = t.keywords,
-        conditional  = t.keywords,
-        ["repeat"]   = t.keywords,
-        include      = t.keywords,
-        label        = t.keywords,
-
-        ["function"] = t.functions,
-        method       = t.functions,
-        constructor  = t.functions,
-
-        type         = t.warning,
-
-        constant     = t.conflict,
-        boolean      = t.conflict,
-        character    = t.conflict,
-
-        number       = t.numbers,
-        float        = t.numbers,
-
-        string       = t.strings,
-        escape       = t.strings,
-        comment      = t.comments,
-        operator     = t.operators,
-
-        namespace    = t.accent_secondary,
-        module       = t.accent_secondary,
-
-        parameter    = t.parameters,
-        variable     = t.variables,
-        field        = t.variables,
-        property     = t.variables,
-
-        attribute    = t.attributes,
+    grammar    = thor.lexer {
+        keywords  = {
+            keyword  = {
+                "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough",
+                "for", "func", "go", "goto", "if", "import", "interface", "map", "package", "range",
+                "return", "select", "struct", "switch", "type", "var",
+            },
+            type     = {
+                "any", "bool", "byte", "comparable", "complex64", "complex128", "error", "float32",
+                "float64", "int", "int8", "int16", "int32", "int64", "rune", "string", "uint", "uint8",
+                "uint16", "uint32", "uint64", "uintptr",
+            },
+            constant = { "true", "false", "nil", "iota" },
+        },
+        numbers   = "go",
+        strings   = {
+            { '"', escape = "\\" },
+            { "`", multiline = true },
+            { "'", escape = "\\", scope = "character" },
+        },
+        comments  = { line = "//", block = { "/*", "*/" } },
+        operators = {
+            "<<=", ">>=", "&^=", "...", ":=", "<-", "++", "--", "<<", ">>", "&^", "<=", ">=", "==", "!=",
+            "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "+", "-", "*", "/", "%", "&", "|",
+            "^", "!", "=", "<", ">", ":",
+        },
+        brackets  = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
+        calls     = true,
+        declares  = { func = "function", type = "type", package = "namespace" },
     },
 }
