@@ -103,13 +103,14 @@ Declare_Def :: struct {
 }
 
 Pattern_Def :: struct {
-    match:     string,
-    scope:     Scope,
-    captures:  []Scope,
-    push:      string,
-    pop:       bool,
-    set:       string,
-    hook:      int,  // a caller id for a hook, -1 for none
-    lookahead: bool, // the token ends after the last capture; the rest is lexed again
-    relex:     bool, // the match outside the captures is lexed by the primitives of the state
+    match:       string,
+    scope:       Scope,
+    captures:    []Scope,
+    push:        string,
+    pop:         bool,
+    set:         string,
+    hook:        int,  // a caller id for a hook, -1 for none
+    lookahead:   bool, // the token ends after the last capture; the rest is lexed again
+    relex:       bool, // the match outside the captures is lexed by the primitives of the state
+    not_keyword: int,  // a capture, from 1, whose text must not be a keyword; 0 for none
 }

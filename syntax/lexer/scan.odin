@@ -615,7 +615,11 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
                 sc.prev_word = ""
                 cur = ce
             }
-            relex_gap(sc, cur, end, start)
+            if rule.lookahead && cur > start {
+                e = cur
+            } else {
+                relex_gap(sc, cur, end, start)
+            }
         } else {
             emit(sc, start, end, rule.scope)
         }
@@ -745,13 +749,13 @@ scan_token :: proc(sc: ^Scan, st: ^State) {
     rel  := sc.pos - sc.ls
 
     if at_ls && len(st.line_rules) > 0 && !sc.gap {
-        if end, rule, ok := dfa_match(&st.line_dfa, line, rel, true); ok {
+        if end, rule, ok := dfa_match(&st.line_dfa, line, rel, true); ok && !keyword_guard(sc, st, &st.line_rules[rule], sc.ls + end) {
             apply_rule(sc, &st.line_rules[rule], sc.pos, sc.ls + end)
             return
         }
     }
     if .Pattern in st.class[b] && sc.pos != sc.no_pattern {
-        if end, rule, ok := dfa_match(&st.patterns, line, rel, at_ls); ok {
+        if end, rule, ok := dfa_match(&st.patterns, line, rel, at_ls); ok && !keyword_guard(sc, st, &st.pattern_rules[rule], sc.ls + end) {
             if .Opener in st.class[b] && !sc.gap && try_open(sc, st, b, sc.ls + end - sc.pos) {
                 return
             }
@@ -829,6 +833,17 @@ is_keyword_word :: proc(sc: ^Scan, st: ^State, end: int) -> bool {
         return false
     }
     return is_keyword_text(st, src[sc.pos:e])
+}
+
+// True when the `not_keyword` capture of `rule` over [sc.pos, end) is a keyword, so the rule does not apply.
+@(private)
+keyword_guard :: proc(sc: ^Scan, st: ^State, rule: ^Pattern_Rule, end: int) -> bool {
+    if rule.not_keyword == 0 || !rule.has_regex {
+        return false
+    }
+    cap := rule_captures(sc.g, rule, sc.lx.src[sc.pos:end])
+    p   := cap.pos[rule.not_keyword - 1]
+    return cap.matched && p[0] >= 0 && is_keyword_text(st, sc.lx.src[sc.pos + int(p[0]):sc.pos + int(p[1])])
 }
 
 // True when `key` is a keyword or a bracket word of the state.

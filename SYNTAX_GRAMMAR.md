@@ -145,7 +145,11 @@ leaves `cast`, `(` and `*` to the keywords, brackets and operators. Patterns run
 in that text too, except at the match start, where the rule itself matches a
 prefix again. Openers (strings, comments) do not. A capture with the scope `""`
 is lexed the same way, and so is a capture whose text is a keyword of the state, so
-`([A-Za-z_]\w*)\s+[A-Za-z_]\w*\s*;` marks the type of `Foo x;` and leaves `return x;` alone. A capture keeps its group number when an optional group
+`([A-Za-z_]\w*)\s+[A-Za-z_]\w*\s*;` marks the type of `Foo x;` and leaves `return x;` alone.
+With `relex` and `lookahead` together, the text after the last capture is lexed
+again with openers, so a trailing `` ` `` in the match still opens a string.
+`not_keyword = n` turns the rule off where capture `n` is a keyword: Go
+`(ID)\s+(ID)` marks the type of `x int` but not of `return err`. A capture keeps its group number when an optional group
 before it does not match. A pattern holds at most nine groups.
 The syntax is the `core:text/regex` syntax without backreferences,
 lookaround and non-greedy repeats, so every pattern compiles to a DFA (see

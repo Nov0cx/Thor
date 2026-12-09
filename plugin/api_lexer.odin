@@ -119,6 +119,16 @@ get_bool :: proc(L: ^lua.State, t: c.int, key: cstring) -> bool {
 }
 
 @(private)
+get_int :: proc(L: ^lua.State, t: c.int, key: cstring) -> int {
+    get(L, t, key)
+    defer lua.pop(L, 1)
+    if lua.isinteger(L, -1) {
+        return int(lua.tointeger(L, -1))
+    }
+    return 0
+}
+
+@(private)
 read_scope :: proc(r: ^Lexer_Reader, name, what: string) -> lexer.Scope {
     if name == "" {
         return .None
@@ -221,6 +231,7 @@ read_pattern :: proc(r: ^Lexer_Reader, e: c.int, out: rawptr) {
         pop = get_bool(L, e, "pop"),
         lookahead = get_bool(L, e, "lookahead"),
         relex = get_bool(L, e, "relex"),
+        not_keyword = get_int(L, e, "not_keyword"),
         hook = -1,
     }
     p.scope = read_scope(r, get_string(L, e, "scope"), "pattern")

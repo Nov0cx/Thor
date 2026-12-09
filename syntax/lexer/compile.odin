@@ -116,16 +116,17 @@ Op :: struct {
 
 @(private)
 Pattern_Rule :: struct {
-    scope:     Scope,
-    captures:  []Scope, // owned
-    push:      int,     // state index, -1 for none
-    set:       int,
-    pop:       bool,
-    hook:      int,
-    regex:     regex.Regular_Expression,
-    has_regex: bool,
-    lookahead: bool,
-    relex:     bool,
+    scope:       Scope,
+    captures:    []Scope, // owned
+    push:        int,     // state index, -1 for none
+    set:         int,
+    pop:         bool,
+    hook:        int,
+    regex:       regex.Regular_Expression,
+    has_regex:   bool,
+    lookahead:   bool,
+    relex:       bool,
+    not_keyword: int,
 }
 
 @(private)
@@ -597,8 +598,12 @@ pattern_rule :: proc(g: ^Grammar, state: string, p: Pattern_Def) -> (rule: Patte
     if p.relex && len(p.captures) == 0 {
         return {}, Compile_Error{fmt.aprintf("state %q: pattern %q: `relex` needs `captures`", state, p.match), 0}
     }
+    if p.not_keyword < 0 || p.not_keyword > len(p.captures) {
+        return {}, Compile_Error{fmt.aprintf("state %q: pattern %q: `not_keyword` names no capture", state, p.match), 0}
+    }
     rule.lookahead = p.lookahead
     rule.relex = p.relex
+    rule.not_keyword = p.not_keyword
     if len(p.captures) > 0 {
         re, rerr := regex.create(escape_hashes(p.match, context.temp_allocator), {.Unicode})
         if rerr != nil {

@@ -311,7 +311,7 @@ thor.register_language {
 | `operators`, `brackets` | matched longest first |
 | `calls`, `declares` | an identifier before `(` (or `{ next = "!" }`), the identifier after a keyword |
 | `indent_blocks` | `true` folds by indentation (Python, YAML) |
-| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states; `lookahead = true` ends the token after the last capture; `relex = true` lexes the match outside the captures, and a capture that is a keyword, as usual |
+| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states; `lookahead = true` ends the token after the last capture; `relex = true` lexes the match outside the captures, and a capture that is a keyword, as usual; `not_keyword = n` turns the rule off where capture `n` is a keyword |
 | `states` | name → a table of the same keys; `inherit = true` takes the main rules too |
 
 A pattern is a `core:text/regex` expression with no backreferences, lookaround
