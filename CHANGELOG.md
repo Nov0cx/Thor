@@ -4,6 +4,10 @@
 - Odin highlighting and folds come from Thor's own Odin parser, which is faster on large files.
 - INI and shell highlighting use the native grammar engine. A shell `$( )` inside a string and a here-document color correctly.
 - Plugins: `thor.lexer { … }` compiles a native grammar for `register_language`, `engine = "odin"` selects the Odin parser, and each scope has a default color.
+- Seam syntax highlighting and folds for `.sm` and `.smi` files: https://github.com/Nov0cx/Seam
+- C, C++, C#, Go, Java, Kotlin, Rust, Zig, Jai, Python, Starlark, Ruby, Lua, PHP, JavaScript, TypeScript, TSX, Haskell, OCaml, Nix, Common Lisp, Nim, Pascal and HCL highlight and fold with the native grammar engine instead of tree-sitter.
+- Python, Starlark, Ruby, Lua and Nim fold by indentation. A language with no language server colors less detail than before, and code inside a string no longer gets the colors of its own language.
+- `thor.lexer`: `lookahead = true` on a pattern, a set of `strip` bytes and `indent` and `trailing` on a heredoc, and doubled-quote escapes (`escape = "''"`). An opener as long as a pattern match, and a keyword that a pattern matches exactly, win over the pattern.
 
 # 2026.12.1
 
