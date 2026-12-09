@@ -209,6 +209,19 @@ test_opener_beats_equal_pattern :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_keyword_beats_same_word_pattern :: proc(t: ^testing.T) {
+    words    := [?]string{"NaN"}
+    kw       := [?]Keyword_Def{{scope = .Constant, words = words[:]}}
+    patterns := [?]Pattern_Def{{match = `[A-Z]\w*`, scope = .Type, hook = -1}}
+    g        := must_compile(t, {name = "kw", main = {keywords = kw[:], patterns = patterns[:]}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "NaN Number NaNs")
+    testing.expect_value(t, scope_of(seen, "NaN"), Scope.Constant)
+    testing.expect_value(t, scope_of(seen, "Number"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "NaNs"), Scope.Type)
+}
+
+@(test)
 test_doubled_quote_escape :: proc(t: ^testing.T) {
     strs := [?]String_Def{{open = "'", escape = "''"}}
     g    := must_compile(t, {name = "pas", main = {strings = strs[:]}})

@@ -612,6 +612,10 @@ scan_token :: proc(sc: ^Scan, st: ^State) {
             if .Opener in st.class[b] && try_open(sc, st, b, sc.ls + end - sc.pos) {
                 return
             }
+            if .Ident_First in st.class[b] && is_keyword_word(sc, st, sc.ls + end) {
+                scan_ident(sc, st)
+                return
+            }
             apply_rule(sc, &st.pattern_rules[rule], sc.pos, sc.ls + end)
             return
         }
@@ -668,6 +672,31 @@ try_open :: proc(sc: ^Scan, st: ^State, b: u8, min_len: int) -> bool {
         }
     }
     return false
+}
+
+// True when the identifier at sc.pos ends at `end` and is a keyword or a bracket word.
+@(private)
+is_keyword_word :: proc(sc: ^Scan, st: ^State, end: int) -> bool {
+    src := sc.lx.src
+    e   := sc.pos + 1
+    for e < sc.seg_end && (.Ident_Rest in st.class[src[e]]) {
+        e += 1
+    }
+    if e != end {
+        return false
+    }
+    key := src[sc.pos:e]
+    buf: [64]u8
+    if st.case_insensitive && len(key) <= len(buf) {
+        for i in 0 ..< len(key) {
+            c := key[i]
+            buf[i] = c >= 'A' && c <= 'Z' ? c + 32 : c
+        }
+        key = string(buf[:len(key)])
+    }
+    _, is_kw := st.keywords[key]
+    _, is_br := st.bracket_words[key]
+    return is_kw || is_br
 }
 
 @(private)
