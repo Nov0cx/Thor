@@ -1,37 +1,36 @@
--- HCL / Terraform syntax highlighting. Uses the compiled-in tree-sitter "hcl"
--- grammar. The upstream grammar ships no queries/highlights.scm of its own, so
--- this plugin supplies the whole query (adapted from nvim-treesitter's HCL
--- highlights, verified against this grammar's own node-types.json) and maps
--- its capture names to theme color roles. Capture names are matched by their
--- head too, so "variable.member" falls back to "variable".
+-- HCL and Terraform: block keywords, constants, strings with `${ }` and `%{ }`
+-- templates, here-documents, comments, attribute names before `=` and function
+-- names at a call.
 
-local t = thor.theme
+local TEMPLATE = { { open = "${", close = "}" }, { open = "%{", close = "}" } }
 
 thor.register_language {
     name       = "HCL",
     extensions = { ".tf", ".tfvars", ".hcl" },
-    grammar    = "hcl",
-    highlights = "highlights.scm",
-    colors = {
-        keyword     = t.keywords,
-        conditional = t.keywords,
-        ["repeat"]  = t.keywords,
-
-        ["function"] = t.functions,
-
-        type = t.warning,
-
-        constant = t.conflict,
-        boolean  = t.conflict,
-
-        number = t.numbers,
-        string  = t.strings,
-        comment = t.comments,
-        operator = t.operators,
-
-        ["variable.builtin"] = t.conflict,
-        variable               = t.variables,
-
-        punctuation = t.operators,
+    grammar    = thor.lexer {
+        ident     = { first = "a-zA-Z_", rest = "a-zA-Z0-9_\\-" },
+        keywords  = {
+            keyword  = {
+                "resource", "data", "variable", "output", "module", "provider", "locals", "terraform",
+                "backend", "required_providers", "dynamic", "content", "lifecycle", "provisioner",
+                "connection", "moved", "import", "check", "removed", "for", "in", "if", "else", "endif",
+                "endfor", "for_each",
+            },
+            type     = { "string", "number", "bool", "list", "map", "set", "object", "tuple", "any" },
+            constant = { "true", "false", "null" },
+        },
+        numbers   = { hex = true, float = true, exponent = true },
+        strings   = { { '"', escape = "\\", interpolate = TEMPLATE } },
+        heredoc   = { { start = "<<", strip = "-", interpolate = TEMPLATE } },
+        comments  = { line = { "#", "//" }, block = { "/*", "*/" } },
+        operators = {
+            "=>", "...", "==", "!=", "<=", ">=", "&&", "||", "+", "-", "*", "/", "%", "!", "=", "<", ">",
+            "?", ":",
+        },
+        brackets  = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
+        calls     = true,
+        patterns  = {
+            { match = [=[([A-Za-z_][\w\-]*)\s*=[^=>]]=], captures = { "property" }, lookahead = true },
+        },
     },
 }
