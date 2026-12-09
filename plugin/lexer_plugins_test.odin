@@ -238,6 +238,23 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             },
             {0, 11},
         },
+        {
+            ".kt",
+            "data class Point(val value: Int)\nvalue class Id(val v: Long)\nvar size: Int = 0\n    private set(value) { field = value }\nfun f(m: Map<String, Int>) = m.get(\"a\") ?: data.file\n",
+            {
+                {"data class", "keywords"},
+                {"Point", "warning"},
+                {"value:", ""},
+                {"value class", "keywords"},
+                {"Id", "warning"},
+                {"set(", "keywords"},
+                {"field", ""},
+                {"get(", "functions"},
+                {"data.", ""},
+                {"file\n", ""},
+            },
+            {-1, -1},
+        },
         {"BUILD", "cc_library(\n    name = \"x\",\n)\n", {{"cc_library", "functions"}, {"name", "variables"}, {"\"x\"", "strings"}}, {0, 2}},
         {
             ".rb",
