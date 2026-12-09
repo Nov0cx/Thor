@@ -1,51 +1,31 @@
--- Haskell syntax highlighting. Uses the compiled-in tree-sitter "haskell"
--- grammar and maps its highlight-query capture names to theme color roles.
--- Capture names are matched by their head too, so "keyword.import" -> "keyword".
-
-local t = thor.theme
+-- Haskell: keywords, pragmas, upper-case types and constructors, strings,
+-- characters, nested comments, operators and names at a type signature.
 
 thor.register_language {
     name       = "Haskell",
     extensions = { ".hs" },
-    grammar    = "haskell",
-    colors = {
-        keyword     = t.keywords,
-        conditional = t.keywords,
-        ["repeat"]  = t.keywords,
-        include     = t.keywords,
-        exception   = t.keywords,
-        label       = t.keywords,
-
-        ["function"] = t.functions,
-        method       = t.functions,
-        constructor  = t.functions,
-
-        type = t.warning,
-        tag  = t.tags,
-
-        constant  = t.conflict,
-        boolean   = t.conflict,
-        character = t.conflict,
-
-        number = t.numbers,
-        float  = t.numbers,
-
-        string   = t.strings,
-        escape   = t.strings,
-        comment  = t.comments,
-        operator = t.operators,
-
-        namespace = t.accent_secondary,
-        module    = t.accent_secondary,
-
-        parameter              = t.parameters,
-        ["variable.parameter"] = t.parameters,
-        ["variable.builtin"]   = t.conflict,
-        ["variable.member"]    = t.variables,
-        variable               = t.variables,
-        field                  = t.variables,
-        property               = t.variables,
-
-        attribute = t.attributes,
+    grammar    = thor.lexer {
+        ident      = { first = "a-zA-Z_", rest = "a-zA-Z0-9_'" },
+        keywords   = {
+            keyword = {
+                "case", "class", "data", "default", "deriving", "do", "else", "family", "forall", "foreign",
+                "hiding", "if", "import", "in", "infix", "infixl", "infixr", "instance", "let", "mdo",
+                "module", "newtype", "of", "proc", "qualified", "rec", "then", "type", "where",
+            },
+        },
+        numbers    = { hex = true, bin = true, oct = true, float = true, exponent = true, separator = "_" },
+        strings    = { { '"', escape = "\\" } },
+        comments   = { line = "--", block = { "{-", "-}" }, nested = true },
+        operators  = { "::", "->", "<-", "=>", "..", "=", "|", "\\", "@", "~", "!" },
+        brackets   = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
+        line_start = {
+            { match = [=[([a-z_][\w']*)\s*::]=], captures = { "function" }, lookahead = true },
+        },
+        patterns   = {
+            { match = [=[\{-#.*#-\}]=], scope = "preproc" },
+            { match = [=['(\\[^']*|[^\\'])']=], scope = "character" },
+            { match = [=[[A-Z][\w']*(\.[A-Z][\w']*)*]=], scope = "type" },
+            { match = [=[[!#$%&*+./<=>?@\\^|~:\-]+]=], scope = "operator" },
+        },
     },
 }
