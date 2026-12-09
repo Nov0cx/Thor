@@ -1,8 +1,8 @@
 # Plugins
 
 Every language Thor highlights is a Lua plugin (`plugins/<id>/plugin.lua`),
-backed either by a tree-sitter grammar or, for simpler formats, a pure-Lua
-lexer. Plugins can also add commands, panels and key bindings — this page
+backed by a tree-sitter grammar, a native grammar (`thor.lexer`, used by INI
+and shell), Thor's own Odin parser, or a pure-Lua lexer. Plugins can also add commands, panels and key bindings — this page
 covers using them; see [`plugins/README.md`](../plugins/README.md) for
 writing one.
 
@@ -21,7 +21,8 @@ parameters inside the macro body. It is used for `.fasm`, `.fasmg`, `.fasm2`
 and `.ash`, and for a `.asm` file that starts like FASM: `format`, `entry`,
 `include '…'`, `macro`, `end macro` or `calminstruction`.
 
-Code folds by the parse tree for a grammar language. A language with a pure-Lua
+Code folds by the parse tree for a grammar language, by bracket pairs (or
+indentation) for a native grammar, and by the syntax tree for Odin. A language with a pure-Lua
 lexer folds by indentation: a line folds over the deeper-indented lines after
 it, and a closing `}`, `]` or `)` at its indent folds with them. A plugin can
 supply its own folds instead.

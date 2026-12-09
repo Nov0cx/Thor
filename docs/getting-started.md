@@ -87,6 +87,10 @@ day, `Open Folder`, `Open File` and a list of recently opened workspaces. `File
 > Close workspace` returns to it from an open workspace, and a later bare launch
 comes back to the welcome page too.
 
+`File > Open recent` lists the same folders, apart from the open one. A row opens
+its folder (by the `open_folder_in` setting), and `Clear recently opened`
+empties the list.
+
 The tip card carries one tip a day, with the chord it is about read from your
 own keybindings. The arrows on it step through the rest, and `tips.lua` holds
 them (see [Configuration](configuration.md)).
