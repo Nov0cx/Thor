@@ -606,6 +606,48 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             },
             {4, 7},
         },
+        {
+            ".go",
+            "type Server struct {\n" +
+                "\tEngine *gin.Engine `json:\"e\"`\n" +
+                "\tnames  []string\n" +
+                "}\n" +
+                "func (s *Server) Run(ctx context.Context, opts ...Option) (n int, err error) {\n" +
+                "\tvar buf bytes.Buffer\n" +
+                "\tm := make(map[string]Route)\n" +
+                "\tp := &Point{X: 1}\n" +
+                "\tif r, ok := v.(*Request); ok {\n" +
+                "\t\treturn err\n" +
+                "\t}\n" +
+                "\tx := 0o17 + 1_000 + 0x1p-2 + 2i\n" +
+                "\treturn n, nil\n" +
+                "}\n",
+            {
+                {"Engine *", ""},
+                {"gin.", "accent_secondary"},
+                {"Engine `", "warning"},
+                {"string\n", "warning"},
+                {"Server)", "warning"},
+                {"context.", "accent_secondary"},
+                {"Context", "warning"},
+                {"Option", "warning"},
+                {"n int", ""},
+                {"error)", "warning"},
+                {"bytes", "accent_secondary"},
+                {"Buffer", "warning"},
+                {"make", "functions"},
+                {"Route", "warning"},
+                {"Point", "warning"},
+                {"Request", "warning"},
+                {"return err", "keywords"},
+                {"err\n", ""},
+                {"0o17", "numbers"},
+                {"1_000", "numbers"},
+                {"0x1p-2", "numbers"},
+                {"2i", "numbers"},
+            },
+            {4, 13},
+        },
     }
 
     for c in cases {
