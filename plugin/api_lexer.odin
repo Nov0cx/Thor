@@ -80,16 +80,17 @@ take_lexer :: proc(L: ^lua.State, idx: c.int) -> ^lexer.Grammar {
 // The table reader of one `thor.lexer` call. The first error stops the read.
 @(private)
 Lexer_Reader :: struct {
-    m:     ^Manager,
-    index: int,
-    L:     ^lua.State,
-    err:   string,
+    m:       ^Manager,
+    index:   int,
+    L:       ^lua.State,
+    err:     string, // in err_buf
+    err_buf: [256]u8,
 }
 
 @(private)
 reader_fail :: proc(r: ^Lexer_Reader, format: string, args: ..any) {
     if r.err == "" {
-        r.err = fmt.tprintf(format, ..args)
+        r.err = fmt.bprintf(r.err_buf[:], format, ..args)
     }
 }
 
@@ -371,7 +372,7 @@ read_state :: proc(r: ^Lexer_Reader, t: c.int, name: string) -> lexer.State_Def 
         if len(block) == 2 {
             d.comments.block = {block[0], block[1]}
         } else if len(block) != 0 {
-            reader_fail(r, "comments.block needs { open, close }")
+            reader_fail(r, "%s", "comments.block needs { open, close }")
         }
     }
     lua.pop(L, 1)
@@ -413,7 +414,7 @@ read_state :: proc(r: ^Lexer_Reader, t: c.int, name: string) -> lexer.State_Def 
             if len(pair) == 2 {
                 append(&pairs, [2]string{pair[0], pair[1]})
             } else {
-                reader_fail(r, "brackets: each entry needs { open, close }")
+                reader_fail(r, "%s", "brackets: each entry needs { open, close }")
             }
             lua.pop(L, 1)
         }
