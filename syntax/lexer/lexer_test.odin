@@ -595,6 +595,18 @@ test_indent_folds :: proc(t: ^testing.T) {
     if len(folds) == 1 {
         testing.expect_value(t, folds[0], Fold{0, 3})
     }
+
+    // A string line at column 0 does not end the block.
+    strs := [?]String_Def{{open = `"""`, close = `"""`, multiline = true}}
+    gs   := must_compile(t, {name = "py2", main = {indent_blocks = true, strings = strs[:]}})
+    defer grammar_destroy(gs)
+    src2 := "def f():\n    s = \"\"\"\nx\n\"\"\"\n    b\nc\n"
+    doc2: Doc
+    doc_init(&doc2, gs, src2)
+    defer doc_destroy(&doc2)
+    doc_lex_until(&doc2, src2, doc_line_count(&doc2))
+    folds2 := doc_folds(&doc2, src2, context.temp_allocator)
+    testing.expect(t, slice.contains(folds2, Fold{0, 4}))
 }
 
 @(private = "file")

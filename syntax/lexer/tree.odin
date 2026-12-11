@@ -96,6 +96,20 @@ line_indent :: proc(src: string, ls, le: int) -> (indent: int, blank: bool) {
     return indent, i >= le || src[i] == '\r'
 }
 
+// True when line i starts inside a string, comment or heredoc, whose indentation is text.
+@(private)
+starts_in_span :: proc(doc: ^Doc, i: int) -> bool {
+    if i >= len(doc.states) || i > doc_valid(doc) {
+        return false
+    }
+    s := stack_of(doc.grammar, doc.states[i].ctx)
+    if s.n == 0 {
+        return false
+    }
+    top := s.f[s.n - 1]
+    return top >= FRAME_SPAN && top < FRAME_INTERP
+}
+
 @(private)
 indent_folds :: proc(doc: ^Doc, src: string, ends: ^map[int]int) {
     Open :: struct {
@@ -109,6 +123,10 @@ indent_folds :: proc(doc: ^Doc, src: string, ends: ^map[int]int) {
         ls, le        := doc_line_span(doc, src, i)
         indent, blank := line_indent(src, ls, le)
         if blank {
+            continue
+        }
+        if starts_in_span(doc, i) {
+            last_text = i
             continue
         }
         for len(stack) > 0 && indent <= stack[len(stack) - 1].indent {

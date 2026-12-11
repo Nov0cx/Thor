@@ -87,6 +87,7 @@ Heredoc_Def :: struct {
     strip:       string, // bytes, one of which after `start` allows an indented end tag
     indent:      bool,   // the end tag may always be indented
     trailing:    bool,   // code may follow the end tag on its line
+    tight:       bool,   // the tag follows `start` with no space, so `1 << 40` is an operator
     quotes:      string, // quote bytes around the tag; a quoted tag turns off interpolation
     scope:       Scope,
     interpolate: []Interpolate_Def,

@@ -311,6 +311,7 @@ read_heredoc :: proc(r: ^Lexer_Reader, e: c.int, out: rawptr) {
         quotes = get_string(L, e, "quotes"),
         indent = get_bool(L, e, "indent"),
         trailing = get_bool(L, e, "trailing"),
+        tight = get_bool(L, e, "tight"),
     }
     d.scope = read_scope(r, get_string(L, e, "scope"), "heredoc")
     d.interpolate = read_interps(r, e)

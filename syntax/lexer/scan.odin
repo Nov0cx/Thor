@@ -603,7 +603,7 @@ scan_open :: proc(sc: ^Scan, o: Opener) -> bool {
             j += 1
         }
         op_end := j
-        for j < sc.seg_end && (src[j] == ' ' || src[j] == '\t') {
+        for !rule.tight && j < sc.seg_end && (src[j] == ' ' || src[j] == '\t') {
             j += 1
         }
         quote: u8 = 0

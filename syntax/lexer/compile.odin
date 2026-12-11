@@ -84,6 +84,7 @@ Span_Rule :: struct {
     strip:     string, // owned
     indent:    bool,
     trailing:  bool,
+    tight:     bool,
     quotes:    string, // owned
 }
 
@@ -461,6 +462,7 @@ compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Er
             strip = strings.clone(h.strip),
             indent = h.indent,
             trailing = h.trailing,
+            tight = h.tight,
             scope = h.scope != .None ? h.scope : .String,
             multiline = true,
         }
