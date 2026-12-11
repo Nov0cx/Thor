@@ -1,8 +1,30 @@
 -- Ruby: keywords, constants, symbols, instance and global variables, strings
 -- with `#{ }` interpolation, here-documents, `=begin` blocks, comments,
--- indentation folds and method names at a call or a definition.
+-- indentation folds and method names at a call or a definition. A regular
+-- expression literal and a `%` literal are strings.
 
 local INTERP = { { open = "#{", close = "}" } }
+
+-- The `%` literals: `%r{…}`, `%w[…]`, `%q(…)`, `%{…}` and the rest.
+local STRINGS = {
+    { '"', escape = "\\", multiline = true, interpolate = INTERP },
+    { "'", escape = "\\", multiline = true },
+    { "`", escape = "\\", multiline = true, interpolate = INTERP },
+}
+for _, kind in ipairs({ "r", "q", "Q", "w", "W", "i", "I", "" }) do
+    local interp = (kind == "q" or kind == "w" or kind == "i") and nil or INTERP
+    for _, pair in ipairs({ { "{", "}" }, { "(", ")" }, { "[", "]" }, { "<", ">" } }) do
+        STRINGS[#STRINGS + 1] = { "%" .. kind .. pair[1], close = pair[2], escape = "\\", multiline = true, interpolate = interp }
+    end
+end
+STRINGS[#STRINGS + 1] = { "%r!", close = "!", escape = "\\", multiline = true, interpolate = INTERP }
+STRINGS[#STRINGS + 1] = { "%r|", close = "|", escape = "\\", multiline = true, interpolate = INTERP }
+
+-- A regular expression literal: a class may hold `/`, the body does not start with a space or `=`.
+local CLASS  = [=[\[(?:[^\]\\\n]|\\.)*\]]=]
+local REGEX  = [=[/(?:[^/\s=\\\[]|\\.|]=] .. CLASS .. [=[)(?:[^/\\\[\n]|\\.|]=] .. CLASS .. [=[)*/[imxounse]*]=]
+-- The tokens a regular expression literal can follow.
+local BEFORE = [=[(?:[=(,\[!&|?{};~]|=~)+\s*]=]
 
 thor.register_language {
     name       = "Ruby",
@@ -22,14 +44,9 @@ thor.register_language {
                 constant = { "true", "false", "nil", "self", "super", "__FILE__", "__LINE__", "__method__" },
             },
             numbers       = "rust",
-            strings       = {
-                { '"', escape = "\\", multiline = true, interpolate = INTERP },
-                { "'", escape = "\\", multiline = true },
-                { "`", escape = "\\", multiline = true, interpolate = INTERP },
-            },
+            strings       = STRINGS,
             heredoc       = {
-                { start = "<<~", indent = true, quotes = [['"]], interpolate = INTERP },
-                { start = "<<-", indent = true, quotes = [['"]], interpolate = INTERP },
+                { start = "<<", strip = "-~", tight = true, quotes = [['"]], interpolate = INTERP },
             },
             comments      = { line = "#" },
             operators     = {
@@ -43,8 +60,12 @@ thor.register_language {
             declares      = { def = "function", class = "type", module = "namespace" },
             line_start    = {
                 { match = [=[=begin.*]=], scope = "comment", push = "block_comment" },
+                { match = "(" .. REGEX .. ")", captures = { "string" } },
             },
             patterns      = {
+                { match = BEFORE .. "(" .. REGEX .. ")", captures = { "string" }, relex = true },
+                { match = BEFORE .. "(/)$", captures = { "string" }, relex = true, push = "regex" },
+                { match = [=[([A-Za-z_]\w*[?!]?)\s+(]=] .. REGEX .. ")", captures = { "function", "string" }, relex = true },
                 { match = "::", scope = "operator" },
                 { match = [=[:[A-Za-z_]\w*[?!=]?]=], scope = "constant" },
                 { match = [=[:"[^"]*"]=], scope = "constant" },
@@ -58,6 +79,13 @@ thor.register_language {
             block_comment = {
                 line_start = { { match = [=[=end.*]=], scope = "comment", pop = true } },
                 patterns   = { { match = ".+", scope = "comment" } },
+            },
+            -- A regular expression that goes on past its line, as `/x` ones do.
+            regex = {
+                patterns = {
+                    { match = [=[(?:[^/\\\n]|\\.)+]=], scope = "string" },
+                    { match = [=[/[imxounse]*]=], scope = "string", pop = true },
+                },
             },
         },
     },

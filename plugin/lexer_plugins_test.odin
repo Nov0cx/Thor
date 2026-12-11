@@ -287,7 +287,10 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
         {"BUILD", "cc_library(\n    name = \"x\",\n)\n", {{"cc_library", "functions"}, {"name", "variables"}, {"\"x\"", "strings"}}, {0, 2}},
         {
             ".rb",
-            "class A\n  def run?\n    s = \"hi #{x}\" # note\n    @v = :sym\n    t = <<~EOS\n      text\n    EOS\n  end\nend\n",
+            "class A\n  def run?\n    s = \"hi #{x}\" # note\n    @v = :sym\n    t = <<~EOS\n      text\n    EOS\n" +
+                "    w = %w[a (b] + [s.scan /a\\/(/, 1 << 4] if x =~ %r!(!\n" +
+                "    z = y / 2 + f(<<EOF)\nbody (\nEOF\n" +
+                "  end\nend\n",
             {
                 {"class", "keywords"},
                 {"A\n", "warning"},
@@ -299,11 +302,24 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
                 {":sym", "conflict"},
                 {"<<~", "operators"},
                 {"text", "strings"},
-                {"EOS\n  end", "tags"},
+                {"EOS\n", "tags"},
+                {"%w", "strings"},
+                {"scan", "functions"},
+                {"/a\\/", "strings"},
+                {"if", "keywords"},
+                {"%r!", "strings"},
+                {"<< 4", "operators"},
+                {"4]", "numbers"},
+                {"y / 2", ""},
+                {"/ 2", "operators"},
+                {"<<EOF", "operators"},
+                {"body", "strings"},
+                {"EOF\n  end", "tags"},
             },
-            {0, 7},
+            {1, 10},
         },
         {".rb", "=begin\ndocs\n=end\nx = 1\n", {{"=begin", "comments"}, {"docs", "comments"}, {"=end", "comments"}, {"1", "numbers"}}, {-1, -1}},
+        {".rb", "R = /\n  (a # b\n/x\nf(1)\n", {{"/\n", "strings"}, {"(a # b", "strings"}, {"/x", "strings"}, {"f(", "functions"}, {"1)", "numbers"}}, {-1, -1}},
         {
             ".lua",
             "--[[ long\ncomment ]]\nlocal s = [==[raw]==]\nif s then\n    print(s)\nend\n",
