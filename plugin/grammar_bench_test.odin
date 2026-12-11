@@ -27,10 +27,10 @@ BUDGET_SEAM_WINDOW_MS :: 2.0
 @(private = "file")
 SEAM_BENCH_RUNS :: 5
 
-// One block of Seam source in the shape of a compiler module: declarations, casts, calls, type names in use.
+// One block of Seam source in the shape of a compiler module: declarations, casts, calls, type names in use. Each `<N>` takes the index of the block.
 @(private = "file")
-SEAM_BENCH_BLOCK :: `// Checks one expression of kind %d (see Checker).
-checkExpr%d :: (c: *Checker, n: *Ast.Node, expected: *Types.Type) -> Operand, bool {
+SEAM_BENCH_BLOCK :: `// Checks one expression of kind <N> (see Checker).
+checkExpr<N> :: (c: *Checker, n: *Ast.Node, expected: *Types.Type) -> Operand, bool {
     if n == null || c.Yielded  return invalidOp(), false;
     cached, hasCached := HM.get(c.ArgCache, n);
     if hasCached  return cached, true;
@@ -40,17 +40,17 @@ checkExpr%d :: (c: *Checker, n: *Ast.Node, expected: *Types.Type) -> Operand, bo
         case .Call;     return checkCall(c, cast(*Ast.Call) n, expected), true;
         case .Cast;     return checkCast(c, cast(*Ast.Cast) n), true;
         case;
-            checkError(c, n.Span, "unsupported expression '%%' at %%\n", n.Kind, %d);
+            checkError(c, n.Span, "unsupported expression '%' at %\n", n.Kind, <N>);
     }
     items: [..] Item;
     slots: [4]Slot;
     table: HashMap(Key, $V);
-    for item, i: items { y := Box.{ v = 0x%x, w = 1.5e3 }; z := Cell.[]; }
+    for item, i: items { y := Box.{ v = 0x<N>, w = 1.5e3 }; z := Cell.[]; }
     s := #string END
-    raw text %d
+    raw text <N>
     END;
     @note
-    return .{ Mode = .Const, Type = Types.tUntypedInt, Value = Types.constInt(%d) }, true;
+    return .{ Mode = .Const, Type = Types.tUntypedInt, Value = Types.constInt(<N>) }, true;
 }
 
 `
@@ -59,7 +59,8 @@ checkExpr%d :: (c: *Checker, n: *Ast.Node, expected: *Types.Type) -> Operand, bo
 seam_bench_text :: proc(size: int) -> string {
     b := strings.builder_make()
     for i := 0; strings.builder_len(b) < size; i += 1 {
-        fmt.sbprintf(&b, SEAM_BENCH_BLOCK, i, i, i, i, i, i)
+        block, _ := strings.replace_all(SEAM_BENCH_BLOCK, "<N>", fmt.tprint(i), context.temp_allocator)
+        strings.write_string(&b, block)
     }
     return strings.to_string(b)
 }
