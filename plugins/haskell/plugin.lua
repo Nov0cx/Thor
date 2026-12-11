@@ -12,6 +12,7 @@ thor.register_language {
                 "hiding", "if", "import", "in", "infix", "infixl", "infixr", "instance", "let", "mdo",
                 "module", "newtype", "of", "proc", "qualified", "rec", "then", "type", "where",
             },
+            constant = { "True", "False" },
         },
         numbers    = { hex = true, bin = true, oct = true, float = true, exponent = true, separator = "_" },
         strings    = { { '"', escape = "\\" } },

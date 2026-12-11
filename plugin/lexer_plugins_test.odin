@@ -397,7 +397,7 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
         {".tsx", "const App = () => <Main title=\"x\" />;\n", {{"App", "functions"}, {"Main", "tags"}, {"\"x\"", "strings"}}, {-1, -1}},
         {
             ".hs",
-            "{-# LANGUAGE GADTs #-}\nmodule Main where\nmain :: IO ()\nmain = putStrLn \"hi\" -- note\n{- block {- nested -} -}\nc = 'x'\n",
+            "{-# LANGUAGE GADTs #-}\nmodule Main where\nmain :: IO ()\nmain = putStrLn \"hi\" -- note\nok = True || Data.Map.null m\n{- block {- nested -} -}\nc = 'x'\n",
             {
                 {"{-#", "conflict"},
                 {"module", "keywords"},
@@ -405,6 +405,8 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
                 {"main ::", "functions"},
                 {"IO", "warning"},
                 {"\"hi\"", "strings"},
+                {"True", "conflict"},
+                {"Data.Map", "warning"},
                 {"-- note", "comments"},
                 {"{- block", "comments"},
                 {"nested -} -}", "comments"},
