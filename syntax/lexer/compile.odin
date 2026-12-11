@@ -70,10 +70,11 @@ Span_Kind :: enum u8 {
 @(private)
 Span_Rule :: struct {
     kind:      Span_Kind,
-    open:      string, // owned; the raw start or the heredoc start
-    close:     string, // owned
-    escape:    string, // owned
-    skip:      u8,     // 0 for none
+    open:      string,   // owned; the raw start or the heredoc start
+    close:     string,   // owned
+    escape:    string,   // owned
+    escapes:   []string, // owned
+    skip:      u8,       // 0 for none
     multiline: bool,
     nested:    bool,
     scope:     Scope,
@@ -424,6 +425,7 @@ compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Er
             open = strings.clone(s.open),
             close = strings.clone(s.close != "" ? s.close : s.open),
             escape = strings.clone(s.escape),
+            escapes = clone_strings(s.escapes),
             skip = len(s.skip) == 1 ? s.skip[0] : 0,
             multiline = s.multiline,
             scope = s.scope != .None ? s.scope : .String,
@@ -679,6 +681,10 @@ span_rule_destroy :: proc(r: ^Span_Rule) {
     delete(r.open)
     delete(r.close)
     delete(r.escape)
+    for e in r.escapes {
+        delete(e)
+    }
+    delete(r.escapes)
     delete(r.interps)
     delete(r.mid)
     delete(r.close_end)
@@ -762,6 +768,18 @@ pattern_rule_destroy :: proc(r: ^Pattern_Rule) {
     if r.has_regex {
         regex.destroy_regex(r.regex)
     }
+}
+
+@(private)
+clone_strings :: proc(list: []string) -> []string {
+    if len(list) == 0 {
+        return nil
+    }
+    out := make([]string, len(list))
+    for s, i in list {
+        out[i] = strings.clone(s)
+    }
+    return out
 }
 
 // The id of a state stack, made when new.

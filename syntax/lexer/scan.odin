@@ -419,6 +419,8 @@ scan_span :: proc(sc: ^Scan, k: int) {
         esc_first: u8 = rule.skip
         if rule.escape != "" {
             esc_first = rule.escape[0]
+        } else if len(rule.escapes) > 0 && rule.escapes[0] != "" {
+            esc_first = rule.escapes[0][0]
         }
         i := sc.pos
         for i < sc.seg_end {
@@ -434,6 +436,13 @@ scan_span :: proc(sc: ^Scan, k: int) {
                     _, size := utf8.decode_rune(src[i:sc.seg_end])
                     i += max(size, 1)
                 }
+                continue
+            }
+            if n := fixed_escape(rule, rest); n > 0 {
+                emit(sc, sc.piece, j, rule.scope)
+                emit(sc, j, j + n, .Escape)
+                sc.piece = j + n
+                i = j + n
                 continue
             }
             if rule.escape != "" && strings.has_prefix(rest, rule.escape) {
@@ -872,6 +881,17 @@ try_open :: proc(sc: ^Scan, st: ^State, b: u8, min_len: int) -> bool {
     return false
 }
 
+// The length of the `escapes` sequence at the start of rest, 0 for none.
+@(private)
+fixed_escape :: proc(rule: ^Span_Rule, rest: string) -> int {
+    for e in rule.escapes {
+        if e != "" && strings.has_prefix(rest, e) {
+            return len(e)
+        }
+    }
+    return 0
+}
+
 // Emits a string that opens and closes inside a relex gap as one token.
 @(private)
 gap_string :: proc(sc: ^Scan, st: ^State, b: u8) -> bool {
@@ -887,6 +907,10 @@ gap_string :: proc(sc: ^Scan, st: ^State, b: u8) -> bool {
         i := sc.pos + len(rule.open)
         for i < sc.seg_end {
             rest := src[i:sc.seg_end]
+            if n := fixed_escape(rule, rest); n > 0 {
+                i += n
+                continue
+            }
             if rule.escape != "" && strings.has_prefix(rest, rule.escape) {
                 i += len(rule.escape) + (len(rule.escape) == 1 ? 1 : 0)
                 continue

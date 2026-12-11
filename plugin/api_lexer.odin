@@ -272,6 +272,7 @@ read_string_def :: proc(r: ^Lexer_Reader, e: c.int, out: rawptr) {
         close = get_string(L, e, "close"),
         escape = get_string(L, e, "escape"),
         skip = get_string(L, e, "skip"),
+        escapes = field_strings(r, e, "escapes"),
         multiline = get_bool(L, e, "multiline"),
     }
     if s.open == "" {

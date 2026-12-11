@@ -62,9 +62,10 @@ Interpolate_Def :: struct {
 
 String_Def :: struct {
     open:        string,
-    close:       string, // defaults to `open`
-    escape:      string, // one byte escapes the next character; a longer escape stands alone
-    skip:        string, // one byte that keeps the next character in the string, with no escape token
+    close:       string,   // defaults to `open`
+    escape:      string,   // one byte escapes the next character; a longer escape stands alone
+    skip:        string,   // one byte that keeps the next character in the string, with no escape token
+    escapes:     []string, // sequences that stand alone, checked before `close`; they share their first byte: Nix `''$`
     multiline:   bool,
     scope:       Scope, // defaults to .String
     interpolate: []Interpolate_Def,
