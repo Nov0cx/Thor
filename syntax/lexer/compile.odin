@@ -128,6 +128,8 @@ Pattern_Rule :: struct {
     hook:        int,
     regex:       regex.Regular_Expression,
     has_regex:   bool,
+    cap_nfa:     Dfa, // the capture automaton; nodes only
+    cap_start:   i32, // -1 when the regex VM finds the captures
     lookahead:   bool,
     relex:       bool,
     not_keyword: int,
@@ -618,6 +620,11 @@ pattern_rule :: proc(g: ^Grammar, state: string, p: Pattern_Def) -> (rule: Patte
         }
         rule.regex = re
         rule.has_regex = true
+        rule.cap_start = -1
+        if d, s, ok := capture_nfa(p.match); ok {
+            rule.cap_nfa = d
+            rule.cap_start = s
+        }
         rule.captures = slice.clone(p.captures)
     }
     return rule, nil
@@ -768,6 +775,8 @@ pattern_rule_destroy :: proc(r: ^Pattern_Rule) {
     if r.has_regex {
         regex.destroy_regex(r.regex)
     }
+    delete(r.cap_nfa.nodes)
+    delete(r.cap_nfa.class_sets)
 }
 
 @(private)

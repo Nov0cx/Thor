@@ -736,6 +736,32 @@ rule_captures :: proc(g: ^Grammar, rule: ^Pattern_Rule, text: string) -> (e: Cap
             return hit
         }
     }
+    if rule.cap_start >= 0 {
+        e = nfa_captures(&rule.cap_nfa, rule.cap_start, text)
+    }
+    if !e.matched {
+        e = vm_captures(rule, text)
+    }
+    if key == "" {
+        return
+    }
+    sync.mutex_lock(&g.cap_mutex)
+    defer sync.mutex_unlock(&g.cap_mutex)
+    if len(g.cap_cache) >= MAX_CACHED_CAPTURES {
+        for k in g.cap_cache {
+            delete(k, g.allocator)
+        }
+        clear(&g.cap_cache)
+    }
+    if key not_in g.cap_cache {
+        g.cap_cache[strings.clone(key, g.allocator)] = e
+    }
+    return
+}
+
+// The captures from the regex VM, for a pattern the capture automaton cannot run.
+@(private)
+vm_captures :: proc(rule: ^Pattern_Rule, text: string) -> (e: Capture_Entry) {
     for &p in e.pos {
         p = {-1, -1}
     }
@@ -757,20 +783,6 @@ rule_captures :: proc(g: ^Grammar, rule: ^Pattern_Rule, text: string) -> (e: Cap
                 e.pos[i] = {i32(a), i32(b)}
             }
         }
-    }
-    if key == "" {
-        return
-    }
-    sync.mutex_lock(&g.cap_mutex)
-    defer sync.mutex_unlock(&g.cap_mutex)
-    if len(g.cap_cache) >= MAX_CACHED_CAPTURES {
-        for k in g.cap_cache {
-            delete(k, g.allocator)
-        }
-        clear(&g.cap_cache)
-    }
-    if key not_in g.cap_cache {
-        g.cap_cache[strings.clone(key, g.allocator)] = e
     }
     return
 }

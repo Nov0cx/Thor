@@ -14,12 +14,17 @@ NFA_MAX :: 1 << 16
 REPEAT_MAX :: 256
 // Cached DFA states of one automaton; past the cap the cache is cleared.
 DFA_MAX_STATES :: 2048
+// The most (node, position) cells a capture search marks; past it the regex VM runs.
+@(private)
+CAPTURE_CELLS_MAX :: 1 << 20
 
 @(private)
 Nfa_Op :: enum u8 {
     Range,
     Split,
     Match,
+    Save, // capture slot `lo`; only in a capture automaton
+    Set,  // a byte in class_sets[rule], or with `lo` = 1 any non-ASCII character; only in a capture automaton
 }
 
 @(private)
@@ -65,7 +70,11 @@ Dfa :: struct {
     states:      [dynamic]Dfa_State,
     trans:       [dynamic]i32, // 256 per state; -1 unknown, -2 dead
     start_cache: [4]i32,
-    generation:  u32, // bumped when the cache is cleared
+    generation:  u32,  // bumped when the cache is cleared
+    saves:       bool, // a capture automaton: groups compile to Save nodes, classes to Set nodes
+    class_sets:  [dynamic][4]u64,
+    stamp:       [dynamic]u32, // per node: the closure that last reached it
+    stamp_gen:   u32,
 }
 
 Pattern_Error :: struct {
@@ -92,6 +101,7 @@ dfa_destroy :: proc(d: ^Dfa) {
     delete(d.sets)
     delete(d.states)
     delete(d.trans)
+    delete(d.stamp)
 }
 
 @(private)
@@ -104,6 +114,133 @@ dfa_clear_cache :: proc(d: ^Dfa) {
     clear(&d.trans)
     d.start_cache = {-1, -1, -1, -1}
     d.generation += 1
+}
+
+// A capture automaton for one pattern: its groups save their bounds. False when the DFA cannot run the pattern.
+@(private)
+capture_nfa :: proc(pattern: string) -> (d: Dfa, start: i32, ok: bool) {
+    arena: virtual.Arena
+    if virtual.arena_init_growing(&arena) != nil {
+        return {}, -1, false
+    }
+    defer virtual.arena_destroy(&arena)
+    outer := context.allocator
+    body: rx.Node
+    {
+        context.allocator = virtual.arena_allocator(&arena)
+        tree, perr := rx.parse(escape_hashes(pattern, context.temp_allocator), {})
+        if perr != nil {
+            return {}, -1, false
+        }
+        body, _, _ = strip_asserts(tree)
+    }
+    context.allocator = outer
+    d.saves = true
+    d.nodes = make([dynamic]Nfa_Node)
+    match  := nfa_add(&d, Nfa_Node{op = .Match})
+    s, err := nfa_compile(&d, body, match, pattern)
+    if err != nil {
+        if e, has := err.?; has {
+            delete(e.message)
+        }
+        delete(d.nodes)
+        delete(d.class_sets)
+        return {}, -1, false
+    }
+    return d, s, true
+}
+
+@(private)
+Backtrack :: struct {
+    node:    i32,
+    pos:     i32,
+    restore: i32, // slot to restore, -1 for a branch to try
+}
+
+// The captures of the path the regex VM prefers that matches all of text, or matched = false.
+// A visited bit per (node, position) keeps it linear in nodes times text length.
+@(private)
+nfa_captures :: proc(d: ^Dfa, start: i32, text: string) -> (e: Capture_Entry) {
+    for &p in e.pos {
+        p = {-1, -1}
+    }
+    n     := len(d.nodes)
+    cells := n * (len(text) + 1)
+    if start < 0 || cells > CAPTURE_CELLS_MAX {
+        return
+    }
+    vbuf: [64]u64
+    visited := vbuf[:]
+    if (cells + 63) / 64 > len(vbuf) {
+        visited = make([]u64, (cells + 63) / 64, context.temp_allocator)
+    } else {
+        visited = vbuf[:(cells + 63) / 64]
+    }
+    stack := make([dynamic]Backtrack, 0, 64, context.temp_allocator)
+    slots: [2 * MAX_CAPTURES]i32
+    for &s in slots {
+        s = -1
+    }
+    append(&stack, Backtrack{start, 0, -1})
+    for len(stack) > 0 {
+        b := pop(&stack)
+        if b.restore >= 0 {
+            slots[b.restore] = b.pos
+            continue
+        }
+        node, pos := b.node, b.pos
+        for node >= 0 {
+            bit := int(node) * (len(text) + 1) + int(pos)
+            if visited[bit / 64] & (1 << uint(bit % 64)) != 0 {
+                break
+            }
+            visited[bit / 64] |= 1 << uint(bit % 64)
+            nd := &d.nodes[node]
+            switch nd.op {
+            case .Range:
+                if int(pos) < len(text) && text[pos] >= nd.lo && text[pos] <= nd.hi {
+                    node, pos = nd.out, pos + 1
+                } else {
+                    node = -1
+                }
+            case .Set:
+                if int(pos) >= len(text) {
+                    node = -1
+                } else if c := text[pos]; c < 0x80 {
+                    if d.class_sets[nd.rule][c / 64] & (1 << uint(c % 64)) != 0 {
+                        node, pos = nd.out, pos + 1
+                    } else {
+                        node = -1
+                    }
+                } else if nd.lo == 1 {
+                    _, size := utf8.decode_rune(text[pos:])
+                    node, pos = nd.out, pos + i32(max(size, 1))
+                } else {
+                    node = -1
+                }
+            case .Split:
+                append(&stack, Backtrack{nd.out2, pos, -1})
+                node = nd.out
+            case .Save:
+                append(&stack, Backtrack{-1, slots[nd.lo], i32(nd.lo)})
+                slots[nd.lo] = pos
+                node = nd.out
+            case .Match:
+                if int(pos) == len(text) {
+                    e.matched = true
+                    for i in 0 ..< MAX_CAPTURES {
+                        a, z := slots[2 * i], slots[2 * i + 1]
+                        if a >= 0 && z >= a {
+                            e.pos[i] = {a, z}
+                        }
+                    }
+                    return
+                }
+                node = -1
+            }
+        }
+    }
+    return
 }
 
 // Adds one pattern as rule `rule`. A feature the DFA cannot run is an error with its offset.
@@ -259,6 +396,16 @@ nfa_rune :: proc(d: ^Dfa, r: rune, next: i32) -> i32 {
 
 @(private)
 nfa_class :: proc(d: ^Dfa, ascii: ^[128]bool, non_ascii_any: bool, exact: []rune, next: i32) -> i32 {
+    if d.saves && len(exact) == 0 {
+        set: [4]u64
+        for b in 0 ..< 128 {
+            if ascii[b] {
+                set[b / 64] |= 1 << uint(b % 64)
+            }
+        }
+        append(&d.class_sets, set)
+        return nfa_add(d, Nfa_Node{op = .Set, lo = non_ascii_any ? 1 : 0, out = next, rule = i32(len(d.class_sets) - 1)})
+    }
     alts := make([dynamic]i32, context.temp_allocator)
     i    := 0
     for i < 128 {
@@ -375,6 +522,12 @@ nfa_compile :: proc(d: ^Dfa, node: rx.Node, next: i32, pattern: string) -> (star
         }
         return tail, nil
     case ^rx.Node_Group:
+        if d.saves && n.capture && n.capture_id >= 1 && n.capture_id <= MAX_CAPTURES {
+            slot  := u8(2 * (n.capture_id - 1))
+            close := nfa_add(d, Nfa_Node{op = .Save, lo = slot + 1, out = next})
+            inner := nfa_compile(d, n.inner, close, pattern) or_return
+            return nfa_add(d, Nfa_Node{op = .Save, lo = slot, out = inner}), nil
+        }
         return nfa_compile(d, n.inner, next, pattern)
     case ^rx.Node_Anchor:
         return -1, Pattern_Error{fmt.aprintf("pattern %q: an anchor is allowed only at the start or the end", pattern), 0}
@@ -407,6 +560,14 @@ nfa_first_bytes :: proc(d: ^Dfa, start: i32, first: ^[256]bool) {
             }
         case .Split:
             append(&stack, n.out, n.out2)
+        case .Save:
+            append(&stack, n.out)
+        case .Set:
+            for b in 0 ..< 256 {
+                if (b >= 0x80 && n.lo == 1) || (b < 0x80 && d.class_sets[n.rule][b / 64] & (1 << uint(b % 64)) != 0) {
+                    first[b] = true
+                }
+            }
         case .Match:
         }
     }
@@ -414,17 +575,25 @@ nfa_first_bytes :: proc(d: ^Dfa, start: i32, first: ^[256]bool) {
 
 @(private)
 closure :: proc(d: ^Dfa, seeds: []i32, out: ^[dynamic]i32) {
-    stack := make([dynamic]i32, 0, len(seeds), context.temp_allocator)
-    seen  := make(map[i32]bool, context.temp_allocator)
+    stack := make([dynamic]i32, 0, len(seeds) + 16, context.temp_allocator)
+    if len(d.stamp) < len(d.nodes) {
+        resize(&d.stamp, len(d.nodes))
+    }
+    d.stamp_gen += 1
+    if d.stamp_gen == 0 {
+        slice.zero(d.stamp[:])
+        d.stamp_gen = 1
+    }
+    gen := d.stamp_gen
     for i := len(seeds) - 1; i >= 0; i -= 1 {
         append(&stack, seeds[i])
     }
     for len(stack) > 0 {
         i := pop(&stack)
-        if i < 0 || i in seen {
+        if i < 0 || d.stamp[i] == gen {
             continue
         }
-        seen[i] = true
+        d.stamp[i] = gen
         n := d.nodes[i]
         if n.op == .Split {
             append(&stack, n.out2, n.out)
