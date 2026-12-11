@@ -362,9 +362,18 @@ TYPE_VALUES :: odinsyntax.Kind_Set{
 // The scope of the identifier node at `index` among the children of `parent`.
 @(private)
 odin_ident_scope :: proc(w: ^Odin_Walk, parent: ^odinsyntax.Syntax_Node, index: int, text: string) -> string {
+    scope := odin_ident_scope_in(w, parent, index, text)
+    if scope == "type" && slice.contains(ODIN_BUILTIN_TYPES, text) {
+        return "type.builtin"
+    }
+    return scope
+}
+
+@(private)
+odin_ident_scope_in :: proc(w: ^Odin_Walk, parent: ^odinsyntax.Syntax_Node, index: int, text: string) -> string {
     switch text {
     case "nil", "true", "false":
-        return "constant"
+        return "constant.builtin"
     }
     p := parent.green
     #partial switch p.kind {
@@ -437,7 +446,7 @@ odin_ident_scope :: proc(w: ^Odin_Walk, parent: ^odinsyntax.Syntax_Node, index: 
         }
     }
     if slice.contains(ODIN_BUILTIN_TYPES, text) {
-        return "type"
+        return "type.builtin"
     }
     return ""
 }
@@ -504,7 +513,7 @@ odin_token_scope :: proc(kind: odinsyntax.Token_Kind) -> string {
     case .File_Tag:
         return "preproc"
     case .Context:
-        return "constant"
+        return "constant.builtin"
     case .Error:
         return "invalid"
     case .Open_Paren, .Close_Paren, .Open_Bracket, .Close_Bracket, .Open_Brace, .Close_Brace, .Colon, .Semicolon, .Period, .Comma:
@@ -573,7 +582,7 @@ odin_walk :: proc(w: ^Odin_Walk, node: ^odinsyntax.Syntax_Node) {
                 text  := w.text[start:end]
                 scope := odin_ident_scope(w, node, index, text)
                 if scope == "" && slice.contains(ODIN_BUILTIN_TYPES, text) {
-                    scope = "type"
+                    scope = "type.builtin"
                 }
                 odin_emit(w, start, end, scope)
                 continue
@@ -758,7 +767,7 @@ odin_leaves :: proc(n: ^odinsyntax.Green_Node, offset: u32, spans: []Span, si: ^
         pos := start
         for si^ < len(spans) && spans[si^].start < end {
             sp       := spans[si^]
-            scope, _ := lexer.scope_from_name(sp.capture)
+            scope, _ := lexer.scope_from_name(capture_head(sp.capture))
             pos = min(sp.end, end)
             append(out, lexer.Doc_Token{start = max(sp.start, start), end = pos, scope = scope, flags = flags})
             if sp.end > end {

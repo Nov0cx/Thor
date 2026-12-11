@@ -860,17 +860,18 @@ Preview_Token :: struct {
 // The sample code of the preview, one token list per line.
 @(private = "file")
 PREVIEW_CODE := [?][]Preview_Token{
+    {{"#+build windows", "preprocessor"}},
     {{"// Greets each user in turn.", "comments"}},
     {{"@(private)", "attributes"}},
     {
         {"greet", "functions"},
         {" :: ", "operators"},
         {"proc", "keywords"},
-        {"(", "operators"},
+        {"(", "punctuation"},
         {"name", "parameters"},
-        {": ", "operators"},
-        {"string", "tags"},
-        {") {", "operators"},
+        {": ", "punctuation"},
+        {"string", "types"},
+        {") {", "punctuation"},
     },
     {
         {"    ", "text"},
@@ -881,28 +882,31 @@ PREVIEW_CODE := [?][]Preview_Token{
         {"0", "numbers"},
         {" ..< ", "operators"},
         {"3", "numbers"},
-        {" {", "operators"},
+        {" {", "punctuation"},
     },
     {
         {"        ", "text"},
-        {"fmt", "variables"},
-        {".", "operators"},
+        {"fmt", "namespaces"},
+        {".", "punctuation"},
         {"println", "functions"},
-        {"(", "operators"},
-        {"\"Hello,\"", "strings"},
-        {", ", "operators"},
+        {"(", "punctuation"},
+        {"\"Hello,", "strings"},
+        {"\\t", "escapes"},
+        {"\"", "strings"},
+        {", ", "punctuation"},
         {"name", "parameters"},
-        {")", "operators"},
+        {")", "punctuation"},
     },
-    {{"    }", "operators"}},
-    {{"}", "operators"}},
+    {{"    }", "punctuation"}},
+    {{"    ", "text"}, {"state", "variables"}, {".", "punctuation"}, {"done", "properties"}, {" = ", "operators"}, {"true", "constants"}},
+    {{"}", "punctuation"}},
 }
 
 // The line the preview marks as the current line, and the one with a selection.
 @(private = "file")
-PREVIEW_CURRENT_LINE :: 3
+PREVIEW_CURRENT_LINE :: 4
 @(private = "file")
-PREVIEW_SELECTED_LINE :: 4
+PREVIEW_SELECTED_LINE :: 5
 
 // A small mock of the editor drawn in `p`. Each part names its role, and a
 // click on it selects that role's row.

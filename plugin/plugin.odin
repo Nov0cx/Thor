@@ -1456,10 +1456,11 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
     return 0
 }
 
-// True for a key a Lexer or Odin language may color: a scope, or a capture only the analyzers' semantic tokens use.
+// True for a key a Lexer or Odin language may color: a scope, a scope with a detail ("type.builtin"),
+// or a capture only the analyzers' semantic tokens use.
 @(private)
 scope_color_key :: proc(key: string) -> bool {
-    if _, ok := lexer.scope_from_name(key); ok {
+    if _, ok := lexer.scope_from_name(syntax.capture_head(key)); ok {
         return true
     }
     switch key {

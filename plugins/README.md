@@ -336,22 +336,31 @@ cannot describe. `pos` is the 1-based start in `line`, and the hook returns the
 runs over the budget or names an unknown scope is turned off, and a grammar
 with a hook is always lexed on the main thread.
 
-Scopes and their default roles:
+Scopes and their default roles. Each role is a color of the theme, so a user
+changes how a scope looks in the theme window (or the theme file), and a
+plugin moves a scope to another role with `colors`:
 
 | Scope | Role | Scope | Role |
 | --- | --- | --- | --- |
 | `comment`, `doc` | `comments` | `operator` | `operators` |
-| `keyword`, `heading` | `keywords` | `punctuation` | `foreground` |
-| `type` | `warning` | `variable`, `property` | `variables` |
-| `function` | `functions` | `parameter` | `parameters` |
-| `string`, `character` | `strings` | `attribute` | `attributes` |
-| `escape`, `constant`, `preproc` | `conflict` | `namespace` | `accent_secondary` |
-| `number` | `numbers` | `tag` | `tags` |
-| `link` | `links` | `invalid` | `error` |
+| `keyword`, `heading` | `keywords` | `punctuation` | `punctuation` |
+| `type` | `types` | `variable` | `variables` |
+| `function` | `functions` | `property` | `properties` |
+| `string`, `character` | `strings` | `parameter` | `parameters` |
+| `escape` | `escapes` | `attribute` | `attributes` |
+| `constant` | `constants` | `namespace` | `namespaces` |
+| `preproc` | `preprocessor` | `tag` | `tags` |
+| `number` | `numbers` | `link` | `links` |
+| `invalid` | `error` | | |
 
 `thor.scope` holds the same names (`thor.scope.keyword == "keyword"`).
-`colors` on a native language takes these scopes, plus `unresolved`,
-`inactive` and `deprecated` for the analyzer's semantic tokens.
+`colors` on a native language takes these scopes, a scope with a detail after a
+dot (`["type.builtin"]`; without its own entry it takes the scope's role), and
+`unresolved`, `inactive`, `deprecated` and `field` for the analyzer's semantic
+tokens. The Odin engine gives `type.builtin` (`int`, `string`, …) and
+`constant.builtin` (`nil`, `true`, `false`, `context`), and the analyzer
+`type.distinct` and `variable.mutable`; `plugins/odin/plugin.lua` lists every
+key it colors.
 
 `thor.theme` holds one entry per color of the theme, and a span, a panel node or
 a canvas call takes any of them. A role the theme does not know draws in
@@ -362,7 +371,7 @@ a canvas call takes any of them. A role the theme does not know draws in
 | Surfaces | `background`, `second_background`, `contrast`, `buttons`, `active`, `highlight`, `border`, `notifications`, `tree`, `selection_background`, `accent`, `accent_secondary` |
 | Text | `text`, `primary_text`, `foreground`, `muted`, `disabled`, `selection_foreground`, `excluded_files`, `links` |
 | Status | `success`, `warning`, `info`, `danger`, `error`, `conflict`, `submodule` |
-| Syntax | `comments`, `keywords`, `functions`, `strings`, `numbers`, `operators`, `variables`, `parameters`, `attributes`, `tags` |
+| Syntax | `comments`, `keywords`, `functions`, `strings`, `numbers`, `operators`, `variables`, `parameters`, `attributes`, `tags`, `types`, `constants`, `escapes`, `preprocessor`, `namespaces`, `properties`, `punctuation` |
 
 A `highlight` function is given the whole buffer. Add `line_based = true` when it
 reads each line on its own, and it is given only the lines the pane shows, which

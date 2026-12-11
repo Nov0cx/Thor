@@ -71,7 +71,7 @@ local function lex(src)
                 else
                     s, e = line:find("^[%a][%w_]*", p)
                     if s then
-                        if BOOLEANS[line:sub(s, e)] then push(base + s - 1, base + e, t.conflict) end
+                        if BOOLEANS[line:sub(s, e)] then push(base + s - 1, base + e, t.constants) end
                         p = e + 1
                     else
                         p = p + 1

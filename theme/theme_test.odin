@@ -45,7 +45,7 @@ test_parse_hex_color :: proc(t: ^testing.T) {
 @(test)
 test_theme_color_table_covers_every_field :: proc(t: ^testing.T) {
     theme := mjolnir()
-    testing.expect(t, len(COLORS) == 37, "every color role is in the table")
+    testing.expect(t, len(COLORS) == 44, "every color role is in the table")
 
     for _, i in COLORS {
         color_at(&theme, i)^ = ui.Color{u8(i), u8(i), u8(i), u8(i)}
@@ -130,7 +130,7 @@ test_role_color_covers_every_color :: proc(t: ^testing.T) {
         color_at(&th, i)^ = want
         testing.expect_value(t, role_color(th, entry.role), want)
     }
-    testing.expect_value(t, len(seen), 37)
+    testing.expect_value(t, len(seen), 44)
     testing.expect_value(t, role_color(th, "no such role"), th.foreground)
 }
 
@@ -171,4 +171,23 @@ test_theme_accepts_display_keys :: proc(t: ^testing.T) {
     again, again_ok := load(path)
     defer destroy(&again)
     testing.expect(t, again_ok && again.name == loaded.name, "the name round-trips")
+}
+
+// A theme file written before the scope roles takes each from the role it replaced; a named role keeps its own color.
+@(test)
+test_theme_legacy_syntax_roles :: proc(t: ^testing.T) {
+    path := "bin/test/theme-legacy.lua"
+    defer os.remove(path)
+    text := "return { name = 'Old', colors = { warning = \"#112233\", conflict = \"#445566\", variables = \"#778899\", escapes = \"#AABBCC\" } }"
+    testing.expect(t, os.write_entire_file(path, transmute([]u8)text) == nil)
+
+    loaded, ok := load(path)
+    defer destroy(&loaded)
+    testing.expect(t, ok, "the theme loads")
+    testing.expect_value(t, loaded.types_color, ui.Color{0x11, 0x22, 0x33, 0xFF})
+    testing.expect_value(t, loaded.constants_color, ui.Color{0x44, 0x55, 0x66, 0xFF})
+    testing.expect_value(t, loaded.preprocessor_color, ui.Color{0x44, 0x55, 0x66, 0xFF})
+    testing.expect_value(t, loaded.escapes_color, ui.Color{0xAA, 0xBB, 0xCC, 0xFF})
+    testing.expect_value(t, loaded.properties_color, ui.Color{0x77, 0x88, 0x99, 0xFF})
+    testing.expect_value(t, loaded.namespaces_color, mjolnir().namespaces_color)
 }

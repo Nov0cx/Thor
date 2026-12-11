@@ -49,6 +49,13 @@ Theme :: struct {
     attributes_color:       ui.Color,
     numbers_color:          ui.Color,
     parameters_color:       ui.Color,
+    types_color:            ui.Color,
+    constants_color:        ui.Color,
+    escapes_color:          ui.Color,
+    preprocessor_color:     ui.Color,
+    namespaces_color:       ui.Color,
+    properties_color:       ui.Color,
+    punctuation_color:      ui.Color,
 }
 
 // Which part of the UI a color role belongs to. Orders COLORS and names the
@@ -118,7 +125,26 @@ COLORS := [?]Color_Entry{
     {"Variables Color", offset_of(Theme, variables_color), .Syntax, "variables", "Variables and fields."},
     {"Parameters Color", offset_of(Theme, parameters_color), .Syntax, "parameters", "Parameters of a procedure."},
     {"Attributes Color", offset_of(Theme, attributes_color), .Syntax, "attributes", "Attributes, directives and annotations."},
-    {"Tags Color", offset_of(Theme, tags_color), .Syntax, "tags", "Types, and tags in markup."},
+    {"Tags Color", offset_of(Theme, tags_color), .Syntax, "tags", "Tags in markup."},
+    {"Types Color", offset_of(Theme, types_color), .Syntax, "types", "Names of types."},
+    {"Constants Color", offset_of(Theme, constants_color), .Syntax, "constants", "Constants such as true, nil and enum values."},
+    {"Escapes Color", offset_of(Theme, escapes_color), .Syntax, "escapes", "Escape sequences in strings."},
+    {"Preprocessor Color", offset_of(Theme, preprocessor_color), .Syntax, "preprocessor", "Preprocessor lines and compiler directives."},
+    {"Namespaces Color", offset_of(Theme, namespaces_color), .Syntax, "namespaces", "Names of packages, modules and namespaces."},
+    {"Properties Color", offset_of(Theme, properties_color), .Syntax, "properties", "Fields and properties."},
+    {"Punctuation Color", offset_of(Theme, punctuation_color), .Syntax, "punctuation", "Brackets, commas and semicolons."},
+}
+
+// The role a theme file that does not name a newer syntax role takes it from,
+// so a theme written before the role existed keeps its colors.
+LEGACY_ROLES := [?][2]string{
+    {"types", "warning"},
+    {"constants", "conflict"},
+    {"escapes", "conflict"},
+    {"preprocessor", "conflict"},
+    {"namespaces", "accent_secondary"},
+    {"properties", "variables"},
+    {"punctuation", "foreground"},
 }
 
 // The built-in fallback theme: used as the base every loaded theme overlays, and
@@ -164,13 +190,21 @@ mjolnir :: proc() -> Theme {
         attributes_color = ui.Color{0xFF, 0xCA, 0x28, 0xFF},
         numbers_color = ui.Color{0xFF, 0x8C, 0x66, 0xFF},
         parameters_color = ui.Color{0xFF, 0x8C, 0x66, 0xFF},
+        types_color = ui.Color{0xFF, 0xCA, 0x28, 0xFF},
+        constants_color = ui.Color{0xFF, 0x8C, 0x66, 0xFF},
+        escapes_color = ui.Color{0xFF, 0x8C, 0x66, 0xFF},
+        preprocessor_color = ui.Color{0xFF, 0x8C, 0x66, 0xFF},
+        namespaces_color = ui.Color{0x18, 0xFF, 0xFF, 0xFF},
+        properties_color = ui.Color{0xEC, 0xEF, 0xF1, 0xFF},
+        punctuation_color = ui.Color{0xD0, 0xD4, 0xE0, 0xFF},
     }
 }
 
 // Loads a theme from a Lua file that returns `{ name = string, colors = { <role> = "#RRGGBB[AA]" } }`.
 // Keys are role ids; the old display labels are accepted too. A role the file
-// does not name keeps the built-in color, so a partial theme is valid. On any
-// failure the built-in theme is returned.
+// does not name keeps the built-in color, so a partial theme is valid, except a
+// role of LEGACY_ROLES, which takes the color of its older role. On any failure
+// the built-in theme is returned.
 load :: proc(path: string) -> (Theme, bool) {
     root, status, message := luaconf.eval_file(path, context.temp_allocator)
     switch status {
@@ -230,6 +264,7 @@ from_value :: proc(root: json.Value, path: string) -> (Theme, bool) {
         return theme, false
     }
 
+    named := make(map[string]bool, allocator = context.temp_allocator)
     for key, value in colors {
         hex, is_string := value.(json.String)
         if !is_string {
@@ -243,6 +278,13 @@ from_value :: proc(root: json.Value, path: string) -> (Theme, bool) {
         }
         if !assign_color(&theme, key, color) {
             log.warnf("Theme %q: unknown color key %q", path, key)
+            continue
+        }
+        named[COLORS[color_index(key)].role] = true
+    }
+    for legacy in LEGACY_ROLES {
+        if !named[legacy[0]] && named[legacy[1]] {
+            color_ptr(&theme, legacy[0])^ = color_ptr(&theme, legacy[1])^
         }
     }
 

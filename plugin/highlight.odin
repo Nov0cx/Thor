@@ -362,27 +362,28 @@ scope_role :: proc(scope: string) -> string {
     return DEFAULT_SCOPE_ROLES[s]
 }
 
-// The theme role each scope takes unless a language's `colors` overrides it.
+// The theme role each scope takes unless a language's `colors` overrides it. Each
+// scope has a Syntax role of its own in the theme, except where two scopes share one.
 DEFAULT_SCOPE_ROLES := [lexer.Scope]string{
     .None = "",
     .Comment = "comments",
     .Doc = "comments",
     .Keyword = "keywords",
-    .Type = "warning",
+    .Type = "types",
     .Function = "functions",
     .String = "strings",
     .Character = "strings",
-    .Escape = "conflict",
+    .Escape = "escapes",
     .Number = "numbers",
-    .Constant = "conflict",
+    .Constant = "constants",
     .Operator = "operators",
-    .Punctuation = "foreground",
+    .Punctuation = "punctuation",
     .Variable = "variables",
     .Parameter = "parameters",
-    .Property = "variables",
+    .Property = "properties",
     .Attribute = "attributes",
-    .Preproc = "conflict",
-    .Namespace = "accent_secondary",
+    .Preproc = "preprocessor",
+    .Namespace = "namespaces",
     .Tag = "tags",
     .Heading = "keywords",
     .Link = "links",

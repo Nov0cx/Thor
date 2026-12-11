@@ -48,5 +48,12 @@ return {
         parameters = "#BC5336",
         attributes = "#9B6721",
         tags = "#D53531",
+        types = "#9A6621",
+        constants = "#B75134",
+        escapes = "#B75134",
+        preprocessor = "#B75134",
+        namespaces = "#297D82",
+        properties = "#272727",
+        punctuation = "#445963",
     },
 }

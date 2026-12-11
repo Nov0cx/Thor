@@ -74,6 +74,13 @@ generate :: proc(name: string, background, accent: ui.Color, dark: bool) -> Them
     theme.tags_color = theme_syntax(theme.accent_color, bg, 180)
     theme.numbers_color = theme_syntax(theme.accent_color, bg, 200)
     theme.parameters_color = theme_syntax(theme.accent_color, bg, 230)
+    theme.types_color = theme_syntax(theme.accent_color, bg, 260)
+    theme.constants_color = theme_syntax(theme.accent_color, bg, 215)
+    theme.escapes_color = theme_syntax(theme.accent_color, bg, 80)
+    theme.preprocessor_color = theme_syntax(theme.accent_color, bg, 120)
+    theme.namespaces_color = theme_syntax(theme.accent_color, bg, 290)
+    theme.properties_color = color_ensure_contrast(color_mix(primary, theme.functions_color, 0.25), bg, TEXT_FLOOR)
+    theme.punctuation_color = theme.foreground
 
     return theme
 }

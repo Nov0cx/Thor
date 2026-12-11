@@ -156,8 +156,8 @@ main :: proc() {
     expect(t, spans, src, "\"hi\"", "strings")
     expect(t, spans, src, "// note", "comments")
     expect(t, spans, src, "data", "parameters") // named param, not a type
-    expect(t, spans, src, "context", "conflict") // reserved, not a plain variable
-    expect(t, spans, src, "mem.panic_allocator", "accent_secondary") // package qualifier
+    expect(t, spans, src, "context", "constants") // reserved, not a plain variable
+    expect(t, spans, src, "mem.panic_allocator", "namespaces") // package qualifier
 }
 
 // Loads the real plugins/lua/plugin.lua and highlights Lua through its thor.lexer grammar.
@@ -228,7 +228,7 @@ test_typescript_plugin_highlights :: proc(t: ^testing.T) {
         testing.expectf(t, got == want, "%q: role %q, want %q", needle, got, want)
     }
     expect(t, spans, src, "const", "keywords")
-    expect(t, spans, src, "number", "warning") // type, from the typescript layer
+    expect(t, spans, src, "number", "types") // type, from the typescript layer
     expect(t, spans, src, "// note", "comments") // from the javascript base
 }
 
@@ -258,7 +258,7 @@ test_new_grammar_plugins_highlight :: proc(t: ^testing.T) {
         {
             ".tf",
             "// c\nresource \"aws_instance\" \"web\" {\n  ami = \"abc\"\n  count = 1\n}\n",
-            {{"// c", "comments"}, {"resource", "keywords"}, {"ami", "variables"}, {"\"abc\"", "strings"}, {"count", "variables"}, {"1", "numbers"}},
+            {{"// c", "comments"}, {"resource", "keywords"}, {"ami", "properties"}, {"\"abc\"", "strings"}, {"count", "properties"}, {"1", "numbers"}},
         },
         {".nix", "# c\nlet x = 1; in x + 1\n", {{"# c", "comments"}, {"let", "keywords"}, {"in", "keywords"}}},
         {
@@ -267,7 +267,11 @@ test_new_grammar_plugins_highlight :: proc(t: ^testing.T) {
             {{"// c", "comments"}, {"program", "keywords"}, {"begin", "keywords"}, {"'hi'", "strings"}},
         },
         {".nim", "# c\nproc add(a, b: int): int =\n  return a + b\n", {{"# c", "comments"}, {"proc", "keywords"}, {"return", "keywords"}, {"add", "functions"}}},
-        {".lisp", "; c\n(defun add (a b)\n  (+ a b))\n:key 42\n\"hi\"\n", {{"; c", "comments"}, {"42", "numbers"}, {"\"hi\"", "strings"}, {":key", "conflict"}}},
+        {
+            ".lisp",
+            "; c\n(defun add (a b)\n  (+ a b))\n:key 42\n\"hi\"\n",
+            {{"; c", "comments"}, {"42", "numbers"}, {"\"hi\"", "strings"}, {":key", "constants"}},
+        },
     }
 
     for c in cases {
@@ -886,7 +890,7 @@ test_added_lexer_plugins_highlight :: proc(t: ^testing.T) {
                 {"// c", "comments"},
                 {"shader", "attributes"},
                 {"\"vertex\"", "strings"},
-                {"float4", "warning"},
+                {"float4", "types"},
                 {"vs_main", "functions"},
                 {"POSITION", "attributes"},
                 {"SV_Position", "attributes"},
@@ -934,7 +938,7 @@ test_added_lexer_plugins_highlight :: proc(t: ^testing.T) {
                 {"\"v\"", "strings"},
                 {"if", "keywords"},
                 {"-eq", "operators"},
-                {"$true", "conflict"},
+                {"$true", "constants"},
             },
         },
         {
@@ -946,10 +950,10 @@ test_added_lexer_plugins_highlight :: proc(t: ^testing.T) {
                 {"class", "keywords"},
                 {"def", "keywords"},
                 {"bar", "functions"},
-                {"String", "warning"},
+                {"String", "types"},
                 {"\"v\"", "strings"},
                 {"return", "keywords"},
-                {"true", "conflict"},
+                {"true", "constants"},
             },
         },
         {
