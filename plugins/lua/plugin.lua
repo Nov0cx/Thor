@@ -1,5 +1,5 @@
 -- Lua: keywords, constants, strings, long strings, long and line comments,
--- indentation folds and function names at a call or a definition.
+-- block folds and function names at a call or a definition.
 
 thor.register_language {
     name       = "Lua",
@@ -26,8 +26,10 @@ thor.register_language {
             "...", "..", "==", "~=", "<=", ">=", "<<", ">>", "//", "::", "+", "-", "*", "/", "%", "^", "#",
             "&", "~", "|", "=", "<", ">",
         },
-        brackets      = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
-        indent_blocks = true,
+        brackets      = {
+            { "{", "}" }, { "(", ")" }, { "[", "]" },
+            { "function", "end" }, { "if", "end" }, { "do", "end" }, { "repeat", "until" },
+        },
         calls         = true,
     },
 }

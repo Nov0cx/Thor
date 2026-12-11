@@ -3,6 +3,15 @@
 -- `(* *)` comments, block words and routine names after `procedure` and
 -- `function`.
 
+-- A word in any case, for a pattern: "class" -> "[Cc][Ll][Aa][Ss][Ss]".
+local function ci(word)
+    return (word:gsub("%a", function(c) return "[" .. c:upper() .. c:lower() .. "]" end))
+end
+
+-- A class, object or interface type opens a block up to its `end`; a forward declaration,
+-- `class(TBase);` and `class of` do not.
+local KIND = "(" .. ci("class") .. "|" .. ci("object") .. "|" .. ci("interface") .. "|" .. ci("dispinterface") .. ")"
+
 thor.register_language {
     name       = "Pascal",
     extensions = { ".pas", ".pp", ".inc", ".lpr", ".dpr" },
@@ -38,13 +47,17 @@ thor.register_language {
         operators        = { ":=", "<=", ">=", "<>", "..", "+", "-", "*", "/", "=", "<", ">", "^", "@", ":" },
         brackets         = {
             { "(", ")" }, { "[", "]" }, { "begin", "end" }, { "case", "end" }, { "record", "end" },
-            { "try", "end" }, { "repeat", "until" },
+            { "try", "end" }, { "repeat", "until" }, { "asm", "end" }, { "unit", "end" },
         },
         declares         = {
             procedure = "function", ["function"] = "function", constructor = "function",
             destructor = "function", program = "namespace", unit = "namespace",
         },
         patterns         = {
+            { match = [=[=\s*]=] .. KIND .. [=[\s*(?:\(\s*([A-Za-z_][\w.]*)[^)]*\))?\s*;]=], captures = { "keyword", "type" }, relex = true },
+            { match = [=[=\s*]=] .. KIND .. [=[\s+]=] .. ci("of") .. [=[\b]=], captures = { "keyword" }, relex = true },
+            { match = [=[=\s*]=] .. KIND .. [=[\b]=], captures = { "keyword" }, relex = true, open = true },
+            { match = [=[=\s*]=] .. KIND .. [=[\s*\(\s*([A-Za-z_][\w.]*)]=], captures = { "keyword", "type" }, relex = true, open = true },
             { match = [=[(procedure|function|constructor|destructor)\s+([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)]=], captures = { "keyword", "type", "function" }, relex = true },
             { match = [=[([A-Za-z_]\w*)\s*:\s*([A-Za-z_][\w.]*)\s*[;)=]]=], captures = { "", "type" }, relex = true, lookahead = true, not_keyword = 1 },
             { match = [=[\)\s*:\s*([A-Za-z_][\w.]*)]=], captures = { "type" }, relex = true },

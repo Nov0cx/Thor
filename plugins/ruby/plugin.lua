@@ -1,6 +1,6 @@
 -- Ruby: keywords, constants, symbols, instance and global variables, strings
 -- with `#{ }` interpolation, here-documents, `=begin` blocks, comments,
--- indentation folds and method names at a call or a definition. A regular
+-- block folds and method names at a call or a definition. A regular
 -- expression literal and a `%` literal are strings.
 
 local INTERP = { { open = "#{", close = "}" } }
@@ -54,8 +54,14 @@ thor.register_language {
                 "!~", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=",
                 "|=", "^=", "&.", "+", "-", "*", "/", "%", "&", "|", "^", "~", "!", "=", "<", ">", "?",
             },
-            brackets      = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
-            indent_blocks = true,
+            -- `if`, `unless`, `while`, `until` and `for` open a block only where a statement starts, not as `x if y`.
+            brackets      = {
+                { "{", "}" }, { "(", ")" }, { "[", "]" },
+                { "def", "end" }, { "class", "end" }, { "module", "end" }, { "do", "end" }, { "begin", "end" },
+                { "case", "end" }, { "if", "end", statement = "open" }, { "unless", "end", statement = "open" },
+                { "while", "end", statement = "open" }, { "until", "end", statement = "open" },
+                { "for", "end", statement = "open" },
+            },
             calls         = true,
             declares      = { def = "function", class = "type", module = "namespace" },
             line_start    = {
@@ -63,6 +69,8 @@ thor.register_language {
                 { match = "(" .. REGEX .. ")", captures = { "string" } },
             },
             patterns      = {
+                -- A character literal `?/` or `?\n`, not a `?` before a regular expression.
+                { match = [=[\?(?:\\[^\n]|[^\s\w\\])]=], scope = "character" },
                 { match = BEFORE .. "(" .. REGEX .. ")", captures = { "string" }, relex = true },
                 { match = BEFORE .. "(/)$", captures = { "string" }, relex = true, push = "regex" },
                 { match = [=[([A-Za-z_]\w*[?!]?)\s+(]=] .. REGEX .. ")", captures = { "function", "string" }, relex = true },

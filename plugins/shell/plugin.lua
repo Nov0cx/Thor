@@ -22,7 +22,7 @@ local EXPAND = {
 local PATTERNS = {
     { match = [=[\\[^\n]]=], scope = "escape" },
     { match = [=[(\$)\(]=], captures = { "punctuation" }, relex = true, lookahead = true },
-    { match = [=[\b(case)\s[^\n]*\s(in)\b]=], captures = { "keyword", "keyword" }, relex = true, push = "arms" },
+    { match = [=[\b(case)\s[^\n]*\s(in)\b]=], captures = { "keyword", "keyword" }, relex = true, push = "arms", open = true },
     { match = [=[([A-Za-z_][A-Za-z0-9_]*)\s*\(\)]=], captures = { "function" } },
     { match = [=[\$\{(?:[^{}]|\$\{[^{}]*\})*\}]=], scope = "variable" },
     { match = [=[\$[A-Za-z_][A-Za-z0-9_]*]=], scope = "variable" },
@@ -31,7 +31,7 @@ local PATTERNS = {
 }
 
 -- `esac` is no keyword: a pattern that matches a keyword lexes it as one and does not pop.
-local ARM_PATTERNS = { { match = [=[\besac\b]=], scope = "keyword", pop = true } }
+local ARM_PATTERNS = { { match = [=[\besac\b]=], scope = "keyword", pop = true, close = true } }
 for _, p in ipairs(PATTERNS) do
     ARM_PATTERNS[#ARM_PATTERNS + 1] = p
 end
@@ -55,7 +55,7 @@ thor.register_language {
             },
             comments  = { line = "#" },
             operators = { "&&", "||", ";;", ">>", "|", "&", ";", "<", ">", "=" },
-            brackets  = { { "{", "}" }, { "(", ")" }, { "[[", "]]" } },
+            brackets  = { { "{", "}" }, { "(", ")" }, { "[[", "]]" }, { "if", "fi", statement = "close" }, { "do", "done", statement = "close" } },
             declares  = { ["function"] = "function" },
             patterns  = PATTERNS,
         },
