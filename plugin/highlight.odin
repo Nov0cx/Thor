@@ -15,7 +15,7 @@ import "../syntax/lexer"
 Span :: struct {
     start: int,
     end:   int,
-    role:  string, // allocated with the span allocator
+    role:  string, // allocated with the span allocator; spans of one call share it
 }
 
 // True when some registered language handles the given file extension.
@@ -176,9 +176,33 @@ highlight_range :: proc(m: ^Manager, path, source, ext: string, range_start, ran
             caps = syntax.odin_highlight_range(&m.highlighter, path, source, lo, hi, context.temp_allocator)
         }
         out := make([dynamic]Span, 0, len(caps), allocator)
+        // Each distinct capture name is resolved and cloned once; names repeat by pointer.
+        Seen :: struct {
+            capture: string,
+            role:    string,
+        }
+        seen: [64]Seen
+        n_seen := 0
         for cap in caps {
-            if role := role_for_capture(lang, cap.capture); role != "" {
-                append(&out, Span{cap.start + base, cap.end + base, strings.clone(role, allocator)})
+            role, found := "", false
+            for s in seen[:n_seen] {
+                if raw_data(s.capture) == raw_data(cap.capture) && len(s.capture) == len(cap.capture) {
+                    role, found = s.role, true
+                    break
+                }
+            }
+            if !found {
+                role = role_for_capture(lang, cap.capture)
+                if role != "" {
+                    role = strings.clone(role, allocator)
+                }
+                if n_seen < len(seen) {
+                    seen[n_seen] = {cap.capture, role}
+                    n_seen += 1
+                }
+            }
+            if role != "" {
+                append(&out, Span{cap.start + base, cap.end + base, role})
             }
         }
         // A token that crosses the window edge is reported whole.
