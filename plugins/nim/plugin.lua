@@ -1,6 +1,7 @@
 -- Nim: keywords, built-in types, constants, pragmas, strings, triple-quoted
 -- and raw strings, characters, comments, doc comments, nested block comments,
--- indentation folds and routine names at a call or a definition.
+-- indentation folds and routine names at a call or a definition. A number
+-- takes its `'u8` suffix; a character is a pattern, so a stray `'` takes nothing.
 
 thor.register_language {
     name       = "Nim",
@@ -27,9 +28,9 @@ thor.register_language {
         numbers       = { hex = true, bin = true, oct = true, float = true, exponent = true, separator = "_", suffixes = true },
         strings       = {
             { '"""', multiline = true },
+            { "##[", close = "]##", multiline = true, scope = "doc" },
             { '"', escape = "\\" },
             { 'r"', close = '"', escape = '""' },
-            { "'", escape = "\\", scope = "character" },
         },
         comments      = { line = "#", doc = "##", block = { "#[", "]#" }, nested = true },
         operators     = {
@@ -45,7 +46,10 @@ thor.register_language {
         },
         patterns      = {
             { match = [=[\{\.[^}]*\.?\}]=], scope = "attribute" },
-            { match = [=[##\[([^\]]|\][^#])*\]##]=], scope = "doc" },
+            { match = [=[:\s*(?:(?:var|ptr|ref|sink|lent|static)\s+)*([A-Z]\w*)]=], captures = { "type" }, relex = true },
+            { match = [=[(?:seq|set|openArray|varargs|array|ptr|ref)\[(?:[^\]\n,]*,\s*)?([A-Z]\w*)]=], captures = { "type" }, relex = true },
+            { match = [=[[0-9][0-9A-Fa-fxXoObB_.]*'[iIuUfFdD][0-9]*]=], scope = "number" },
+            { match = [=['(?:[^'\\\n]|\\[^\n][0-9A-Fa-f]*)']=], scope = "character" },
         },
     },
 }

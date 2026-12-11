@@ -468,6 +468,21 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {0, 2},
         },
         {
+            ".nim",
+            "##[\ndocs (\n]##\nproc f(n: var PNode, s: seq[Sym]): Res =\n  x = (n and 0b01'u8) + ord('(')\n",
+            {
+                {"##[", "comments"},
+                {"docs (", "comments"},
+                {"PNode", "warning"},
+                {"Sym", "warning"},
+                {"Res", "warning"},
+                {"0b01'u8", "numbers"},
+                {"'('", "strings"},
+                {") + ord", "foreground"},
+            },
+            {0, 2},
+        },
+        {
             ".pas",
             "{$MODE OBJFPC}\nprogram Foo;\n(* block *)\nprocedure Run;\nbegin\n  WriteLn('it''s', #13);\nend;\nbegin\nend.\n",
             {
