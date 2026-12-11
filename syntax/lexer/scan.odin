@@ -660,13 +660,15 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
         }
     } else if rule.has_regex && rule.relex {
         if cap := rule_captures(sc.g, rule, src[start:end]); cap.matched {
-            cur := start
-            st  := frame_state(sc)
+            cur  := start
+            last := start
+            st   := frame_state(sc)
             for i in 0 ..< min(len(rule.captures), MAX_CAPTURES) {
                 if cap.pos[i][0] < 0 {
                     continue
                 }
                 cs, ce := start + int(cap.pos[i][0]), start + int(cap.pos[i][1])
+                last = max(last, ce)
                 if ce <= cs || cs < cur || rule.captures[i] == .None || (st != nil && is_keyword_text(st, src[cs:ce])) {
                     continue
                 }
@@ -675,8 +677,9 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
                 sc.prev_word = ""
                 cur = ce
             }
-            if rule.lookahead && cur > start {
-                e = cur
+            if rule.lookahead && last > start {
+                relex_gap(sc, cur, last, start)
+                e = last
             } else {
                 relex_gap(sc, cur, end, start)
             }
