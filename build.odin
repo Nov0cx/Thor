@@ -12,7 +12,7 @@
 //    odin run build.odin -file -- test           # run the package tests
 //    odin run build.odin -file -- test -release  # run them with the release flags
 //    odin run build.odin -file -- deps           # get the submodules and build HarfBuzz
-//    odin run build.odin -file -- bench          # time parse, diagnostics and completion against the budgets
+//    odin run build.odin -file -- bench          # time parse, diagnostics, completion and the grammars against the budgets
 //    odin run build.odin -file -- gen_syntax     # write the Odin syntax kinds and views from syntax.schema
 //    odin run build.odin -file -- -h             # list the flags
 //
@@ -410,6 +410,7 @@ BENCHES :: []struct {
     {"textedit", "textedit.test_bench_big_file"},
     {"syntax", "syntax.test_bench_big_file_highlight,syntax.test_bench_odin_engine,syntax.test_bench_lexer_engine"},
     {"editview", "editview.test_bench_fold_rows"},
+    {"plugin", "plugin.test_bench_seam_grammar"},
 }
 
 // Times parse, reparse, diagnostics and completion on Thor's own sources with the release flags, one
