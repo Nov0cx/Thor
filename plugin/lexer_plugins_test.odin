@@ -330,6 +330,33 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {2, 8},
         },
         {
+            ".php",
+            "<?php\n" +
+                "#[AsCommand(name: 'x', list: [1])]\n" +
+                "function f(?Foo $a, A|B $b, int ...$c): \\App\\Bar {\n" +
+                "  $x = new Collection($a) ?: Cache::get('\\d');\n" +
+                "  try { } catch (Exception $e) { return $a instanceof Foo; }\n" +
+                "}\n",
+            {
+                {"#", "attributes"},
+                {"AsCommand", "attributes"},
+                {"[1]", "foreground"},
+                {"Foo $a", "warning"},
+                {"A|", "warning"},
+                {"B $b", "warning"},
+                {"int", "warning"},
+                {"\\App\\Bar", "warning"},
+                {"Collection", "warning"},
+                {"Cache", "warning"},
+                {"get(", "functions"},
+                {"'\\d'", "strings"},
+                {"Exception", "warning"},
+                {"Foo;", "warning"},
+                {"return", "keywords"},
+            },
+            {2, 5},
+        },
+        {
             ".js",
             "class A {}\nconst add = (a, b) => a + b;\nconst s = `t ${x}`; // note\nconst e = <div className=\"a\"></div>;\nconsole.log(NaN);\n",
             {

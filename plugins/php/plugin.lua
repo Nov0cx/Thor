@@ -1,9 +1,13 @@
 -- PHP: the text outside `<?php … ?>` stays plain. Inside: keywords, types,
 -- constants, variables, attributes, strings with `$name` and `{$ }`
 -- interpolation, heredocs and nowdocs, comments and function names at a call or
--- a definition.
+-- a definition. A class name is a type after `new`, before `::`, in a
+-- parameter, a union or a return type, and in `catch`.
 
 local INTERP = { { open = "{$", close = "}" }, { open = "$" } }
+
+-- A class name, qualified or not.
+local NAME = [=[\\?[A-Za-z_][\w\\]*]=]
 
 thor.register_language {
     name       = "PHP",
@@ -37,7 +41,7 @@ thor.register_language {
                 numbers          = { hex = true, bin = true, oct = true, float = true, exponent = true, separator = "_" },
                 strings          = {
                     { '"', escape = "\\", multiline = true, interpolate = INTERP },
-                    { "'", escape = "\\", multiline = true },
+                    { "'", skip = "\\", multiline = true },
                 },
                 heredoc          = {
                     { start = "<<<", quotes = [['"]], indent = true, trailing = true, interpolate = INTERP },
@@ -56,7 +60,13 @@ thor.register_language {
                 },
                 patterns         = {
                     { match = [=[\?>]=], scope = "preproc", pop = true },
-                    { match = [=[#\[[^\]]*\]]=], scope = "attribute" },
+                    { match = [=[(#)\[\s*(]=] .. NAME .. ")", captures = { "attribute", "attribute" }, relex = true },
+                    { match = [=[(?:new|instanceof|extends|implements|insteadof)\s+(]=] .. NAME .. ")", captures = { "type" }, relex = true },
+                    { match = [=[(]=] .. NAME .. [=[)\s*::]=], captures = { "type" }, relex = true, lookahead = true, not_keyword = 1 },
+                    { match = [=[(]=] .. NAME .. [=[)\s+&?(?:\.\.\.)?\$]=], captures = { "type" }, relex = true, lookahead = true, not_keyword = 1 },
+                    { match = [=[(]=] .. NAME .. [=[)\s*\|\s*(]=] .. NAME .. [=[)\s+&?(?:\.\.\.)?\$]=], captures = { "type", "type" }, relex = true, lookahead = true, not_keyword = 1 },
+                    { match = [=[\)\s*:\s*\??(]=] .. NAME .. [=[)(?:\s*\|\s*(]=] .. NAME .. "))?", captures = { "type", "type" }, relex = true, not_keyword = 1 },
+                    { match = [=[catch\s*\(\s*(]=] .. NAME .. ")", captures = { "type" }, relex = true },
                     { match = [=[\$[A-Za-z_]\w*]=], scope = "variable" },
                 },
             },
