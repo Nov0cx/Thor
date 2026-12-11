@@ -93,7 +93,7 @@ Interp_Rule :: struct {
     close:  string, // owned; "" takes one word
     lang:   string, // owned; "" for the grammar itself
     span:   int,
-    format: u8, // 0 for none
+    format: string, // owned
 }
 
 @(private)
@@ -640,8 +640,10 @@ add_interps :: proc(g: ^Grammar, span: int, defs: []Interpolate_Def) -> Maybe(Co
             return Compile_Error{fmt.aprintf("more than %d interpolations", MAX_SPANS), 0}
         }
         lang := d.language == "self" ? "" : d.language
-        format: u8 = len(d.format) == 1 ? d.format[0] : 0
-        append(&g.interps, Interp_Rule{open = strings.clone(d.open), close = strings.clone(d.close), lang = strings.clone(lang), span = span, format = format})
+        append(
+            &g.interps,
+            Interp_Rule{open = strings.clone(d.open), close = strings.clone(d.close), lang = strings.clone(lang), span = span, format = strings.clone(d.format)},
+        )
         // Longest opener first, so "${" wins over "$".
         list := &g.spans[span].interps
         append(list, len(g.interps) - 1)
@@ -734,6 +736,7 @@ grammar_destroy :: proc(g: ^Grammar) {
         delete(r.open)
         delete(r.close)
         delete(r.lang)
+        delete(r.format)
     }
     delete(g.interps)
     delete(g.stacks)

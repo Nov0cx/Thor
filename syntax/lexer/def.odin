@@ -57,7 +57,7 @@ Interpolate_Def :: struct {
     open:     string,
     close:    string,
     language: string, // "self" (the default) or another lexer language
-    format:   string, // one byte that starts a format spec up to `close`, outside brackets: Python `{x:#x}`
+    format:   string, // bytes that start a format spec up to `close`, outside brackets: Python `{x:#x}`, shell `${x#y}`
 }
 
 String_Def :: struct {

@@ -143,7 +143,8 @@ captures is lexed by the primitives of the state, so a bracket there still
 opens or closes a node: `cast\s*\(\s*\*?([A-Za-z_]\w*)` marks a type and
 leaves `cast`, `(` and `*` to the keywords, brackets and operators. Patterns run
 in that text too, except at the match start, where the rule itself matches a
-prefix again. Openers (strings, comments) do not. A capture with the scope `""`
+prefix again. A string that opens and closes in that text is a string; other
+openers do not open there. A capture with the scope `""`
 is lexed the same way, and so is a capture whose text is a keyword of the state, so
 `([A-Za-z_]\w*)\s+[A-Za-z_]\w*\s*;` marks the type of `Foo x;` and leaves `return x;` alone.
 With `relex` and `lookahead` together, the text after the last capture is lexed
@@ -314,8 +315,8 @@ strings = { { "`", interpolate = { { open = "${", close = "}", language = "self"
 `interpolate` is a list. An entry with no `close` (`{ open = "$" }`) takes one
 identifier after `open` as a `variable`, as `$name` in a shell string. A
 bracket opened inside an interpolation nests, so its close does not end it.
-`format = ":"` makes that byte, outside brackets, start a format spec that runs
-to `close` as a string (Python `f'{x:#x}'`). The
+`format = ":"` makes each of its bytes, outside brackets, start a format spec
+that runs to `close` as a string (Python `f'{x:#x}'`, shell `"${x#y}"`). The
 embedded grammar lexes the range, and its id goes in `Line_State.embed`. Every registered grammar can be embedded, not only the
 compiled-in ones. Injections are one level deep, as now.
 

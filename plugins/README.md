@@ -304,7 +304,7 @@ thor.register_language {
 | `ident` | `{ first = "a-zA-Z_", rest = "a-zA-Z0-9_", unicode = true }`: byte classes of an identifier |
 | `keywords` | scope → word list; `case_insensitive = true` folds ASCII case |
 | `numbers` | a preset (`c`, `rust`, `python`, `go`, `odin`, `lua`, `json`) or `{ hex, bin, oct, float, exponent, separator, suffixes }` |
-| `strings` | `{ '"', escape = "\\", multiline = true, scope = "string", interpolate = { … } }`; a one-byte `escape` also takes the next character (`\` also the digits of `\x41`, `\u00e9`, `\101`, `\u{…}`), a longer one (`"''"`) stands alone; `skip = "\\"` keeps the next character with no escape token (a raw string); an `interpolate` entry takes `format = ":"` for a format spec up to `close` |
+| `strings` | `{ '"', escape = "\\", multiline = true, scope = "string", interpolate = { … } }`; a one-byte `escape` also takes the next character (`\` also the digits of `\x41`, `\u00e9`, `\101`, `\u{…}`), a longer one (`"''"`) stands alone; `skip = "\\"` keeps the next character with no escape token (a raw string); an `interpolate` entry takes `format = ":"`: each byte starts a format spec up to `close` |
 | `raw` | `{ start, fill, mid, close_start, close_end }`: Lua `[==[…]==]` is `{ start = "[", fill = "=", mid = "[", close_start = "]", close_end = "]" }` |
 | `heredoc` | `{ start = "<<", strip = "-~", quotes = [['"]], interpolate = { … } }`; a `strip` byte allows an indented end tag, `indent = true` always allows it, `trailing = true` lets code follow it (`END;`) |
 | `comments` | `{ line = "//" or a list, doc = { "///" }, block = { "/*", "*/" }, nested = true }` |
@@ -317,7 +317,8 @@ thor.register_language {
 A pattern is a `core:text/regex` expression with no backreferences, lookaround
 or non-greedy repeats, and `^`, `$` and `\b` only at its start or end. The
 longest match wins. A string, comment or heredoc opener at least as long as the
-match wins over it, and so does a keyword when the match is exactly that word.
+match wins over it, and so does a keyword when the match is exactly that word:
+then its `push` and `pop` do not run, so a word that pops a state (`esac`) stays out of `keywords`.
 A pattern with no `scope` consumes its match as plain text. With `lookahead =
 true`, `([A-Za-z_]\w*)\s*::\s*\(` colors the name and leaves `::` and `(` to
 the operators and brackets. With `relex = true`, `cast\s*\(\s*([A-Za-z_]\w*)`

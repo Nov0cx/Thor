@@ -251,7 +251,7 @@ scan_interp :: proc(sc: ^Scan, i: int) {
     }
     top    := top_frame(sc)
     nested := sc.stack.n > 1 && sc.stack.f[sc.stack.n - 2] == top
-    if rule.format != 0 && src[sc.pos] == rule.format && !nested {
+    if !nested && rule.format != "" && strings.index_byte(rule.format, src[sc.pos]) >= 0 {
         end := sc.seg_end
         if k := strings.index(src[sc.pos:sc.seg_end], rule.close); rule.close != "" && k >= 0 {
             end = sc.pos + k
@@ -818,7 +818,7 @@ scan_token :: proc(sc: ^Scan, st: ^State) {
             return
         }
     }
-    if .Opener in st.class[b] && !sc.gap && try_open(sc, st, b, 0) {
+    if .Opener in st.class[b] && (sc.gap ? gap_string(sc, st, b) : try_open(sc, st, b, 0)) {
         return
     }
     if .Ident_First in st.class[b] {
@@ -868,6 +868,43 @@ try_open :: proc(sc: ^Scan, st: ^State, b: u8, min_len: int) -> bool {
             sc.prev_word = ""
             return true
         }
+    }
+    return false
+}
+
+// Emits a string that opens and closes inside a relex gap as one token.
+@(private)
+gap_string :: proc(sc: ^Scan, st: ^State, b: u8) -> bool {
+    src := sc.lx.src
+    for o in st.openers[b] {
+        if o.span < 0 || !strings.has_prefix(src[sc.pos:sc.seg_end], o.text) {
+            continue
+        }
+        rule := &sc.g.spans[o.span]
+        if rule.kind != .String || rule.close == "" {
+            continue
+        }
+        i := sc.pos + len(rule.open)
+        for i < sc.seg_end {
+            rest := src[i:sc.seg_end]
+            if rule.escape != "" && strings.has_prefix(rest, rule.escape) {
+                i += len(rule.escape) + (len(rule.escape) == 1 ? 1 : 0)
+                continue
+            }
+            if rule.skip != 0 && src[i] == rule.skip {
+                i += 2
+                continue
+            }
+            if strings.has_prefix(rest, rule.close) {
+                end := i + len(rule.close)
+                emit(sc, sc.pos, end, rule.scope)
+                sc.pos = end
+                sc.prev_word = ""
+                return true
+            }
+            i += 1
+        }
+        return false
     }
     return false
 }
