@@ -45,6 +45,10 @@ thor.register_language {
             destructor = "function", program = "namespace", unit = "namespace",
         },
         patterns         = {
+            { match = [=[(procedure|function|constructor|destructor)\s+([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)]=], captures = { "keyword", "type", "function" }, relex = true },
+            { match = [=[([A-Za-z_]\w*)\s*:\s*([A-Za-z_][\w.]*)\s*[;)=]]=], captures = { "", "type" }, relex = true, lookahead = true, not_keyword = 1 },
+            { match = [=[\)\s*:\s*([A-Za-z_][\w.]*)]=], captures = { "type" }, relex = true },
+            { match = [=[(class|interface)\s*\(\s*([A-Za-z_][\w.]*)]=], captures = { "keyword", "type" }, relex = true },
             { match = [=[\{\$[^}]*\}]=], scope = "preproc" },
             { match = [=[\(\*\$([^*]|\*[^)])*\*\)]=], scope = "preproc" },
             { match = [=[#(\$[0-9A-Fa-f]+|[0-9]+)]=], scope = "character" },

@@ -484,6 +484,22 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {4, 6},
         },
         {
+            ".pas",
+            "type TFoo = class(TBase)\nend;\nfunction TFoo.Run(a, b: TItem; c: Integer): Classes.TList;\nvar x: TBar;\nbegin\n  x := a;\nend;\n",
+            {
+                {"TBase", "warning"},
+                {"TFoo.", "warning"},
+                {"Run", "functions"},
+                {"TItem", "warning"},
+                {"Integer", "warning"},
+                {"Classes.TList", "warning"},
+                {"TBar", "warning"},
+                {"x :=", ""},
+                {"begin", "keywords"},
+            },
+            {4, 6},
+        },
+        {
             ".tf",
             "resource \"a\" \"b\" {\n  ami = \"${var.x}\"\n  user_data = <<-EOF\n    echo hi\n  EOF\n  n = max(1, 2)\n}\n",
             {
