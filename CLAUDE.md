@@ -22,7 +22,7 @@ odin run build.odin -file -- test          # every package with tests, into bin/
 odin run build.odin -file -- test -release # the same with the flags a release is built with
 odin run build.odin -file -- clean
 odin run build.odin -file -- gen_syntax    # kind.odin + views.odin of lang/odin/syntax from syntax.schema
-odin run build.odin -file -- bench         # time parse, diagnostics, completion (release flags); -strict fails over budget
+odin run build.odin -file -- bench         # time parse, diagnostics, completion, the Seam grammar (release flags); -strict fails over budget
 odin run build.odin -file -- -h -verbose   # flags; -verbose echoes each command
 ```
 
@@ -524,6 +524,21 @@ changed grammar adds its checks there. Tree-sitter is removed: `register_languag
 `grammar = "<name>"` string and the `highlights`/`injections` queries with a console message.
 Extensionless names (`Makefile`, `Dockerfile`) work
 because `thor_highlight_key` falls back from extension to basename.
+
+Each scope has its own Syntax role in the theme (`types`, `constants`, `escapes`, `preprocessor`,
+`namespaces`, `properties`, `punctuation` beside the older ten); `theme.LEGACY_ROLES` gives a theme
+file that does not name one the color of the role that painted it before. A `colors` key may carry a
+detail after a dot (`type.builtin`), which falls back to its scope; the Odin engine emits
+`type.builtin` and `constant.builtin`, and `plugins/odin/plugin.lua` names every key it colors.
+
+A grammar folds by its token tree. Word brackets (`{ "do", "end" }`) are block keywords; a word after
+`.` or before a single `:` is none (`lexer.member_word`), a word in `statement` counts only at a
+statement start (`lexer.at_statement`: line start, or after an operator byte, an open bracket, `;`
+or `,`), and a pattern with `open`/`close` flags its first token, for a block a multi-word pattern
+opens (shell `case … in`). Lua, Ruby, shell and Pascal fold this way; `indent_blocks` is for
+languages without a closer (Python, Nim). Check a grammar change against a real corpus: every file's
+Open and Close tokens should balance (`syntax.lexer_buffer_tokens`), and the spans of untouched
+languages should not move.
 
 Colors resolve grammar scope → theme role (plugin) → `ui.Color` (`theme.role_color`); the
 analyzer's semantic tokens are layered over the grammar spans in `thor/highlight.odin`

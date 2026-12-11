@@ -875,7 +875,8 @@ on its line). This is the test that stops false positives.
    option sets.
 
 **8. Highlighting is separate.** Colour comes from a plugin (`plugins/<id>/plugin.lua`) with a
-`thor.lexer` grammar, the Odin engine, or a pure-Lua `highlight` function.
+`thor.lexer` grammar, the Odin engine, or a pure-Lua `highlight` function. Each scope defaults to
+its own Syntax role of the theme; the plugin's `colors` moves a scope (or `scope.detail`) to another.
 The analyzer adds semantic tokens on top (`thor_merge_semantic`). Tokens must be ascending and
 non-overlapping.
 
