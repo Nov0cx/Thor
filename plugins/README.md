@@ -307,10 +307,10 @@ thor.register_language {
 | `raw` | `{ start, fill, mid, close_start, close_end }`: Lua `[==[…]==]` is `{ start = "[", fill = "=", mid = "[", close_start = "]", close_end = "]" }` |
 | `heredoc` | `{ start = "<<", strip = "-~", quotes = [['"]], interpolate = { … } }`; a `strip` byte allows an indented end tag, `indent = true` always allows it, `tight = true` takes no space before the tag (Ruby), `trailing = true` lets code follow it (`END;`) |
 | `comments` | `{ line = "//" or a list, doc = { "///" }, block = { "/*", "*/" }, nested = true }` |
-| `operators`, `brackets` | matched longest first |
+| `operators`, `brackets` | matched longest first; a word pair (`{ "do", "end" }`) is a block keyword, see Folds |
 | `calls`, `declares` | an identifier before `(` (or `{ next = "!" }`), the identifier after a keyword |
-| `indent_blocks` | `true` folds by indentation (Python, YAML) |
-| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states; `lookahead = true` ends the token after the last capture; `relex = true` lexes the match outside the captures, and a capture that is a keyword, as usual; `not_keyword = n` turns the rule off where capture `n` is a keyword |
+| `indent_blocks` | `true` also folds by indentation (Python, Nim) |
+| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states; `lookahead = true` ends the token after the last capture; `relex = true` lexes the match outside the captures, and a capture that is a keyword, as usual; `not_keyword = n` turns the rule off where capture `n` is a keyword; `open = true` or `close = true` makes the first token of the match open or close a block |
 | `states` | name → a table of the same keys; `inherit = true` takes the main rules too |
 
 A pattern is a `core:text/regex` expression with no backreferences, lookaround
@@ -325,6 +325,33 @@ colors the type and leaves `cast` and `(` to the keywords and brackets, so the
 bracket still pairs; patterns other than the rule itself run there too. A
 pattern holds at most nine capture groups. Write patterns as `[=[ … ]=]` long strings,
 since a bracket class ends a plain `[[ … ]]` early.
+
+#### Folds
+
+A grammar folds by its token tree: each bracket pair and each multi-line
+string or comment that spans lines folds, from its first line to the line of
+its closer. A word pair in `brackets` folds a keyword block the same way, so
+Lua folds `function … end` and shell `if … fi`:
+
+```lua
+brackets = {
+    { "{", "}" }, { "function", "end" }, { "if", "end" }, { "repeat", "until" },
+    -- Ruby: `x if y` is no block, so `if` opens only where a statement starts.
+    { "if", "end", statement = "open" },
+    -- Shell: `echo done` does not close a loop.
+    { "do", "done", statement = "close" },
+}
+```
+
+A word right after `.` (`range.end`) or before a single `:` (`end: 2`) is not a
+block keyword. `statement` is `"open"`, `"close"` or `true` (both words): that
+word counts only at the start of its line, or after `;`, `,`, an open bracket or
+an operator other than `.`. A closer shared by several pairs counts as its first
+pair says. When a block starts with more than one word, a pattern opens it:
+`{ match = [=[\b(case)\s[^\n]*\s(in)\b]=], captures = { "keyword", "keyword" }, relex = true, open = true }`,
+and `close = true` on the pattern of `esac` closes it. `indent_blocks = true`
+adds folds by indentation, for a language whose blocks have no closer (Python,
+Nim).
 
 `interpolate` is a list of `{ open, close, language }`. An entry with no `close`
 (`{ open = "$" }`) takes one identifier as a variable. `language = "self"` (the

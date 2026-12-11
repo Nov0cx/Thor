@@ -615,7 +615,14 @@ its root, layered on top of the global settings above. This repository's own
   against its upstream branch. See [Plugins](plugins.md#updates).
 - A theme file names each color by its role id. A role the file leaves out
   keeps the Mjolnir color. The old names such as `["Keywords Color"]` still
-  load:
+  load. The Syntax group has one role per kind of token: `comments`,
+  `keywords`, `functions`, `strings`, `numbers`, `operators`, `variables`,
+  `parameters`, `attributes`, `tags`, `types`, `constants`, `escapes`,
+  `preprocessor`, `namespaces`, `properties` and `punctuation`. A theme written
+  before the last seven existed takes them from the colors that painted those
+  tokens before: `types` from `warning`; `constants`, `escapes` and
+  `preprocessor` from `conflict`; `namespaces` from `accent_secondary`;
+  `properties` from `variables`; `punctuation` from `foreground`:
 
   ```lua
   return {

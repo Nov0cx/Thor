@@ -16,6 +16,13 @@ config/markup formats such as JSON, Markdown, shell and batch. Nothing to
 configure — a file's extension (or, for extensionless names like `Makefile`,
 its basename) picks the plugin.
 
+Each kind of token (keyword, type, string, constant, escape, namespace, …)
+takes its own Syntax color of the theme, so the theme window recolors it in
+every language. A language plugin can move a kind to another color in its
+`colors` table; `plugins/odin/plugin.lua` lists every kind Odin colors,
+including `type.builtin` (`int`, `string`) and `constant.builtin` (`nil`,
+`true`, `false`, `context`).
+
 Assembly covers GAS (x86 AT&T and Intel, ARM, AArch64, RISC-V, MIPS), NASM,
 YASM, MASM and the 8-bit assemblers in `.asm`, `.s`, `.S` and related files.
 FASM and fasm2 have their own lexer, which colors macro names and their
@@ -23,7 +30,9 @@ parameters inside the macro body. It is used for `.fasm`, `.fasmg`, `.fasm2`
 and `.ash`, and for a `.asm` file that starts like FASM: `format`, `entry`,
 `include '…'`, `macro`, `end macro` or `calminstruction`.
 
-Code folds by bracket pairs (or indentation) for a native grammar, and by the
+Code folds by bracket pairs and block keywords for a native grammar (Lua
+`function … end`, Ruby `def … end`, shell `if … fi` and `case … esac`, Pascal
+`begin … end` and `class … end`; Python and Nim by indentation), and by the
 syntax tree for Odin. A language with a pure-Lua
 lexer folds by indentation: a line folds over the deeper-indented lines after
 it, and a closing `}`, `]` or `)` at its indent folds with them. A plugin can
