@@ -45,7 +45,7 @@ Status on branch `odin_analyzer`:
   (decision in section 9).
 - `lang/lsp` is complete: milestones M0 to M11 are built.
 
-Highlighting is the native grammar engine (`SYNTAX_GRAMMAR.md`); Odin highlights from the same
+Highlighting is the native grammar engine (`syntax/lexer`); Odin highlights from the same
 `odinsyntax` parser. Tree-sitter is removed.
 
 ---
@@ -999,7 +999,7 @@ Measured on a generated 58 MB Odin buffer (release flags):
 
 - **Highlighting.** Tree-sitter took 17.7 s for the first parse and about 5.7 s per edit. The native
   engines replaced it: a whole Odin parse is about 0.5 s on a worker, and a lexer grammar re-lexes
-  only the lines whose state changed (`SYNTAX_GRAMMAR.md`, Migration).
+  only the lines whose state changed.
 - **Keystroke.** `textedit.text` is one contiguous string with free space at both ends, so an edit
   moves the shorter side: nothing near either end, about 3.6 ms in the middle (half the buffer).
   The line table keeps the shift of the lines after an edit pending, so the next edit writes only

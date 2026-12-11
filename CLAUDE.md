@@ -185,7 +185,7 @@ be tested headlessly.
 - `render` — the Loom backend: answers Loom's measure callbacks from `font`, replays the draw list
   through `platform`, and `poll_input` turns `platform` input into Loom's event stream (AltGr
   suppression, repeat and release synthesis).
-- `syntax` — the highlighting engines (`SYNTAX_GRAMMAR.md`). It yields spans tagged with a scope
+- `syntax` — the highlighting engines. It yields spans tagged with a scope
   name and fold ranges, and knows nothing about themes or colors. Two engines: `Lexer`
   (`lex_engine.odin`, per-buffer `lexer.Doc`s) and `Odin` (`odin_engine.odin`, its own incremental
   `odinsyntax` parse per buffer). `tree.odin` builds the token tree `thor.syntax` hands out. `syntax/lexer` (package `lexer`) is the native grammar engine: the

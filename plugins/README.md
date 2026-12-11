@@ -278,8 +278,7 @@ to highlight it does not register.
 and a message (also printed on the console) for an unknown scope, a pattern the
 engine cannot run, or an unknown preset. Lines are lexed incrementally from
 per-line checkpoints, so a large file stays responsive and an edit lexes again
-only until the state of a line matches what it was. `SYNTAX_GRAMMAR.md` in the
-repository is the full reference.
+only until the state of a line matches what it was.
 
 ```lua
 thor.register_language {
