@@ -186,6 +186,7 @@ test_heredoc_strip_set_and_trailing :: proc(t: ^testing.T) {
     testing.expect_value(t, scope_of(seen, "  body"), Scope.String)
     testing.expect_value(t, scope_of(seen, "    text"), Scope.String)
     testing.expect_value(t, scope_of(seen, ";"), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "END"), Scope.Tag)
     tags := 0
     for s in seen {
         if s.scope == .Tag {

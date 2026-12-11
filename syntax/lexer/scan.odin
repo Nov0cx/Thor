@@ -636,7 +636,7 @@ scan_open :: proc(sc: ^Scan, o: Opener) -> bool {
         }
         emit(sc, sc.pos, op_end, .Operator)
         sc.pend_tok = len(sc.lx.tokens)
-        emit(sc, op_end, j, .Tag)
+        emit(sc, quote != 0 ? tag_start - 1 : tag_start, j, .Tag)
         key := strings.concatenate({strip ? "s" : "-", quote != 0 ? "q" : "-", tag}, context.temp_allocator)
         sc.pending = k
         sc.pend_delim = delim_id(sc.g, key)
