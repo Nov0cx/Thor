@@ -15,7 +15,7 @@ thor.register_language {
         numbers   = { float = true, exponent = true },
         strings   = {
             { '"', escape = "\\", multiline = true, interpolate = INTERP },
-            { "''", multiline = true, interpolate = INTERP },
+            { "''", multiline = true, escapes = { "'''", "''$", "''\\" }, interpolate = INTERP },
         },
         comments  = { line = "#", block = { "/*", "*/" } },
         operators = {

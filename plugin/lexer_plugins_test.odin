@@ -430,13 +430,16 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
         },
         {
             ".nix",
-            "{ pkgs, ... }:\nlet\n  src = ./src;\n  s = ''\n    hi ${pkgs.x}\n  '';\nin pkgs // { inherit src; }\n",
+            "{ pkgs, ... }:\nlet\n  src = ./src;\n  s = ''\n    hi ${pkgs.x} ''${a#b} '''\n  '';\nin pkgs // { inherit src; }\n",
             {
                 {"let", "keywords"},
                 {"src =", "variables"},
                 {"./src", "links"},
                 {"''", "strings"},
                 {"${", "foreground"},
+                {"''$", "conflict"},
+                {"{a#b}", "strings"},
+                {"'''", "conflict"},
                 {"inherit", "keywords"},
                 {"//", "operators"},
             },
