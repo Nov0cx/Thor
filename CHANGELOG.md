@@ -1,6 +1,21 @@
 # 2026.12.3
 
 - `.sm` and `.smi` files show the Seam icons in the explorer, the tabs and quick open.
+- Seam, C, C++, C#, Go, Java and Pascal color type names where they are used: declarations, parameters, casts, literals and generic arguments.
+- Rust: `Some`, `None`, `Ok` and `Err` are values, attributes keep their arguments, module paths color as namespaces. Zig: `error.Name` is a value.
+- Python: string prefixes (`rb""`, `f""`), soft keywords (`match`, `case`, `type`), annotation types and format specs in f-strings.
+- Ruby: regular expression and `%` literals, `<<EOF` here-documents, multi-line `/x` regular expressions and `?x` character literals.
+- JavaScript, TypeScript and TSX: regular expression literals, and keywords used as property names color as names.
+- PHP: attributes keep their brackets, class names in use are types, single-quoted strings have no escapes.
+- Shell: `case` arms no longer break bracket pairs, `$( )` nests, and `${x#y}` inside a string colors correctly.
+- Kotlin and Java: soft keywords such as `value`, `data`, `record` and `permits` are keywords only where they start a declaration.
+- Nix: `''$`, `'''` and `''\` are escapes in an indented string. Nim: number suffixes, character literals and multi-line doc comments. Haskell: `True` and `False` are constants.
+- A here-document whose `#{ }` holds a string ends at its tag again; before, the rest of the file colored as a string.
+- Grammar highlighting is faster: about 20% for Seam and twice as fast for Pascal on large files.
+- The theme has a Syntax color for each kind of token: `types`, `constants`, `escapes`, `preprocessor`, `namespaces`, `properties` and `punctuation` are new. A theme that does not set them keeps its old colors.
+- Plugins: `colors` takes a kind with a detail (`["type.builtin"]`). The Odin plugin lists every kind it colors, with `type.builtin` and `constant.builtin`.
+- Lua, Ruby, shell and Pascal fold by their block keywords (`function … end`, `def … end`, `if … fi`, `case … esac`, `class … end`) instead of by indentation.
+- `thor.lexer`: `statement = "open"`, `"close"` or `true` on a word bracket pair, and `open` / `close` on a pattern, mark block keywords for folds.
 
 # 2026.12.2
 
