@@ -642,3 +642,94 @@ test_hook_token :: proc(t: ^testing.T) {
     }
     testing.expect_value(t, doc.states[1].delim, u16(1))
 }
+
+// Folds of a grammar over `src`, lexed whole.
+@(private = "file")
+folds_of :: proc(g: ^Grammar, src: string) -> []Fold {
+    doc: Doc
+    doc_init(&doc, g, src)
+    defer doc_destroy(&doc)
+    doc_lex_until(&doc, src, doc_line_count(&doc))
+    return doc_folds(&doc, src, context.temp_allocator)
+}
+
+// A statement bracket word opens only where a statement starts; a word after `.` or before `:` is no bracket.
+@(test)
+test_statement_brackets :: proc(t: ^testing.T) {
+    kws      := [?]string{"def", "if", "end", "return"}
+    kw       := [?]Keyword_Def{{scope = .Keyword, words = kws[:]}}
+    ops      := [?]string{"=", "."}
+    brackets := [?][2]string{{"def", "end"}, {"if", "end"}}
+    stmt     := [?]string{"if"}
+    g        := must_compile(t, {name = "rb", main = {keywords = kw[:], operators = ops[:], brackets = brackets[:], statement = stmt[:]}})
+    defer grammar_destroy(g)
+    src   := "def a\n  return if x\n  y = if z\n    1\n  end\n  r.end\n  f(end: 2)\n  if w\n    2\n  end\nend\n"
+    folds := folds_of(g, src)
+    testing.expect_value(t, len(folds), 3)
+    if len(folds) == 3 {
+        testing.expect_value(t, folds[0], Fold{0, 10})
+        testing.expect_value(t, folds[1], Fold{2, 4})
+        testing.expect_value(t, folds[2], Fold{7, 9})
+    }
+
+    bad := [?]string{"while"}
+    if _, err := compile({name = "bad", main = {keywords = kw[:], brackets = brackets[:], statement = bad[:]}}); err != nil {
+        compile_error_destroy(err.?)
+    } else {
+        testing.expect(t, false, "a statement word that opens no pair is an error")
+    }
+}
+
+// A pattern with `open` or `close` flags its first token, so a pushed state can be a fold.
+@(test)
+test_pattern_open_close :: proc(t: ^testing.T) {
+    kws      := [?]string{"case", "in"}
+    kw       := [?]Keyword_Def{{scope = .Keyword, words = kws[:]}}
+    opens    := [?]Scope{.Keyword, .Keyword}
+    patterns := [?]Pattern_Def{
+        {match = `\b(case)\s[^\n]*\s(in)\b`, captures = opens[:], relex = true, open = true, hook = -1},
+        {match = `\besac\b`, scope = .Keyword, close = true, hook = -1},
+    }
+    g        := must_compile(t, {name = "sh", main = {keywords = kw[:], patterns = patterns[:]}})
+    defer grammar_destroy(g)
+    folds := folds_of(g, "x\ncase $a in\n  b) y ;;\nesac\n")
+    testing.expect_value(t, len(folds), 1)
+    if len(folds) == 1 {
+        testing.expect_value(t, folds[0], Fold{1, 3})
+    }
+}
+
+// A string closed inside the interpolation of a heredoc keeps the heredoc's end tag.
+@(test)
+test_heredoc_string_in_interpolation :: proc(t: ^testing.T) {
+    interps  := [?]Interpolate_Def{{open = "#{", close = "}"}}
+    heredocs := [?]Heredoc_Def{{start = "<<", strip = "~", interpolate = interps[:]}}
+    strs     := [?]String_Def{{open = "\"", escape = "\\"}}
+    kws      := [?]string{"end"}
+    kw       := [?]Keyword_Def{{scope = .Keyword, words = kws[:]}}
+    g        := must_compile(t, {name = "rb", main = {heredoc = heredocs[:], strings = strs[:], keywords = kw[:]}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "x(<<~DATA)\n  #{k || \"l\"}: v\n  DATA\nend\n")
+    testing.expect_value(t, scope_of(seen, "\"l\""), Scope.String)
+    testing.expect_value(t, scope_of(seen, "DATA"), Scope.Tag)
+    last := seen[len(seen) - 1]
+    testing.expect_value(t, last.text, "end")
+    testing.expect_value(t, last.scope, Scope.Keyword)
+}
+
+// A statement closer closes only where a statement starts: shell `echo done` does not end the loop.
+@(test)
+test_statement_closer :: proc(t: ^testing.T) {
+    kws      := [?]string{"for", "do", "done", "echo"}
+    kw       := [?]Keyword_Def{{scope = .Keyword, words = kws[:]}}
+    ops      := [?]string{";"}
+    brackets := [?][2]string{{"do", "done"}}
+    stmt     := [?]string{"done"}
+    g        := must_compile(t, {name = "sh", main = {keywords = kw[:], operators = ops[:], brackets = brackets[:], statement = stmt[:]}})
+    defer grammar_destroy(g)
+    folds := folds_of(g, "for x; do\n  echo done\n  y; done\nz\n")
+    testing.expect_value(t, len(folds), 1)
+    if len(folds) == 1 {
+        testing.expect_value(t, folds[0], Fold{0, 2})
+    }
+}

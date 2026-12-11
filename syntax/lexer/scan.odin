@@ -322,10 +322,13 @@ span_flags :: proc(sc: ^Scan) -> Token_Flags {
 @(private)
 close_span :: proc(sc: ^Scan, end: int, scope: Scope) {
     emit(sc, sc.piece, end, scope, span_flags(sc))
+    // A string closed inside the interpolation of a heredoc keeps the heredoc's tag.
+    if top := top_frame(sc); top >= FRAME_SPAN && top < FRAME_INTERP && sc.g.spans[int(top - FRAME_SPAN)].kind != .String {
+        sc.delim = 0
+    }
     pop_frame(sc)
     sc.pos = end
     sc.piece = end
-    sc.delim = 0
     sc.depth = 0
     sc.open_tok = -1
     sc.from_prev = false
@@ -649,8 +652,9 @@ scan_open :: proc(sc: ^Scan, o: Opener) -> bool {
 
 @(private)
 apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
-    src := sc.lx.src
-    e   := end
+    src   := sc.lx.src
+    e     := end
+    first := len(sc.lx.tokens)
     if rule.hook >= 0 && sc.lx.hook != nil {
         he, scope, ns, ok := sc.lx.hook(sc.lx.hook_data, rule.hook, src, start, sc.delim)
         if ok && he > start {
@@ -704,6 +708,9 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
         }
     } else {
         emit(sc, start, end, rule.scope)
+    }
+    if (rule.open || rule.close) && len(sc.lx.tokens) > first {
+        sc.lx.tokens[first].flags += rule.open ? {.Open} : {.Close}
     }
     sc.pos = e
     sc.prev_word = ""
@@ -863,9 +870,9 @@ scan_token :: proc(sc: ^Scan, st: ^State) {
                 switch op.kind {
                 case .Operator:
                     emit(sc, sc.pos, sc.pos + len(op.text), .Operator)
-                case .Open:
+                case .Open, .Open_Statement:
                     emit(sc, sc.pos, sc.pos + len(op.text), .Punctuation, {.Open})
-                case .Close:
+                case .Close, .Close_Statement:
                     emit(sc, sc.pos, sc.pos + len(op.text), .Punctuation, {.Close})
                 }
                 sc.pos += len(op.text)
@@ -948,6 +955,37 @@ gap_string :: proc(sc: ^Scan, st: ^State, b: u8) -> bool {
     return false
 }
 
+// True when the word at [start, end) is a member or a key, not a bracket: after `.` (`range.end`), or
+// before a `:` that is not `::` or `:=` (Ruby `end: 2`).
+@(private)
+member_word :: proc(sc: ^Scan, start, end: int) -> bool {
+    src := sc.lx.src
+    if start > sc.ls && src[start - 1] == '.' && (start - 1 == sc.ls || src[start - 2] != '.') {
+        return true
+    }
+    if end < sc.seg_end && src[end] == ':' {
+        return end + 1 >= sc.seg_end || (src[end + 1] != ':' && src[end + 1] != '=')
+    }
+    return false
+}
+
+// True when the word at `start` starts a statement: the first on its line, or after an operator byte
+// other than `.`, `?` and `!`, an open bracket, `;` or `,`. Ruby `return if x` and `save! if x` are no statement.
+@(private)
+at_statement :: proc(sc: ^Scan, start: int) -> bool {
+    src := sc.lx.src
+    for i := start - 1; i >= sc.ls; i -= 1 {
+        switch src[i] {
+        case ' ', '\t':
+            continue
+        case '=', '(', '[', '{', ';', ',', '|', '&', '<', '>', '+', '-', '*', '/', '%', '^', '~':
+            return true
+        }
+        return false
+    }
+    return true
+}
+
 // True when the identifier at sc.pos ends at `end` and is a keyword or a bracket word.
 @(private)
 is_keyword_word :: proc(sc: ^Scan, st: ^State, end: int) -> bool {
@@ -1009,8 +1047,24 @@ scan_ident :: proc(sc: ^Scan, st: ^State) {
         key = string(buf[:len(word)])
     }
     sc.pos = end
-    if kind, ok := st.bracket_words[key]; ok {
-        emit(sc, start, end, .Keyword, kind == .Open ? {.Open} : {.Close})
+    if kind, ok := st.bracket_words[key]; ok && !member_word(sc, start, end) {
+        flags: Token_Flags
+        switch kind {
+        case .Open:
+            flags = {.Open}
+        case .Close:
+            flags = {.Close}
+        case .Open_Statement:
+            if at_statement(sc, start) {
+                flags = {.Open}
+            }
+        case .Close_Statement:
+            if at_statement(sc, start) {
+                flags = {.Close}
+            }
+        case .Operator:
+        }
+        emit(sc, start, end, .Keyword, flags)
         sc.prev_word = word
         return
     }

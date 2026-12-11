@@ -110,6 +110,8 @@ Op_Kind :: enum u8 {
     Operator,
     Open,
     Close,
+    Open_Statement,  // a bracket word that opens only at the start of a statement
+    Close_Statement, // a bracket word that closes only at the start of a statement
 }
 
 @(private)
@@ -133,6 +135,8 @@ Pattern_Rule :: struct {
     lookahead:   bool,
     relex:       bool,
     not_keyword: int,
+    open:        bool,
+    close:       bool,
 }
 
 @(private)
@@ -295,6 +299,7 @@ inherit_state :: proc(main, d: State_Def) -> State_Def {
     }
     if len(d.brackets) > 0 {
         out.brackets = d.brackets
+        out.statement = d.statement
     }
     if len(d.line_start) > 0 {
         out.line_start = d.line_start
@@ -517,6 +522,12 @@ compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Er
         }
         for text, side in pair {
             kind := side == 0 ? Op_Kind.Open : Op_Kind.Close
+            if slice.contains(d.statement, text) {
+                if !is_word_byte(text[0]) {
+                    return Compile_Error{fmt.aprintf("state %q: statement bracket %q is not a word", d.name, text), 0}
+                }
+                kind = side == 0 ? .Open_Statement : .Close_Statement
+            }
             if is_word_byte(text[0]) {
                 key := d.case_insensitive ? strings.to_lower(text) : strings.clone(text)
                 if key in st.bracket_words {
@@ -527,6 +538,15 @@ compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Er
             } else {
                 add_op(st, text, kind)
             }
+        }
+    }
+    for word in d.statement {
+        found := false
+        for pair in d.brackets {
+            found ||= pair[0] == word || pair[1] == word
+        }
+        if !found {
+            return Compile_Error{fmt.aprintf("state %q: statement word %q is in no bracket pair", d.name, word), 0}
         }
     }
 
@@ -610,7 +630,12 @@ pattern_rule :: proc(g: ^Grammar, state: string, p: Pattern_Def) -> (rule: Patte
     if p.not_keyword < 0 || p.not_keyword > len(p.captures) {
         return {}, Compile_Error{fmt.aprintf("state %q: pattern %q: `not_keyword` names no capture", state, p.match), 0}
     }
+    if p.open && p.close {
+        return {}, Compile_Error{fmt.aprintf("state %q: pattern %q: `open` and `close` together", state, p.match), 0}
+    }
     rule.lookahead = p.lookahead
+    rule.open = p.open
+    rule.close = p.close
     rule.relex = p.relex
     rule.not_keyword = p.not_keyword
     if len(p.captures) > 0 {

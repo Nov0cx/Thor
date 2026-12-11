@@ -23,6 +23,7 @@ State_Def :: struct {
     calls:            Maybe(string), // the byte sequence after a called name, "(" by default
     declares:         []Declare_Def,
     brackets:         [][2]string,
+    statement:        []string, // bracket words that count only at the start of a statement
     indent_blocks:    bool,
     line_start:       []Pattern_Def,
     patterns:         []Pattern_Def,
@@ -117,4 +118,6 @@ Pattern_Def :: struct {
     lookahead:   bool, // the token ends after the last capture; the rest is lexed again
     relex:       bool, // the match outside the captures is lexed by the primitives of the state
     not_keyword: int,  // a capture, from 1, whose text must not be a keyword; 0 for none
+    open:        bool, // the first token of the match opens a bracket node: shell `case … in`
+    close:       bool, // the first token of the match closes a bracket node: shell `esac`
 }

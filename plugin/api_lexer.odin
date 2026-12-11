@@ -235,6 +235,8 @@ read_pattern :: proc(r: ^Lexer_Reader, e: c.int, out: rawptr) {
         set = get_string(L, e, "set"),
         pop = get_bool(L, e, "pop"),
         lookahead = get_bool(L, e, "lookahead"),
+        open = get_bool(L, e, "open"),
+        close = get_bool(L, e, "close"),
         relex = get_bool(L, e, "relex"),
         not_keyword = get_int(L, e, "not_keyword"),
         hook = -1,
@@ -435,17 +437,35 @@ read_state :: proc(r: ^Lexer_Reader, t: c.int, name: string) -> lexer.State_Def 
     if lua.istable(L, -1) {
         bt    := lua.gettop(L)
         pairs := make([dynamic][2]string, context.temp_allocator)
+        stmt  := make([dynamic]string, context.temp_allocator)
         for i in 1 ..= list_len(L, bt) {
             lua.rawgeti(L, bt, i)
             pair := read_strings(r)
             if len(pair) == 2 {
                 append(&pairs, [2]string{pair[0], pair[1]})
+                if lua.istable(L, -1) {
+                    get(L, lua.gettop(L), "statement")
+                    switch {
+                    case lua.type(L, -1) == .BOOLEAN:
+                        if lua.toboolean(L, -1) {
+                            append(&stmt, pair[0], pair[1])
+                        }
+                    case lua.type(L, -1) == .STRING && string(lua.tostring(L, -1)) == "open":
+                        append(&stmt, pair[0])
+                    case lua.type(L, -1) == .STRING && string(lua.tostring(L, -1)) == "close":
+                        append(&stmt, pair[1])
+                    case !lua.isnil(L, -1):
+                        reader_fail(r, "%s", "brackets: statement is true, \"open\" or \"close\"")
+                    }
+                    lua.pop(L, 1)
+                }
             } else {
                 reader_fail(r, "%s", "brackets: each entry needs { open, close }")
             }
             lua.pop(L, 1)
         }
         d.brackets = pairs[:]
+        d.statement = stmt[:]
     }
     lua.pop(L, 1)
 
