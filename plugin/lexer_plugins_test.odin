@@ -255,6 +255,35 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             },
             {-1, -1},
         },
+        {
+            ".sh",
+            "f() {\n" +
+                "  x=$(a (b) c)\n" +
+                "  case \"$1\" in\n" +
+                "    -h|--help|\"\") usage ;;\n" +
+                "    x) echo \":)\" ${a/${b}/c} ;;\n" +
+                "    *) echo \"${x#*=} ${y:-d}\" ;;\n" +
+                "  esac\n" +
+                "  echo 'q'\n" +
+                "}\n",
+            {
+                {"f()", "functions"},
+                {"case", "keywords"},
+                {"in\n", "keywords"},
+                {"\"\")", "strings"},
+                {") usage", "operators"},
+                {"\":)\"", "strings"},
+                {"${a/", "variables"},
+                {"/c}", "variables"},
+                {") echo \"$", "operators"},
+                {"#*=", "strings"},
+                {":-d", "strings"},
+                {"\" ;;", "strings"},
+                {"esac", "keywords"},
+                {"'q'", "strings"},
+            },
+            {0, 8},
+        },
         {"BUILD", "cc_library(\n    name = \"x\",\n)\n", {{"cc_library", "functions"}, {"name", "variables"}, {"\"x\"", "strings"}}, {0, 2}},
         {
             ".rb",

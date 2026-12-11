@@ -4,18 +4,37 @@
 
 local KEYWORDS = {
     "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done",
-    "case", "esac", "in", "function", "select", "return", "break", "continue",
+    "case", "in", "function", "select", "return", "break", "continue",
     "exit", "local", "export", "readonly", "declare", "typeset", "source",
     "eval", "exec", "trap", "set", "unset", "shift", "alias", "unalias", "let",
     "echo", "printf", "read", "cd", "pwd", "test", "true", "false", "getopts",
     "wait", "umask", "ulimit", "times", "type", "command", "builtin",
 }
 
--- `$name` and `${...}` inside a double-quoted string or an unquoted here-document.
+-- `$name` and `${...}` inside a double-quoted string or an unquoted here-document;
+-- the operator text of `${x#y}` and `${x:-y}` is a string.
 local EXPAND = {
-    { open = "${", close = "}" },
+    { open = "${", close = "}", format = "#%/:^," },
     { open = "$" },
 }
+
+-- `$(` is `$` before a bracket, so a bracket inside the command nests.
+local PATTERNS = {
+    { match = [=[\\[^\n]]=], scope = "escape" },
+    { match = [=[(\$)\(]=], captures = { "punctuation" }, relex = true, lookahead = true },
+    { match = [=[\b(case)\s[^\n]*\s(in)\b]=], captures = { "keyword", "keyword" }, relex = true, push = "arms" },
+    { match = [=[([A-Za-z_][A-Za-z0-9_]*)\s*\(\)]=], captures = { "function" } },
+    { match = [=[\$\{(?:[^{}]|\$\{[^{}]*\})*\}]=], scope = "variable" },
+    { match = [=[\$[A-Za-z_][A-Za-z0-9_]*]=], scope = "variable" },
+    { match = [=[\$[0-9@*#?$!\-]]=], scope = "variable" },
+    { match = [=[\besac\b]=], scope = "keyword" },
+}
+
+-- `esac` is no keyword: a pattern that matches a keyword lexes it as one and does not pop.
+local ARM_PATTERNS = { { match = [=[\besac\b]=], scope = "keyword", pop = true } }
+for _, p in ipairs(PATTERNS) do
+    ARM_PATTERNS[#ARM_PATTERNS + 1] = p
+end
 
 thor.register_language {
     name       = "Shell",
@@ -38,18 +57,16 @@ thor.register_language {
             operators = { "&&", "||", ";;", ">>", "|", "&", ";", "<", ">", "=" },
             brackets  = { { "{", "}" }, { "(", ")" }, { "[[", "]]" } },
             declares  = { ["function"] = "function" },
-            patterns  = {
-                { match = [=[\$\(]=], scope = "punctuation", push = "subshell" },
-                { match = [=[([A-Za-z_][A-Za-z0-9_]*)\s*\(\)]=], captures = { "function" } },
-                { match = [=[\$\{[^}]*\}]=], scope = "variable" },
-                { match = [=[\$[A-Za-z_][A-Za-z0-9_]*]=], scope = "variable" },
-                { match = [=[\$[0-9@*#?$!\-]]=], scope = "variable" },
-            },
+            patterns  = PATTERNS,
         },
         states = {
-            subshell = {
-                inherit  = true,
-                patterns = { { match = [=[\)]=], scope = "punctuation", pop = true } },
+            -- The arms of a `case`: a pattern before `)` is not a bracket.
+            arms = {
+                inherit    = true,
+                line_start = {
+                    { match = [=[(\(?)(?:[^\s()#;\\"']|\\[^\n]|"[^"\n]*"|'[^'\n]*')(?:[^()\n;\\"']|\\[^\n]|"[^"\n]*"|'[^'\n]*')*(\))]=], captures = { "operator", "operator" }, relex = true },
+                },
+                patterns   = ARM_PATTERNS,
             },
         },
     },
