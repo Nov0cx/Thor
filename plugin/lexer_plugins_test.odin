@@ -942,6 +942,21 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {-1, -1},
         },
         {
+            ".ml",
+            "let f x = 1\n" + "let g = Some 2\n" + "let rec loop n = Foo.bar Ok\n" + "module M = Map.Make (String)\n",
+            {
+                {"f x", "functions"},
+                {"g =", "variables"},
+                {"Some", "constants"},
+                {"loop", "functions"},
+                {"Foo", "namespaces"},
+                {"Ok", "constants"},
+                {"M =", "namespaces"},
+                {"String", "namespaces"},
+            },
+            {-1, -1},
+        },
+        {
             ".php",
             "<?php\n" + "namespace A\\B;\n" + "$y = \"it $name {$this->f(\"{$w}s\")} $5\";\n" + "$z = MAX_SIZE;\n" + "if ($a) {\n" + "  g();\n" + "}\n",
             {

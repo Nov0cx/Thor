@@ -35,9 +35,25 @@ thor.register_language {
         },
         declares  = { let = "variable", rec = "function", type = "type", module = "namespace" },
         patterns  = {
-            { match = [=['(\\[^']*|[^\\'])']=], scope = "character" },
+            -- A binding with a parameter is a function.
+            { match = [=[(?:let|and)\s+(?:rec\s+)?([a-z_][\w']*)\s+[A-Za-z_(~?{\[]]=], captures = { "function" }, relex = true, lookahead = true, not_keyword = 1 },
+            { match = [=[module\b]=], scope = "keyword", force = true, push = "path" },
+            { match = [=[(?:open!?|include)\s+([A-Z][\w']*)]=], captures = { "namespace" }, relex = true },
+            { match = [=['(\\[^\n][^'\n]*|[^\\'\n])']=], scope = "character" },
             { match = [=['[a-z_]\w*]=], scope = "type" },
-            { match = [=[[A-Z][\w']*]=], scope = "namespace" },
+            { match = [=[[A-Z][\w']*]=], scope = "constant" },
+            { match = [=[([A-Z][\w']*)\s*\.]=], captures = { "namespace" }, lookahead = true },
+        },
+        states    = {
+            -- The rest of a line after `module`: a capitalized name is a module.
+            path = {
+                inherit  = true,
+                eol      = true,
+                patterns = {
+                    { match = [=[(?:struct|sig|in|let|fun)\b]=], back = true, pop = true },
+                    { match = [=[[A-Z][\w']*]=], scope = "namespace" },
+                },
+            },
         },
     },
 }
