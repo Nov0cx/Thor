@@ -14,9 +14,12 @@ NFA_MAX :: 1 << 16
 REPEAT_MAX :: 256
 // Cached DFA states of one automaton; past the cap the cache is cleared.
 DFA_MAX_STATES :: 2048
-// The most (node, position) cells a capture search marks; past it the regex VM runs.
+// The most (node, position) cells a capture search marks; past it a match has no captures.
 @(private)
-CAPTURE_CELLS_MAX :: 1 << 20
+CAPTURE_CELLS_MAX :: 1 << 24
+// Private-use runes that stand for the capture bounds in a rewritten pattern: slot `i` is GROUP_MARK + i.
+@(private)
+GROUP_MARK :: rune(0xF0000)
 
 @(private)
 Nfa_Op :: enum u8 {
@@ -116,38 +119,41 @@ dfa_clear_cache :: proc(d: ^Dfa) {
     d.generation += 1
 }
 
-// A capture automaton for one pattern: its groups save their bounds. False when the DFA cannot run the pattern.
+// A capture automaton for one pattern: its groups save their bounds.
 @(private)
-capture_nfa :: proc(pattern: string) -> (d: Dfa, start: i32, ok: bool) {
+capture_nfa :: proc(pattern: string) -> (d: Dfa, start: i32, err: Maybe(Pattern_Error)) {
     arena: virtual.Arena
-    if virtual.arena_init_growing(&arena) != nil {
-        return {}, -1, false
+    if aerr := virtual.arena_init_growing(&arena); aerr != nil {
+        return {}, -1, Pattern_Error{fmt.aprintf("out of memory: %v", aerr), 0}
     }
     defer virtual.arena_destroy(&arena)
     outer := context.allocator
     body: rx.Node
     {
         context.allocator = virtual.arena_allocator(&arena)
-        tree, perr := rx.parse(escape_hashes(pattern, context.temp_allocator), {})
+        text, offsets, groups := rewrite_groups(pattern, true, context.allocator)
+        if groups > MAX_CAPTURES {
+            context.allocator = outer
+            return {}, -1, Pattern_Error{fmt.aprintf("pattern %q: more than %d capture groups", pattern, MAX_CAPTURES), 0}
+        }
+        tree, perr := rx.parse(text, {})
         if perr != nil {
-            return {}, -1, false
+            context.allocator = outer
+            return {}, -1, Pattern_Error{fmt.aprintf("pattern %q: %v", pattern, perr), source_offset(offsets, parse_error_offset(perr))}
         }
         body, _, _ = strip_asserts(tree)
     }
     context.allocator = outer
     d.saves = true
     d.nodes = make([dynamic]Nfa_Node)
-    match  := nfa_add(&d, Nfa_Node{op = .Match})
-    s, err := nfa_compile(&d, body, match, pattern)
+    match := nfa_add(&d, Nfa_Node{op = .Match})
+    start, err = nfa_compile(&d, body, match, pattern)
     if err != nil {
-        if e, has := err.?; has {
-            delete(e.message)
-        }
         delete(d.nodes)
         delete(d.class_sets)
-        return {}, -1, false
+        return {}, -1, err
     }
-    return d, s, true
+    return d, start, nil
 }
 
 @(private)
@@ -157,7 +163,8 @@ Backtrack :: struct {
     restore: i32, // slot to restore, -1 for a branch to try
 }
 
-// The captures of the path the regex VM prefers that matches all of text, or matched = false.
+// The captures of the preferred path that matches all of text, or matched = false: a repeat takes
+// as much as it can and an alternation its first branch.
 // A visited bit per (node, position) keeps it linear in nodes times text length.
 @(private)
 nfa_captures :: proc(d: ^Dfa, start: i32, text: string) -> (e: Capture_Entry) {
@@ -256,10 +263,11 @@ dfa_add :: proc(d: ^Dfa, pattern: string, rule: int) -> (err: Maybe(Pattern_Erro
     end: End_Assert
     {
         context.allocator = virtual.arena_allocator(&arena)
-        tree, perr := rx.parse(escape_hashes(pattern, context.temp_allocator), {})
+        text, offsets, _ := rewrite_groups(pattern, false, context.allocator)
+        tree, perr       := rx.parse(text, {})
         if perr != nil {
             context.allocator = outer
-            return Pattern_Error{fmt.aprintf("pattern %q: %v", pattern, perr), parse_error_offset(perr)}
+            return Pattern_Error{fmt.aprintf("pattern %q: %v", pattern, perr), source_offset(offsets, parse_error_offset(perr))}
         }
         body, flags, end = strip_asserts(tree)
     }
@@ -383,6 +391,9 @@ nfa_any_utf8 :: proc(d: ^Dfa, next: i32) -> i32 {
 
 @(private)
 nfa_rune :: proc(d: ^Dfa, r: rune, next: i32) -> i32 {
+    if d.saves && r >= GROUP_MARK && r < GROUP_MARK + 2 * MAX_CAPTURES {
+        return nfa_add(d, Nfa_Node{op = .Save, lo = u8(r - GROUP_MARK), out = next})
+    }
     if r < 0x80 {
         return nfa_range(d, u8(r), u8(r), next)
     }
@@ -522,12 +533,6 @@ nfa_compile :: proc(d: ^Dfa, node: rx.Node, next: i32, pattern: string) -> (star
         }
         return tail, nil
     case ^rx.Node_Group:
-        if d.saves && n.capture && n.capture_id >= 1 && n.capture_id <= MAX_CAPTURES {
-            slot  := u8(2 * (n.capture_id - 1))
-            close := nfa_add(d, Nfa_Node{op = .Save, lo = slot + 1, out = next})
-            inner := nfa_compile(d, n.inner, close, pattern) or_return
-            return nfa_add(d, Nfa_Node{op = .Save, lo = slot, out = inner}), nil
-        }
         return nfa_compile(d, n.inner, next, pattern)
     case ^rx.Node_Anchor:
         return -1, Pattern_Error{fmt.aprintf("pattern %q: an anchor is allowed only at the start or the end", pattern), 0}
@@ -736,25 +741,74 @@ dfa_match :: proc(d: ^Dfa, line: string, pos: int, line_start: bool) -> (end: in
     return end, rule, end > pos
 }
 
-// Escapes each '#': the regex tokenizer reads one as a comment start.
-escape_hashes :: proc(pattern: string, allocator := context.allocator) -> string {
-    if strings.index_byte(pattern, '#') < 0 {
-        return pattern
-    }
-    out := strings.builder_make(0, len(pattern) + 4, allocator)
-    for i := 0; i < len(pattern); i += 1 {
-        switch pattern[i] {
-        case '\\':
-            strings.write_byte(&out, pattern[i])
-            if i + 1 < len(pattern) {
-                i += 1
-                strings.write_byte(&out, pattern[i])
-            }
-        case '#':
-            strings.write_string(&out, "\\#")
-        case:
-            strings.write_byte(&out, pattern[i])
+// The pattern as the regex parser takes it: each '#' escaped, since the tokenizer reads one as a
+// comment start, and each capture group a plain group, since the parser allows only nine. With
+// `marks`, a rune before and after the body of a group stands for its capture slots. `offsets`
+// holds the source offset of each output byte.
+@(private)
+rewrite_groups :: proc(pattern: string, marks: bool, allocator := context.allocator) -> (text: string, offsets: []int, groups: int) {
+    out  := strings.builder_make(0, len(pattern) + 16, allocator)
+    at   := make([dynamic]int, 0, len(pattern) + 16, allocator)
+    open := make([dynamic]int, allocator) // the capture index of each open group, -1 for a plain one
+    put  :: proc(out: ^strings.Builder, at: ^[dynamic]int, s: string, from: int) {
+        strings.write_string(out, s)
+        for _ in 0 ..< len(s) {
+            append(at, from)
         }
     }
-    return strings.to_string(out)
+    mark :: proc(out: ^strings.Builder, at: ^[dynamic]int, slot, from: int) {
+        n, _ := strings.write_rune(out, GROUP_MARK + rune(slot))
+        for _ in 0 ..< n {
+            append(at, from)
+        }
+    }
+    in_class := false
+    for i := 0; i < len(pattern); i += 1 {
+        c := pattern[i]
+        switch {
+        case c == '\\' && i + 1 < len(pattern):
+            put(&out, &at, pattern[i:i + 2], i)
+            i += 1
+        case c == '#':
+            put(&out, &at, "\\#", i)
+        case in_class:
+            in_class = c != ']'
+            put(&out, &at, pattern[i:i + 1], i)
+        case c == '[':
+            in_class = true
+            put(&out, &at, "[", i)
+            if i + 1 < len(pattern) && pattern[i + 1] == '^' {
+                i += 1
+                put(&out, &at, "^", i)
+            }
+        case c == '(' && i + 1 < len(pattern) && pattern[i + 1] == '?':
+            append(&open, -1)
+            put(&out, &at, "(", i)
+        case c == '(':
+            append(&open, groups)
+            put(&out, &at, "(?:", i)
+            if marks && groups < MAX_CAPTURES {
+                mark(&out, &at, 2 * groups, i)
+                put(&out, &at, "(?:", i)
+            }
+            groups += 1
+        case c == ')' && len(open) > 0:
+            if g := pop(&open); marks && g >= 0 && g < MAX_CAPTURES {
+                put(&out, &at, ")", i)
+                mark(&out, &at, 2 * g + 1, i)
+            }
+            put(&out, &at, ")", i)
+        case:
+            put(&out, &at, pattern[i:i + 1], i)
+        }
+    }
+    return strings.to_string(out), at[:], groups
+}
+
+@(private)
+source_offset :: proc(offsets: []int, offset: int) -> int {
+    if len(offsets) == 0 {
+        return 0
+    }
+    return offsets[clamp(offset, 0, len(offsets) - 1)]
 }

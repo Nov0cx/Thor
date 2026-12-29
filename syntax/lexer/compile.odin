@@ -5,12 +5,11 @@ import "core:fmt"
 import "core:slice"
 import "core:strings"
 import "core:sync"
-import "core:text/regex"
 
 // The deepest state stack; a deeper push is ignored.
 MAX_DEPTH           :: 15
-// The capture groups of a pattern, as `core:text/regex` allows them.
-MAX_CAPTURES        :: 9
+// The capture groups of a pattern.
+MAX_CAPTURES        :: 16
 // The capture cache of one grammar is cleared when it holds this many entries.
 MAX_CACHED_CAPTURES :: 4096
 // States and spans of one grammar; a frame byte holds either index.
@@ -128,10 +127,8 @@ Pattern_Rule :: struct {
     set:         int,
     pop:         bool,
     hook:        int,
-    regex:       regex.Regular_Expression,
-    has_regex:   bool,
     cap_nfa:     Dfa, // the capture automaton; nodes only
-    cap_start:   i32, // -1 when the regex VM finds the captures
+    cap_start:   i32, // -1 for a pattern with no captures
     lookahead:   bool,
     relex:       bool,
     not_keyword: int,
@@ -611,7 +608,7 @@ pattern_rule :: proc(g: ^Grammar, state: string, p: Pattern_Def) -> (rule: Patte
     if p.match == "" {
         return {}, Compile_Error{fmt.aprintf("state %q: a pattern needs `match`", state), 0}
     }
-    rule = Pattern_Rule{scope = p.scope, push = state_index(g, p.push), set = state_index(g, p.set), pop = p.pop, hook = p.hook}
+    rule = Pattern_Rule{scope = p.scope, cap_start = -1, push = state_index(g, p.push), set = state_index(g, p.set), pop = p.pop, hook = p.hook}
     if p.push != "" && rule.push < 0 {
         return {}, Compile_Error{fmt.aprintf("state %q: unknown state %q in push", state, p.push), 0}
     }
@@ -639,17 +636,13 @@ pattern_rule :: proc(g: ^Grammar, state: string, p: Pattern_Def) -> (rule: Patte
     rule.relex = p.relex
     rule.not_keyword = p.not_keyword
     if len(p.captures) > 0 {
-        re, rerr := regex.create(escape_hashes(p.match, context.temp_allocator), {.Unicode})
-        if rerr != nil {
-            return {}, Compile_Error{fmt.aprintf("state %q: pattern %q: %v", state, p.match, rerr), 0}
+        nfa, start, cerr := capture_nfa(p.match)
+        if e, failed := cerr.?; failed {
+            defer delete(e.message)
+            return {}, Compile_Error{fmt.aprintf("state %q: %s", state, e.message), e.offset}
         }
-        rule.regex = re
-        rule.has_regex = true
-        rule.cap_start = -1
-        if d, s, ok := capture_nfa(p.match); ok {
-            rule.cap_nfa = d
-            rule.cap_start = s
-        }
+        rule.cap_nfa = nfa
+        rule.cap_start = start
         rule.captures = slice.clone(p.captures)
     }
     return rule, nil
@@ -797,9 +790,6 @@ grammar_destroy :: proc(g: ^Grammar) {
 @(private)
 pattern_rule_destroy :: proc(r: ^Pattern_Rule) {
     delete(r.captures)
-    if r.has_regex {
-        regex.destroy_regex(r.regex)
-    }
     delete(r.cap_nfa.nodes)
     delete(r.cap_nfa.class_sets)
 }

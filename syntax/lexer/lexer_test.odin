@@ -733,3 +733,33 @@ test_statement_closer :: proc(t: ^testing.T) {
         testing.expect_value(t, folds[0], Fold{0, 2})
     }
 }
+
+// A pattern may hold more than nine groups; one past the limit is an error with its offset.
+@(test)
+test_many_captures :: proc(t: ^testing.T) {
+    caps: [12]Scope
+    for &c in caps {
+        c = .Type
+    }
+    pats := [?]Pattern_Def{{match = `(a)?(b|bb)(c)(d)(e)(f)(g)(h)(i)(j)(k)([(#])`, captures = caps[:], hook = -1}}
+    g    := must_compile(t, Grammar_Def{name = "many", main = {patterns = pats[:]}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "bbcdefghijk#")
+    testing.expect_value(t, len(seen), 11)
+    testing.expect_value(t, scope_of(seen, "bb"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "#"), Scope.Type)
+
+    long      := strings.repeat("(a)", MAX_CAPTURES + 1, context.temp_allocator)
+    bad       := [?]Pattern_Def{{match = long, captures = caps[:], hook = -1}}
+    _, err    := compile(Grammar_Def{name = "bad", main = {patterns = bad[:]}})
+    e, failed := err.?
+    testing.expect(t, failed && strings.contains(e.message, "capture groups"), "too many groups are refused")
+    compile_error_destroy(e)
+
+    // The offset counts bytes of the pattern as written.
+    typo := [?]Pattern_Def{{match = `(a)(b)c(`, captures = caps[:], hook = -1}}
+    _, err = compile(Grammar_Def{name = "typo", main = {patterns = typo[:]}})
+    e, failed = err.?
+    testing.expect(t, failed && e.offset > 0 && e.offset <= 8, "the offset lies in the pattern")
+    compile_error_destroy(e)
+}

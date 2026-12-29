@@ -5,8 +5,6 @@ import "core:log"
 import "core:simd"
 import "core:strings"
 import "core:sync"
-import regex_common "core:text/regex/common"
-import "core:text/regex/virtual_machine"
 import "core:unicode/utf8"
 
 // Runs a Lua hook for one token: the token end, its scope and the new hook state.
@@ -662,7 +660,7 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
             emit(sc, start, e, scope)
             sc.delim = ns
         }
-    } else if rule.has_regex && rule.relex {
+    } else if rule.cap_start >= 0 && rule.relex {
         if cap := rule_captures(sc.g, rule, src[start:end]); cap.matched {
             cur  := start
             last := start
@@ -688,9 +686,9 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
                 relex_gap(sc, cur, end, start)
             }
         } else {
-            emit(sc, start, end, rule.scope)
+            relex_gap(sc, start, end, start)
         }
-    } else if rule.has_regex {
+    } else if rule.cap_start >= 0 {
         if cap := rule_captures(sc.g, rule, src[start:end]); cap.matched {
             last := 0
             for i in 0 ..< min(len(rule.captures), MAX_CAPTURES) {
@@ -743,12 +741,7 @@ rule_captures :: proc(g: ^Grammar, rule: ^Pattern_Rule, text: string) -> (e: Cap
             return hit
         }
     }
-    if rule.cap_start >= 0 {
-        e = nfa_captures(&rule.cap_nfa, rule.cap_start, text)
-    }
-    if !e.matched {
-        e = vm_captures(rule, text)
-    }
+    e = nfa_captures(&rule.cap_nfa, rule.cap_start, text)
     if key == "" {
         return
     }
@@ -762,34 +755,6 @@ rule_captures :: proc(g: ^Grammar, rule: ^Pattern_Rule, text: string) -> (e: Cap
     }
     if key not_in g.cap_cache {
         g.cap_cache[strings.clone(key, g.allocator)] = e
-    }
-    return
-}
-
-// The captures from the regex VM, for a pattern the capture automaton cannot run.
-@(private)
-vm_captures :: proc(rule: ^Pattern_Rule, text: string) -> (e: Capture_Entry) {
-    for &p in e.pos {
-        p = {-1, -1}
-    }
-    vm := virtual_machine.create(rule.regex.program, text, context.temp_allocator)
-    vm.class_data = rule.regex.class_data
-    saved: ^[2 * regex_common.MAX_CAPTURE_GROUPS]int
-    {
-        context.allocator = context.temp_allocator
-        if .Unicode in rule.regex.flags {
-            saved, e.matched = virtual_machine.run(&vm, true)
-        } else {
-            saved, e.matched = virtual_machine.run(&vm, false)
-        }
-    }
-    if e.matched && saved != nil {
-        for i in 0 ..< MAX_CAPTURES {
-            a, b := saved[2 * (i + 1)], saved[2 * (i + 1) + 1]
-            if a >= 0 && b >= a {
-                e.pos[i] = {i32(a), i32(b)}
-            }
-        }
     }
     return
 }
@@ -1003,7 +968,7 @@ is_keyword_word :: proc(sc: ^Scan, st: ^State, end: int) -> bool {
 // True when the `not_keyword` capture of `rule` over [sc.pos, end) is a keyword, so the rule does not apply.
 @(private)
 keyword_guard :: proc(sc: ^Scan, st: ^State, rule: ^Pattern_Rule, end: int) -> bool {
-    if rule.not_keyword == 0 || !rule.has_regex {
+    if rule.not_keyword == 0 || rule.cap_start < 0 {
         return false
     }
     cap := rule_captures(sc.g, rule, sc.lx.src[sc.pos:end])
