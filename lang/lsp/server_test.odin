@@ -1489,3 +1489,29 @@ test_server_stop_cancels_handshake :: proc(t: ^testing.T) {
     server_stop(s)
     testing.expect(t, time.tick_since(start) < DEADLINE_START / 2, "the stop waited out the handshake")
 }
+
+// The walk up ends at the root, which keeps its separator.
+@(test)
+test_parent_dir_stops_at_the_root :: proc(t: ^testing.T) {
+    Case :: struct {
+        dir:  string,
+        want: string, // "" when there is none
+    }
+    for c in ([]Case{
+        {`C:\ws\src`, `C:\ws`},
+        {`C:\ws`, `C:\`},
+        {`C:\`, ""},
+        {"C:/ws", "C:/"},
+        {"C:", ""},
+        {"/home/ws", "/home"},
+        {"/home", "/"},
+        {"/", ""},
+        {`\\server\share\ws`, `\\server\share`},
+        {`\\server`, ""},
+        {"ws", ""},
+        {"", ""},
+    }) {
+        got, ok := parent_dir(c.dir)
+        testing.expectf(t, got == c.want && ok == (c.want != ""), "%q: got %q %v, want %q", c.dir, got, ok, c.want)
+    }
+}

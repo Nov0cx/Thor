@@ -1330,17 +1330,35 @@ server_root :: proc(s: ^Server, path: string) -> string {
         if has_marker(at, s.config.root_markers, s.allocator) {
             return strings.clone(at, s.allocator)
         }
-        separator := strings.last_index_any(at, "/\\")
-        if separator <= 0 {
-            break
-        }
-        at = at[:separator]
+        at = parent_dir(at) or_break
     }
 
     if s.workspace != "" {
         return strings.clone(s.workspace, s.allocator)
     }
     return strings.clone(dir, s.allocator)
+}
+
+// The directory above `dir`, a slice of it. A root keeps its separator, since a
+// bare "C:" names the current directory of that drive. False above a root.
+@(private)
+parent_dir :: proc(dir: string) -> (string, bool) {
+    separator := strings.last_index_any(dir, "/\\")
+    if separator < 0 {
+        return "", false
+    }
+    // "//server" is the host of a share, not a directory.
+    if separator == 1 && (dir[0] == '/' || dir[0] == '\\') {
+        return "", false
+    }
+    end := separator
+    if separator == 0 || dir[separator - 1] == ':' {
+        end = separator + 1
+    }
+    if end == len(dir) {
+        return "", false
+    }
+    return dir[:end], true
 }
 
 @(private)
