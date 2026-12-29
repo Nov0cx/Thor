@@ -13,9 +13,10 @@ import "core:strings"
 // It returns every shell installed on this machine, best first. The result is
 // owned; release it with profiles_destroy.
 //
-//     is_executable :: proc(path: string) -> bool
+//     executable_at :: proc(path: string, allocator := context.allocator) -> (string, bool)
 //
-// It is true when `path` is a file the platform can start.
+// It gives the program `path` names: `path` itself, or on Windows `path` with
+// the first program suffix that names a file. The result is owned.
 
 // How a shell spells the things the terminal has to say. One entry per syntax,
 // not per shell: bash, zsh, dash and git bash all share Posix.
@@ -77,7 +78,7 @@ which :: proc(name: string, allocator := context.allocator) -> (string, bool) {
 }
 
 // Path of `name` in the first directory of the PATH-style list `path` that holds
-// it as an executable.
+// it as a program.
 which_in :: proc(path: string, name: string, allocator := context.allocator) -> (string, bool) {
     path := path
     if path == "" {
@@ -90,8 +91,8 @@ which_in :: proc(path: string, name: string, allocator := context.allocator) -> 
             continue
         }
         candidate := strings.concatenate({trimmed, "/", name}, context.temp_allocator)
-        if is_executable(candidate) {
-            return strings.clone(candidate, allocator), true
+        if found, ok := executable_at(candidate, allocator); ok {
+            return found, true
         }
     }
     return "", false

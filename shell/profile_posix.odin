@@ -5,13 +5,16 @@ import "core:os"
 import "core:strings"
 import "core:sys/posix"
 
-// A file with the execute permission for this process.
-is_executable :: proc(path: string) -> bool {
+// `path` itself when it is a file with the execute permission for this process.
+executable_at :: proc(path: string, allocator := context.allocator) -> (string, bool) {
     if !os.is_file(path) {
-        return false
+        return "", false
     }
     cpath := strings.clone_to_cstring(path, context.temp_allocator)
-    return posix.access(cpath, {.X_OK}) == .OK
+    if posix.access(cpath, {.X_OK}) != .OK {
+        return "", false
+    }
+    return strings.clone(path, allocator), true
 }
 
 // A shell to look for, and how to drive it once found.

@@ -514,7 +514,7 @@ Files:
 | `capability.odin` | `initialize` result to the kinds a server answers. |
 | `document.odin` | Per-document sync state. |
 | `config.odin` | `settings/lsp.lua` and `.thor/lsp.lua`. |
-| `executable.odin` | PATH lookup with PATHEXT. |
+| `executable.odin` | The program and the command line of a server; the PATH search is `shell.which`. |
 | `requests.odin` | Kind to LSP method and params. |
 | `decode.odin` | LSP payload to `lang.Result`. |
 

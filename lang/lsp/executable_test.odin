@@ -84,20 +84,20 @@ test_executable_search_skips_unstartable :: proc(t: ^testing.T) {
     testing.expect(t, os.write_entire_file(early + "/tsls", transmute([]byte)string("#!/bin/sh\n")) == nil)
     when ODIN_OS == .Windows {
         testing.expect(t, os.write_entire_file(late + "/tsls.cmd", transmute([]byte)string("@echo off\n")) == nil)
-        path, ok := executable_search(list, "tsls")
+        path, ok := shell.which_in(list, "tsls")
         defer delete(path)
         testing.expect(t, ok)
         testing.expect_value(t, path, late + "/tsls.cmd")
 
         testing.expect(t, os.write_entire_file(early + "/tsls.cmd", transmute([]byte)string("@echo off\n")) == nil)
-        beside, beside_ok := executable_search(list, "tsls")
+        beside, beside_ok := shell.which_in(list, "tsls")
         defer delete(beside)
         testing.expect(t, beside_ok)
         testing.expect_value(t, beside, early + "/tsls.cmd")
     } else {
         testing.expect(t, os.write_entire_file(late + "/tsls", transmute([]byte)string("#!/bin/sh\n")) == nil)
         testing.expect(t, os.chmod(late + "/tsls", {.Read_User, .Write_User, .Execute_User}) == nil)
-        path, ok := executable_search(list, "tsls")
+        path, ok := shell.which_in(list, "tsls")
         defer delete(path)
         testing.expect(t, ok)
         testing.expect_value(t, path, late + "/tsls")

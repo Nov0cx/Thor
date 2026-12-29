@@ -65,13 +65,12 @@ Latex_State :: struct {
 
 // The absolute path of a tool on PATH, in the temp allocator.
 thor_latex_tool :: proc(name: string) -> (path: string, ok: bool) {
-    if path, ok = shell.which(name, context.temp_allocator); ok {
-        return
-    }
+    // A batch file cannot be started directly, so Windows takes the .exe only.
     when ODIN_OS == .Windows {
         return shell.which(strings.concatenate({name, ".exe"}, context.temp_allocator), context.temp_allocator)
+    } else {
+        return shell.which(name, context.temp_allocator)
     }
-    return "", false
 }
 
 // A job of `kind` in `cwd`, not started yet.

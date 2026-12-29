@@ -8,9 +8,30 @@ import "core:strings"
 import win32 "core:sys/windows"
 import "../msvc"
 
-// Any file: Windows decides what starts a file by its extension, not a permission.
-is_executable :: proc(path: string) -> bool {
-    return os.is_file(path)
+// The suffixes of a program, in the order the command interpreter tries them. PATHEXT is not
+// read: it also names script types that CreateProcessW cannot start.
+PROGRAM_SUFFIXES := [?]string{".exe", ".cmd", ".bat"}
+
+// `path` itself when it has a program suffix and names a file, else `path` with the first
+// suffix that names one. A file with no program suffix is never the answer: npm puts an sh
+// shim with a bare name beside the `.cmd`.
+executable_at :: proc(path: string, allocator := context.allocator) -> (string, bool) {
+    ext := filepath.ext(path)
+    for suffix in PROGRAM_SUFFIXES {
+        if strings.equal_fold(ext, suffix) {
+            if os.is_file(path) {
+                return strings.clone(path, allocator), true
+            }
+            return "", false
+        }
+    }
+    for suffix in PROGRAM_SUFFIXES {
+        candidate := strings.concatenate({path, suffix}, context.temp_allocator)
+        if os.is_file(candidate) {
+            return strings.clone(candidate, allocator), true
+        }
+    }
+    return "", false
 }
 
 // Every shell installed on this machine, best first.
