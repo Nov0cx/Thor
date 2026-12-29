@@ -917,6 +917,31 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {1, 2},
         },
         {
+            ".js",
+            "const a = { get: 2, in: 3 };\n" +
+                "set.add(1);\n" +
+                "this.from = from;\n" +
+                "get(url);\n" +
+                "const s = 'a\\\n" +
+                "if';\n" +
+                "class A { get x() {} }\n" +
+                "if (a) {} /x\"/.test(b);\n",
+            {{"get:", ""}, {"in:", ""}, {"set", ""}, {"from =", ""}, {"get(url", "functions"}, {"if'", "strings"}, {"get x", "keywords"}, {"/x\"/", "strings"}},
+            {-1, -1},
+        },
+        {
+            ".ts",
+            "const { type } = y;\n" + "export type T = keyof U;\n" + "import a, { b } from \"c\";\n" + "x as Foo;\n" + "foo({ enum: 1 });\n",
+            {{"type }", ""}, {"type T", "keywords"}, {"from", "keywords"}, {"as", "keywords"}, {"enum", ""}},
+            {-1, -1},
+        },
+        {
+            ".tsx",
+            "const a = <p>{t ? <I text={i.n} /> : i.n}</p>;\n" + "const b = <H as=\"h4\" />;\n",
+            {{"/> : i", "operators"}, {"i.n}</", ""}, {"p>;", "tags"}, {"as=", ""}},
+            {-1, -1},
+        },
+        {
             ".sm",
             "f :: (a: *T, b: [N] Vec(T)) -> [] *Item, bool {\n" + "    x: Map(K, V);\n" + "    y := cast(T) .Type;\n" + "}\n",
             {{"T,", "types"}, {"N]", ""}, {"Vec", "types"}, {"Item", "types"}, {"bool", "types"}, {"Map", "types"}, {"K,", "types"}, {"Type;", ""}},

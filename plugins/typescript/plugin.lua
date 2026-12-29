@@ -13,6 +13,9 @@ local KEYS   = "type|get|set|delete|from|of|as|is|in|new|module|namespace|readon
     .. "abstract|async|await|function|class|return|import|export|void|typeof|keyof|unique|declare|enum|"
     .. "interface|let|var|const|with|yield|override|accessor|infer|satisfies|asserts"
 
+-- Contextual keywords that are also common variable names.
+local NAMES  = "get|set|from|of|as|async|type|is|module|namespace|declare|readonly|abstract|override|accessor|satisfies|asserts|unique|infer"
+
 thor.register_language {
     name       = "TypeScript",
     extensions = { ".ts", ".mts", ".cts" },
@@ -35,8 +38,8 @@ thor.register_language {
         },
         numbers   = "rust",
         strings   = {
-            { '"', escape = "\\" },
-            { "'", escape = "\\" },
+            { '"', escape = "\\", continues = true },
+            { "'", escape = "\\", continues = true },
             { "`", escape = "\\", multiline = true, interpolate = { { open = "${", close = "}" } } },
         },
         comments  = { line = "//", doc = "///", block = { "/*", "*/" } },
@@ -58,6 +61,10 @@ thor.register_language {
         patterns  = {
             { match = BEFORE .. "(" .. REGEX .. ")", captures = { "string" }, relex = true },
             { match = [=[(return|typeof|case|in|of|yield|await|delete|void)\s+(]=] .. REGEX .. ")", captures = { "keyword", "string" }, relex = true },
+            -- A keyword in the place of a name: a key inside a line, a member access, an assignment, a call.
+            { match = "[{,(]\\s*(" .. KEYS .. [=[)\??\s*:]=], captures = { "" }, relex = true, force = true, lookahead = true },
+            { match = "\\b(" .. NAMES .. [=[)(?:\s*[;,)\]}]|\??\.|\s*=[^>])]=], captures = { "" }, relex = true, force = true, lookahead = true },
+            { match = [=[\b(get|set|from|of)\(]=], captures = { "function" }, relex = true, force = true, lookahead = true },
             { match = [=[\??\.\s*([A-Za-z_$][\w$]*)\s*\(]=], captures = { "function" }, lookahead = true },
             { match = [=[\??\.\s*([a-z_$][\w$]*)]=], captures = { "" } },
             { match = [=[@[A-Za-z_$][\w$.]*]=], scope = "attribute" },

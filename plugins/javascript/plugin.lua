@@ -8,12 +8,17 @@
 local CLASS      = [=[\[(?:[^\]\\\n]|\\.)*\]]=]
 local REGEX      = [=[/(?:[^/*\\\[\n]|\\.|]=] .. CLASS .. [=[)(?:[^/\\\[\n]|\\.|]=] .. CLASS .. [=[)*/[dgimsuyv]*]=]
 -- The tokens a regular expression literal or a tag can follow.
-local BEFORE     = [=[(?:=>|[=(,:\[!&|?{};])+\s*]=]
+local BEFORE     = [=[(?:=>|[=(,:\[!&|?{;])+\s*]=]
+-- After a `}` a `/>` closes a tag.
+local TAIL       = [=[(?:[^/*\\\[\n>]|\\.|]=] .. CLASS .. [=[)(?:[^/\\\[\n]|\\.|]=] .. CLASS .. [=[)*/[dgimsuyv]*]=]
 local BEFORE_TAG = [=[(?:=>|[=(,:\[!&|?{};>])\s*]=]
 local TAG        = [=[[A-Za-z][\w.\-]*]=]
 -- Keywords that are also common property names.
 local KEYS       = "get|set|delete|from|of|as|in|new|async|await|function|class|return|import|export|void|"
     .. "typeof|let|var|const|with|yield|static"
+
+-- Contextual keywords that are also common variable names.
+local NAMES  = "get|set|from|of|as|async"
 
 thor.register_language {
     name       = "JavaScript",
@@ -31,8 +36,8 @@ thor.register_language {
         },
         numbers   = "rust",
         strings   = {
-            { '"', escape = "\\" },
-            { "'", escape = "\\" },
+            { '"', escape = "\\", continues = true },
+            { "'", escape = "\\", continues = true },
             { "`", escape = "\\", multiline = true, interpolate = { { open = "${", close = "}" } } },
         },
         comments  = { line = "//", doc = "///", block = { "/*", "*/" } },
@@ -52,7 +57,12 @@ thor.register_language {
         },
         patterns  = {
             { match = BEFORE .. "(" .. REGEX .. ")", captures = { "string" }, relex = true },
+            { match = [=[}\s*(/]=] .. TAIL .. ")", captures = { "string" }, relex = true },
             { match = [=[(return|typeof|case|in|of|yield|await|delete|void)\s+(]=] .. REGEX .. ")", captures = { "keyword", "string" }, relex = true },
+            -- A keyword in the place of a name: a key inside a line, a member access, an assignment, a call.
+            { match = "[{,(]\\s*(" .. KEYS .. [=[)\s*:]=], captures = { "" }, relex = true, force = true, lookahead = true },
+            { match = "\\b(" .. NAMES .. [=[)(?:\s*[;,)\]}]|\??\.|\s*=[^>])]=], captures = { "" }, relex = true, force = true, lookahead = true },
+            { match = [=[\b(get|set|from|of)\(]=], captures = { "function" }, relex = true, force = true, lookahead = true },
             { match = [=[\??\.\s*([A-Za-z_$][\w$]*)\s*\(]=], captures = { "function" }, lookahead = true },
             { match = [=[\??\.\s*([a-z_$][\w$]*)]=], captures = { "" } },
             { match = [=[(</)(]=] .. TAG .. ")", captures = { "punctuation", "tag" }, relex = true },
