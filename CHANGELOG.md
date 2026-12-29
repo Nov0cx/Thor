@@ -1,3 +1,16 @@
+# 2026.12.4
+
+- Emoji draw in color on Windows.
+- Go to symbol in workspace, find references and rename say when a workspace has more than 4000 Odin files and only a part was searched.
+- Linux: with `right_alt = "auto"`, Right Alt is a shortcut modifier on a layout that types no characters with it, such as US.
+- A font manifest whose default font cannot be read uses another registered font, not the built-in one.
+- An icon family whose font file is missing no longer takes icon names from the other families.
+- Text with a NUL byte copies whole, without the NUL.
+- CSS, Slang, Groovy and PowerShell: `/*/` and `<#>` open a comment and do not close it.
+- A language server finds its project root when the marker file is in the root of a drive.
+- Plugins: `print` and `thor.print` take any number of values of any type, as in Lua.
+- Plugins: `thor.syntax.parse_active` refuses a file outside the workspace, and a canvas `ctx` kept after `draw` draws nothing.
+
 # 2026.12.3
 
 - `.sm` and `.smi` files show the Seam icons in the explorer, the tabs and quick open.
