@@ -272,6 +272,7 @@ Workspace_Slot :: struct {
     key:   string,    // owned; path_key of the root
     epoch: u64,       // the snapshot that walked it
     files: []File_Id, // owned; sorted by path; each holds its file
+    cut:   bool,      // the root holds more files than Db.workspace_limit
 }
 
 db_init :: proc(db: ^Db, read: Read_Proc, allocator := context.allocator) {

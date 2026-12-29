@@ -755,6 +755,16 @@ test_db_workspace_walk :: proc(t: ^testing.T) {
         testing.expect_value(t, sync.atomic_load(&file_slot(&db, id).holders), 1)
     }
     snapshot_end(&snap)
+    testing.expect_value(t, db_workspace_cut(&db, dir), 0)
+
+    // A workspace of exactly the limit is whole.
+    db.workspace_limit = 3
+    if !begin(t, &db, &snap) {
+        return
+    }
+    testing.expect_value(t, len(db_workspace(&snap, dir)), 3)
+    testing.expect_value(t, db_workspace_cut(&db, dir), 0)
+    snapshot_end(&snap)
 
     db.workspace_limit = 2
     if !begin(t, &db, &snap) {
@@ -762,6 +772,8 @@ test_db_workspace_walk :: proc(t: ^testing.T) {
     }
     defer snapshot_end(&snap)
     testing.expect_value(t, len(db_workspace(&snap, dir)), 2)
+    testing.expect_value(t, db_workspace_cut(&db, dir), 2)
+    testing.expect_value(t, db_workspace_cut(&db, "elsewhere"), 0)
 }
 
 @(private = "file")
