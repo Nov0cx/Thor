@@ -535,8 +535,12 @@ A grammar folds by its token tree. Word brackets (`{ "do", "end" }`) are block k
 `.` or before a single `:` is none (`lexer.member_word`), a word in `statement` counts only at a
 statement start (`lexer.at_statement`: line start, or after an operator byte, an open bracket, `;`
 or `,`), and a pattern with `open`/`close` flags its first token, for a block a multi-word pattern
-opens (shell `case … in`). Lua, Ruby, shell and Pascal fold this way; `indent_blocks` is for
-languages without a closer (Python, Nim). Check a grammar change against a real corpus: every file's
+opens (shell `case … in`). Lua, Ruby, shell and Pascal fold this way; a `branch` pattern (`#if`, `{$IFDEF}`) lets a block that opens in two
+branches close once; `indent_blocks` is for
+languages without a closer (Python, Nim). Context goes into a state: `eol` ends it with its
+line, `back` leaves it without taking the text, and `force` keeps a pattern's scopes over a keyword. In the gaps of a
+`relex` match the state's own patterns run again, so a `push` on a bracket there can run twice. Check a grammar change
+against a real corpus: every file's
 Open and Close tokens should balance (`syntax.lexer_buffer_tokens`), and the spans of untouched
 languages should not move.
 

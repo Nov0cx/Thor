@@ -186,6 +186,8 @@ read_interps :: proc(r: ^Lexer_Reader, t: c.int) -> []lexer.Interpolate_Def {
             close = get_string(r.L, t, "close"),
             language = get_string(r.L, t, "language"),
             format = get_string(r.L, t, "format"),
+            double = get_bool(r.L, t, "double"),
+            before = get_string(r.L, t, "before"),
         }
     }
     // A single { open, close } or a list of them.
@@ -237,11 +239,24 @@ read_pattern :: proc(r: ^Lexer_Reader, e: c.int, out: rawptr) {
         lookahead = get_bool(L, e, "lookahead"),
         open = get_bool(L, e, "open"),
         close = get_bool(L, e, "close"),
+        back = get_bool(L, e, "back"),
+        force = get_bool(L, e, "force"),
         relex = get_bool(L, e, "relex"),
         not_keyword = get_int(L, e, "not_keyword"),
         hook = -1,
     }
     p.scope = read_scope(r, get_string(L, e, "scope"), "pattern")
+    switch branch := get_string(L, e, "branch"); branch {
+    case "":
+    case "if":
+        p.branch = .If
+    case "else":
+        p.branch = .Else
+    case "end":
+        p.branch = .End
+    case:
+        reader_fail(r, "pattern %q: branch is \"if\", \"else\" or \"end\", not %q", p.match, branch)
+    }
     get(L, e, "captures")
     if lua.istable(L, -1) {
         ct   := lua.gettop(L)
@@ -276,6 +291,8 @@ read_string_def :: proc(r: ^Lexer_Reader, e: c.int, out: rawptr) {
         skip = get_string(L, e, "skip"),
         escapes = field_strings(r, e, "escapes"),
         multiline = get_bool(L, e, "multiline"),
+        nested = get_bool(L, e, "nested"),
+        continues = get_bool(L, e, "continues"),
     }
     if s.open == "" {
         lua.rawgeti(L, e, 1)
@@ -331,6 +348,7 @@ read_state :: proc(r: ^Lexer_Reader, t: c.int, name: string) -> lexer.State_Def 
         indent_blocks = get_bool(L, t, "indent_blocks"),
         embed = get_string(L, t, "embed"),
         until = get_string(L, t, "until_"),
+        eol = get_bool(L, t, "eol"),
     }
 
     get(L, t, "ident")
@@ -397,6 +415,7 @@ read_state :: proc(r: ^Lexer_Reader, t: c.int, name: string) -> lexer.State_Def 
         d.comments.line = field_strings(r, ct, "line")
         d.comments.doc = field_strings(r, ct, "doc")
         d.comments.nested = get_bool(L, ct, "nested")
+        d.comments.word = get_bool(L, ct, "word")
         block := field_strings(r, ct, "block")
         if len(block) == 2 {
             d.comments.block = {block[0], block[1]}

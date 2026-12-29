@@ -303,15 +303,15 @@ thor.register_language {
 | `ident` | `{ first = "a-zA-Z_", rest = "a-zA-Z0-9_", unicode = true }`: byte classes of an identifier |
 | `keywords` | scope → word list; `case_insensitive = true` folds ASCII case |
 | `numbers` | a preset (`c`, `rust`, `python`, `go`, `odin`, `lua`, `json`) or `{ hex, bin, oct, float, exponent, separator, suffixes }` |
-| `strings` | `{ '"', escape = "\\", multiline = true, scope = "string", interpolate = { … } }`; a one-byte `escape` also takes the next character (`\` also the digits of `\x41`, `\u00e9`, `\101`, `\u{…}`), a longer one (`"''"`) stands alone; `skip = "\\"` keeps the next character with no escape token (a raw string); `escapes = { "''$" }` lists fixed escape sequences checked before `close`; an `interpolate` entry takes `format = ":"`: each byte starts a format spec up to `close` |
+| `strings` | `{ '"', escape = "\\", multiline = true, scope = "string", interpolate = { … } }`; a one-byte `escape` also takes the next character (`\` also the digits of `\x41`, `\u00e9`, `\101`, `\u{…}`), a longer one (`"''"`) stands alone; `skip = "\\"` keeps the next character with no escape token (a raw string); `escapes = { "''$" }` lists fixed escape sequences checked before `close`; an `interpolate` entry takes `format = ":"`: each byte starts a format spec up to `close`; `continues = true` lets a string with a line end after its escape go on to the next line; `nested = true` counts the last byte of the opener inside the string (Ruby `%r{a{2}}`) |
 | `raw` | `{ start, fill, mid, close_start, close_end }`: Lua `[==[…]==]` is `{ start = "[", fill = "=", mid = "[", close_start = "]", close_end = "]" }` |
 | `heredoc` | `{ start = "<<", strip = "-~", quotes = [['"]], interpolate = { … } }`; a `strip` byte allows an indented end tag, `indent = true` always allows it, `tight = true` takes no space before the tag (Ruby), `trailing = true` lets code follow it (`END;`) |
-| `comments` | `{ line = "//" or a list, doc = { "///" }, block = { "/*", "*/" }, nested = true }` |
+| `comments` | `{ line = "//" or a list, doc = { "///" }, block = { "/*", "*/" }, nested = true, word = true }`; with `word` a line comment starts only at the start of a word (shell `a#b` holds none) |
 | `operators`, `brackets` | matched longest first; a word pair (`{ "do", "end" }`) is a block keyword, see Folds |
 | `calls`, `declares` | an identifier before `(` (or `{ next = "!" }`), the identifier after a keyword |
 | `indent_blocks` | `true` also folds by indentation (Python, Nim) |
-| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states; `lookahead = true` ends the token after the last capture; `relex = true` lexes the match outside the captures, and a capture that is a keyword, as usual; `not_keyword = n` turns the rule off where capture `n` is a keyword; `open = true` or `close = true` makes the first token of the match open or close a block |
-| `states` | name → a table of the same keys; `inherit = true` takes the main rules too |
+| `line_start`, `patterns` | `{ match = "…", scope = "…" }` or `captures = { … }`, plus `push`, `pop`, `set` for states; `lookahead = true` ends the token after the last capture; `relex = true` lexes the match outside the captures, and a capture that is a keyword, as usual; `not_keyword = n` turns the rule off where capture `n` is a keyword; `open = true` or `close = true` makes the first token of the match open or close a block; `back`, `force` and `branch` are below |
+| `states` | name → a table of the same keys; `inherit = true` takes the main rules too, `eol = true` ends the state at the end of its line |
 
 A pattern is a `core:text/regex` expression with no backreferences, lookaround
 or non-greedy repeats, and `^`, `$` and `\b` only at its start or end. The
@@ -323,8 +323,17 @@ true`, `([A-Za-z_]\w*)\s*::\s*\(` colors the name and leaves `::` and `(` to
 the operators and brackets. With `relex = true`, `cast\s*\(\s*([A-Za-z_]\w*)`
 colors the type and leaves `cast` and `(` to the keywords and brackets, so the
 bracket still pairs; patterns other than the rule itself run there too. A
-pattern holds at most nine capture groups. Write patterns as `[=[ … ]=]` long strings,
+pattern holds at most 16 capture groups. Write patterns as `[=[ … ]=]` long strings,
 since a bracket class ends a plain `[[ … ]]` early.
+
+- `force = true` keeps the scopes of the match where its text is a keyword; an
+  empty capture scope (`captures = { "" }`) makes the text plain: `type` in `{ type: 1 }`.
+- `back = true` only changes the state (it needs `push`, `pop` or `set`); the
+  match is lexed again in the new state. A state for types ends this way at `{`,
+  and the `{` still opens its block.
+- `branch = "if"`, `"else"` or `"end"` marks the first token of the match as a
+  conditional compilation line (`#if`, `{$IFDEF}`). A block that opens in more
+  than one branch closes once.
 
 #### Folds
 
@@ -353,9 +362,13 @@ and `close = true` on the pattern of `esac` closes it. `indent_blocks = true`
 adds folds by indentation, for a language whose blocks have no closer (Python,
 Nim).
 
-`interpolate` is a list of `{ open, close, language }`. An entry with no `close`
+`interpolate` is a list of `{ open, close, language, format, double, before }`. An entry with no `close`
 (`{ open = "$" }`) takes one identifier as a variable. `language = "self"` (the
-default) lexes the inside with the same grammar.
+default) lexes the inside with the same grammar, in the state that holds the string.
+`double = true` makes a doubled opener text (Python `{{`), and `before = "$"`
+starts the interpolation only where one of these bytes follows the opener (PHP
+`{$x}`). An open bracket inside the interpolation of a single-line string
+carries it over the end of the line.
 
 A pattern may carry `hook = function(line, pos, state)` for a token the table
 cannot describe. `pos` is the 1-based start in `line`, and the hook returns the
