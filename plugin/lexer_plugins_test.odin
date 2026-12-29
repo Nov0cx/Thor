@@ -911,6 +911,12 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {2, 4},
         },
         {
+            ".hs",
+            "x = a --> b\n" + "-- yes\n" + "f = '\\'' : \"a\\\n" + "   \\b\"\n" + "type family F a\n" + "rec y = family\n",
+            {{"-->", "operators"}, {"-- yes", "comments"}, {"'\\''", "strings"}, {"family F", "keywords"}, {"rec", ""}, {"family\n", ""}},
+            {-1, -1},
+        },
+        {
             ".jai",
             "Foo :: struct { x: *Bar; y: Vec(T, Pair(A)); }\n" +
                 "f :: (cb: (k: Key) -> Val) -> A, C {\n" +

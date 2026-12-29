@@ -14,8 +14,8 @@ thor.register_language {
         },
         numbers       = "lua",
         strings       = {
-            { '"', escape = "\\" },
-            { "'", escape = "\\" },
+            { '"', escape = "\\", continues = true },
+            { "'", escape = "\\", continues = true },
         },
         raw           = {
             { start = "--[", fill = "=", mid = "[", close_start = "]", close_end = "]", scope = "comment" },
