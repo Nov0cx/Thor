@@ -942,6 +942,12 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {-1, -1},
         },
         {
+            ".kt",
+            "package a.b.c\n" + "val x = \"y \\\"${f(\n" + "    1,\n" + ")}\\\"\" + z\n" + "fun `a b`() {\n" + "    set(\"a\", 1)\n" + "}\n" + "  private set\n",
+            {{"a.b.c", "namespaces"}, {"1,", "numbers"}, {"z", ""}, {"`a b`", "functions"}, {"set(", "functions"}, {"set\n", "keywords"}},
+            {4, 6},
+        },
+        {
             ".ml",
             "let f x = 1\n" + "let g = Some 2\n" + "let rec loop n = Foo.bar Ok\n" + "module M = Map.Make (String)\n",
             {
@@ -1004,6 +1010,21 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
                 {"do\n", ""},
             },
             {0, 7},
+        },
+        {
+            ".rs",
+            "let a = b'x';\n" + "let c = b\"q\";\n" + "let union = br#\"a\"#;\n" + "union Foo { a: u8 }\n" + "let d = '\\'';\n" + "let r#type = 1;\n",
+            {
+                {"b'x'", "strings"},
+                {"b\"q\"", "strings"},
+                {"union =", ""},
+                {"br#\"a\"#", "strings"},
+                {"union Foo", "keywords"},
+                {"Foo", "types"},
+                {"'\\''", "strings"},
+                {"r#type", ""},
+            },
+            {-1, -1},
         },
         {
             ".sh",

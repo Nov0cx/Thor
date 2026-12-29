@@ -11,7 +11,7 @@ thor.register_language {
                 "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
                 "extern", "fn", "for", "if", "impl", "in", "let", "loop", "macro_rules", "match", "mod",
                 "move", "mut", "pub", "ref", "return", "static", "struct", "super", "trait", "type",
-                "union", "unsafe", "use", "where", "while", "yield", "gen", "try",
+                "unsafe", "use", "where", "while", "yield", "try",
             },
             type     = {
                 "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64",
@@ -22,6 +22,8 @@ thor.register_language {
         numbers   = "rust",
         strings   = {
             { '"', escape = "\\", multiline = true },
+            { 'b"', close = '"', escape = "\\", multiline = true },
+            { 'c"', close = '"', escape = "\\", multiline = true },
         },
         raw       = {
             { start = "r", fill = "#", mid = '"', close_start = '"' },
@@ -36,9 +38,12 @@ thor.register_language {
         },
         brackets  = { { "{", "}" }, { "(", ")" }, { "[", "]" } },
         calls     = true,
-        declares  = { fn = "function", struct = "type", enum = "type", trait = "type", type = "type", union = "type", mod = "namespace" },
+        declares  = { fn = "function", struct = "type", enum = "type", trait = "type", type = "type", mod = "namespace" },
         patterns  = {
-            { match = [=['(\\[^']*|[^\\'])']=], scope = "character" },
+            { match = [=[b?'(\\[^\n][^'\n]*|[^\\'\n])']=], scope = "character" },
+            { match = [=[r#[A-Za-z_]\w*]=], captures = { "" } },
+            -- `union` is a keyword only at a declaration.
+            { match = [=[(union)\s+([A-Z]\w*)]=], captures = { "keyword", "type" }, relex = true },
             { match = [=['[A-Za-z_]\w*]=], scope = "keyword" },
             { match = [=[(#!?)\[\s*([A-Za-z_][\w:]*)]=], captures = { "attribute", "attribute" }, relex = true },
             { match = [=[([a-z_][a-z0-9_]*)::]=], captures = { "namespace" }, lookahead = true, not_keyword = 1 },

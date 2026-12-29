@@ -39,10 +39,15 @@ thor.register_language {
         calls     = true,
         declares  = { fun = "function", class = "type", interface = "type", object = "type", typealias = "type", package = "namespace" },
         line_start = {
-            { match = MODS .. [=[(get|set)\s*[(=]]=], captures = { "keyword" }, relex = true },
+            -- An accessor, not a call of `get` or `set`.
+            { match = MODS .. [=[(get|set)\s*\(\s*\w*\s*\)\s*(?::[^=\n{]*)?[={]]=], captures = { "keyword" }, relex = true },
+            { match = MODS .. [=[(get|set)\s*$]=], captures = { "keyword" }, relex = true },
         },
         patterns  = {
             { match = [=[(value|data|expect|actual)\s+(?:]=] .. MODS .. [=[)(?:class|interface|object|fun|val|var|typealias)\b]=], captures = { "keyword" }, relex = true, lookahead = true },
+            { match = [=[package\s+([A-Za-z_][\w.]*)]=], captures = { "namespace" }, relex = true },
+            { match = [=[`[^`\n]+`]=], captures = { "" } },
+            { match = [=[(`[^`\n]+`)\s*\(]=], captures = { "function" }, lookahead = true },
             { match = [=[@[A-Za-z_][\w.:]*]=], scope = "attribute" },
             { match = [=[[A-Z][A-Z0-9_]+\b]=], scope = "constant" },
             { match = [=[[A-Z][A-Za-z0-9_]*\b]=], scope = "type" },
