@@ -42,6 +42,7 @@ Request_Context :: struct {
     workspace_formatters:            odinsema.User_Formatters, // those of the workspace; read when a named type needs them
     workspace_formatters_known:      bool,
     read_formatters:                 bool, // the body check asked for a user formatter; set by user_formatted
+    file_limit:                      int,  // lang.Result.file_limit; set by request_workspace
 }
 
 // The state of the checker of a request.
@@ -77,6 +78,14 @@ Ref_Target :: struct {
     explicit:   bool,                // Import_Alias: the alias is written in the source
     symbol:     odinsema.Symbol,     // Member and Param: when `typed`
     typed:      bool,
+}
+
+// The files of the request's workspace, sorted by path. Sets ctx.file_limit when the walk left files out.
+@(private)
+request_workspace :: proc(ctx: ^Request_Context) -> []odinsema.File_Id {
+    files := odinsema.db_workspace(&ctx.snap, ctx.req.workspace)
+    ctx.file_limit = odinsema.db_workspace_cut(&ctx.e.db, ctx.req.workspace)
+    return files
 }
 
 // Opens a snapshot on the request's buffer and fills `ctx`. Close it with request_close, also on false.

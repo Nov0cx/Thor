@@ -159,6 +159,7 @@ Scan_File :: struct {
 references :: proc(e: ^Engine, req: ^lang.Request, res: ^lang.Result) {
     ctx: Request_Context
     opened := request_open(e, req, &ctx)
+    defer res.file_limit = ctx.file_limit
     defer request_close(&ctx)
     if !opened {
         return
@@ -188,6 +189,7 @@ rename :: proc(e: ^Engine, req: ^lang.Request, res: ^lang.Result) {
     }
     ctx: Request_Context
     opened := request_open(e, req, &ctx)
+    defer res.file_limit = ctx.file_limit
     defer request_close(&ctx)
     if !opened {
         return
@@ -504,7 +506,7 @@ scan_workspace :: proc(s: ^Ref_Scan, live: ^Scan_File) -> bool {
 workspace_files :: proc(s: ^Ref_Scan) -> []odinsema.File_Id {
     ctx := s.ctx
     out := make([dynamic]odinsema.File_Id, context.temp_allocator)
-    for id in odinsema.db_workspace(&ctx.snap, ctx.req.workspace) {
+    for id in request_workspace(ctx) {
         if id != ctx.live.id {
             append(&out, id)
         }
@@ -518,7 +520,7 @@ workspace_importers :: proc(s: ^Ref_Scan) -> []odinsema.File_Id {
     ctx  := s.ctx
     snap := &ctx.snap
     out  := make([dynamic]odinsema.File_Id, context.temp_allocator)
-    for id in odinsema.db_workspace(snap, ctx.req.workspace) {
+    for id in request_workspace(ctx) {
         if lang.request_cancelled(ctx.req) {
             break
         }

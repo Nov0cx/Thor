@@ -272,6 +272,9 @@ Package names: `odin`, `odinsema`, `odinsyntax`, `odinfmt`, `syntaxgen`.
 - Memos refresh by stat once per snapshot, and the workspace at most once a second
   (`WORKSPACE_INTERVAL`). A save reaches the engine through `notify`, whose `db_touch` makes that file
   current at once.
+- `db_workspace` stops at `WORKSPACE_FILE_LIMIT` (4000) files, and `db_workspace_cut` says when it left
+  files out. Workspace symbols, references, rename and the hierarchies read it through
+  `request_workspace` and answer with `Result.file_limit`, which the host shows in the status bar.
 - Early cutoff: a package memo records the `shape_changed_at` of each file (`item_tree_shape_hash`).
   A body edit keeps the scope.
 - Lock order: workspace slot, package slot, file slot, then `Db.lock`, `Db.lru_mutex` or
@@ -979,6 +982,8 @@ Behaviour that is wrong, partial, or surprising today.
 - **Statement-level `using`** works only in a file with `#+feature using-stmt`, as in the
   compiler. The semantic `Unresolved` mark skips a free name only when a `using` of a scope that holds
   it comes before it, since the checker may not resolve what that `using` brings in.
+- **File limit.** A workspace of more than 4000 Odin files is searched in part. The host says so, but a
+  rename still changes only the files it reached.
 - **Workspace symbols** come from the item trees. A matching constant whose value is a name
   (`Foo :: pkg.Bar`) takes the kind the checker gives it, for the first `WORKSPACE_ALIAS_MAX` (64) of a
   query; the rest stay "constant".

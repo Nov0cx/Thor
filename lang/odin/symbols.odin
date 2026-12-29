@@ -115,6 +115,7 @@ alias_symbol_kind :: proc(ctx: ^Request_Context, file: odinsema.File_Id, item: ^
 workspace_symbols :: proc(e: ^Engine, req: ^lang.Request, res: ^lang.Result) {
     ctx: Request_Context
     opened := request_open(e, req, &ctx)
+    defer res.file_limit = ctx.file_limit
     defer request_close(&ctx)
     if !opened {
         return
@@ -125,7 +126,7 @@ workspace_symbols :: proc(e: ^Engine, req: ^lang.Request, res: ^lang.Result) {
         append_matches(&ctx, res, &inactive, req.query, ctx.live.id, ctx.live.tree, req.path, ctx.live.lines, &budget)
     }
     if req.workspace != "" {
-        for id in odinsema.db_workspace(&ctx.snap, req.workspace) {
+        for id in request_workspace(&ctx) {
             if lang.request_cancelled(req) {
                 append(&res.symbols, ..inactive[:])
                 return

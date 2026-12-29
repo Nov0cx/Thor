@@ -1454,6 +1454,14 @@ thor_apply_rename :: proc(thor: ^Thor, res: ^lang.Result) {
         thor_flash_status(thor, fmt.tprintf("Rename %s: %s", verb, reason), is_error = true)
         return
     }
+    if res.file_limit > 0 {
+        thor_flash_status(
+            thor,
+            fmt.tprintf("Renamed %d occurrences in %d files; only the first %d files were searched", applied, files, res.file_limit),
+            is_error = true,
+        )
+        return
+    }
     thor_flash_status(thor, fmt.tprintf("Renamed %d occurrences in %d files", applied, files))
 }
 
@@ -2406,10 +2414,19 @@ thor_update_references :: proc(thor: ^Thor, res: ^lang.Result) {
     if !res.ok || len(res.symbols) == 0 {
         thor_palette_close(thor)
         thor_flash_status(thor, "No references found")
+        thor_flash_file_limit(thor, res)
         return
     }
+    thor_flash_file_limit(thor, res)
     items := thor_build_reference_items(thor, res)
     thor_palette_pick_rich_set(thor, items)
+}
+
+// Says that a workspace-wide search did not reach every file.
+thor_flash_file_limit :: proc(thor: ^Thor, res: ^lang.Result) {
+    if res.file_limit > 0 {
+        thor_flash_status(thor, fmt.tprintf("Incomplete: only the first %d files of the workspace were searched", res.file_limit), is_error = true)
+    }
 }
 
 // Builds the references picker rows: each is the source line the usage sits on,
@@ -2447,8 +2464,10 @@ thor_update_workspace_symbols :: proc(thor: ^Thor, res: ^lang.Result) {
         }
         thor_palette_close(thor)
         thor_flash_status(thor, "No symbols in workspace")
+        thor_flash_file_limit(thor, res)
         return
     }
+    thor_flash_file_limit(thor, res)
     items := thor_build_symbol_items(thor, res)
     thor_palette_pick_rich_set(thor, items)
 }

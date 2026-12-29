@@ -416,3 +416,27 @@ test_engine_file_target :: proc(t: ^testing.T) {
     testing.expect(t, !in_build(e, other_path))
     testing.expect_value(t, undeclared(e, main_path, source), 1)
 }
+
+// A workspace past the file limit says so in the result.
+@(test)
+test_workspace_symbols_report_the_file_limit :: proc(t: ^testing.T) {
+    root := "thor_lang_ws_limit"
+    _ = os.remove_all(root)
+    defer os.remove_all(root)
+    testing.expect_value(t, os.make_directory(root), nil)
+    for name in ([]string{"/a.odin", "/b.odin"}) {
+        path := strings.concatenate({root, name}, context.temp_allocator)
+        testing.expect_value(t, os.write_entire_file(path, "package app\n\nitem :: 1\n"), nil)
+    }
+    for limit in ([]int{2, 1}) {
+        e := engine_create()
+        defer engine_destroy(e)
+        e.db.workspace_limit = limit
+        req := lang.Request{kind = .Workspace_Symbols, ext = ".odin", workspace = root}
+        res := lang.Result{kind = .Workspace_Symbols}
+        resolve(e, &req, &res)
+        defer free_symbols(&res)
+        testing.expect_value(t, len(res.symbols), limit)
+        testing.expect_value(t, res.file_limit, limit == 1 ? 1 : 0)
+    }
+}

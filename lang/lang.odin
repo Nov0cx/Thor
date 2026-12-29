@@ -525,6 +525,9 @@ Result :: struct {
     doc:          Doc_Info,        // Package_Doc
     signature:    Signature_Info,  // Signature_Help
     symbols:      [dynamic]Symbol, // Document_Symbols / Workspace_Symbols / References; owned, freed in job_free
+    // A workspace-wide kind: the number of files the backend searched when the
+    // workspace has more, else 0.
+    file_limit:   int,
     // Completion; owned, freed in job_free. In the order the editor lists them —
     // a backend that has an opinion sorts before it answers.
     completions:  [dynamic]Completion_Item,

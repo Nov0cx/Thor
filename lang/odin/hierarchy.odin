@@ -147,6 +147,7 @@ sort_symbols :: proc(res: ^lang.Result) {
 call_hierarchy :: proc(e: ^Engine, req: ^lang.Request, res: ^lang.Result) {
     ctx: Request_Context
     opened := request_open(e, req, &ctx)
+    defer res.file_limit = ctx.file_limit
     defer request_close(&ctx)
     if !opened {
         return
@@ -315,7 +316,7 @@ subtypes :: proc(ctx: ^Request_Context, c: ^odinsema.Checker, sym: odinsema.Symb
     if ctx.req.workspace == "" {
         return
     }
-    for id in odinsema.db_workspace(&ctx.snap, ctx.req.workspace) {
+    for id in request_workspace(ctx) {
         if lang.request_cancelled(ctx.req) {
             return
         }
@@ -367,6 +368,7 @@ add_found_types :: proc(ctx: ^Request_Context, c: ^odinsema.Checker, found: []Ty
 type_hierarchy :: proc(e: ^Engine, req: ^lang.Request, res: ^lang.Result) {
     ctx: Request_Context
     opened := request_open(e, req, &ctx)
+    defer res.file_limit = ctx.file_limit
     defer request_close(&ctx)
     if !opened {
         return
@@ -402,6 +404,7 @@ type_hierarchy :: proc(e: ^Engine, req: ^lang.Request, res: ^lang.Result) {
 implementations :: proc(e: ^Engine, req: ^lang.Request, res: ^lang.Result) {
     ctx: Request_Context
     opened := request_open(e, req, &ctx)
+    defer res.file_limit = ctx.file_limit
     defer request_close(&ctx)
     if !opened {
         return
