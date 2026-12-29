@@ -942,6 +942,21 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {-1, -1},
         },
         {
+            ".php",
+            "<?php\n" + "namespace A\\B;\n" + "$y = \"it $name {$this->f(\"{$w}s\")} $5\";\n" + "$z = MAX_SIZE;\n" + "if ($a) {\n" + "  g();\n" + "}\n",
+            {
+                {"A\\B", "namespaces"},
+                {"$name", "variables"},
+                {"$this", "variables"},
+                {"f(", "functions"},
+                {"$w", "variables"},
+                {"s\")}", "strings"},
+                {"$5", "strings"},
+                {"MAX_SIZE", "constants"},
+            },
+            {4, 6},
+        },
+        {
             ".rb",
             "def f(a)\n" +
                 "  return a || /.*/ unless a && b\n" +

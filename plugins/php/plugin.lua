@@ -4,7 +4,7 @@
 -- a definition. A class name is a type after `new`, before `::`, in a
 -- parameter, a union or a return type, and in `catch`.
 
-local INTERP = { { open = "{$", close = "}" }, { open = "$" } }
+local INTERP = { { open = "{", close = "}", before = "$" }, { open = "$", before = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_" } }
 
 -- A class name, qualified or not.
 local NAME = [=[\\?[A-Za-z_][\w\\]*]=]
@@ -67,6 +67,8 @@ thor.register_language {
                     { match = [=[(]=] .. NAME .. [=[)\s*\|\s*(]=] .. NAME .. [=[)\s+&?(?:\.\.\.)?\$]=], captures = { "type", "type" }, relex = true, lookahead = true, not_keyword = 1 },
                     { match = [=[\)\s*:\s*\??(]=] .. NAME .. [=[)(?:\s*\|\s*(]=] .. NAME .. "))?", captures = { "type", "type" }, relex = true, not_keyword = 1 },
                     { match = [=[catch\s*\(\s*(]=] .. NAME .. ")", captures = { "type" }, relex = true },
+                    { match = [=[namespace\s+(]=] .. NAME .. ")", captures = { "namespace" }, relex = true },
+                    { match = [=[[A-Z][A-Z0-9_]+\b]=], scope = "constant" },
                     { match = [=[\$[A-Za-z_]\w*]=], scope = "variable" },
                 },
             },
