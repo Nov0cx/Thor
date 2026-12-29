@@ -289,7 +289,29 @@ draw_image :: proc(b: ^Backend, cmd: ui.Cmd_Image) {
     if tint == (ui.Color{}) {
         tint = {255, 255, 255, 255}
     }
-    platform.draw_texture(tex, src, cmd.rect, tint)
+    if cmd.radius == {} || tex.width <= 0 || tex.height <= 0 {
+        platform.draw_texture(tex, src, cmd.rect, tint)
+        return
+    }
+    uv := ui.Rect{src.x / f32(tex.width), src.y / f32(tex.height), src.w / f32(tex.width), src.h / f32(tex.height)}
+    rrect_path(b, &b.path_a, cmd.rect, cmd.radius)
+    n      := len(b.path_a)
+    center := image_vertex(cmd.rect, uv, {cmd.rect.x + cmd.rect.w * 0.5, cmd.rect.y + cmd.rect.h * 0.5})
+    platform.textured_triangles_begin(tex, n * 3)
+    for i in 0 ..< n {
+        platform.textured_vertex(center, tint)
+        platform.textured_vertex(image_vertex(cmd.rect, uv, b.path_a[i]), tint)
+        platform.textured_vertex(image_vertex(cmd.rect, uv, b.path_a[(i + 1) % n]), tint)
+    }
+    platform.triangles_end()
+}
+
+// The vertex at `p` of an image that stretches the texture area `uv` over `box`.
+@(private)
+image_vertex :: proc(box, uv: ui.Rect, p: ui.Vec2) -> platform.Tex_Vertex {
+    u := box.w > 0 ? (p.x - box.x) / box.w : 0
+    v := box.h > 0 ? (p.y - box.y) / box.h : 0
+    return {pos = {p.x, p.y}, uv = {uv.x + uv.w * u, uv.y + uv.h * v}}
 }
 
 // Pushes the intersection of `r` and the current clip. A scissor is axis-aligned, so Cmd_Push_Clip.radius is dropped.

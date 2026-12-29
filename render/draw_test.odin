@@ -21,3 +21,15 @@ test_rrect_path_count_ignores_radius :: proc(t: ^testing.T) {
     rrect_path(&b, &b.path_b, box, ui.Radius{tl = 6})
     testing.expect_value(t, len(b.path_b), len(b.path_a))
 }
+
+// A rounded image samples the same texture area as the plain quad.
+@(test)
+test_image_vertex_maps_the_box_onto_the_area :: proc(t: ^testing.T) {
+    box := ui.Rect{10, 20, 40, 80}
+    uv  := ui.Rect{0.5, 0.25, 0.5, 0.5}
+    testing.expect_value(t, image_vertex(box, uv, {10, 20}).uv, [2]f32{0.5, 0.25})
+    testing.expect_value(t, image_vertex(box, uv, {50, 100}).uv, [2]f32{1, 0.75})
+    center := image_vertex(box, uv, {30, 60})
+    testing.expect_value(t, center.uv, [2]f32{0.75, 0.5})
+    testing.expect_value(t, center.pos, [2]f32{30, 60})
+}

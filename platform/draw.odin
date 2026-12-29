@@ -61,6 +61,20 @@ vertex :: proc(x, y: f32, color: ui.Color) {
     rlgl.Vertex2f(x, y)
 }
 
+// Starts a run of `vertex_count` vertices that sample `tex`. End it with triangles_end.
+textured_triangles_begin :: proc(tex: Texture, vertex_count: int) {
+    rlgl.CheckRenderBatchLimit(c.int(vertex_count))
+    rlgl.SetTexture(tex.id)
+    rlgl.Begin(rlgl.TRIANGLES)
+}
+
+// One vertex of the run textured_triangles_begin opened.
+textured_vertex :: proc(v: Tex_Vertex, color: ui.Color) {
+    rlgl.Color4ub(color.r, color.g, color.b, color.a)
+    rlgl.TexCoord2f(v.uv.x, v.uv.y)
+    rlgl.Vertex2f(v.pos.x, v.pos.y)
+}
+
 triangles_end :: proc() {
     rlgl.End()
     rlgl.SetTexture(0)
