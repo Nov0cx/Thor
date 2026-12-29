@@ -62,7 +62,13 @@ thor.register_language {
             { match = [=[([A-Za-z_]\w*)\s*:\s*([A-Za-z_][\w.]*)\s*[;)=]]=], captures = { "", "type" }, relex = true, lookahead = true, not_keyword = 1 },
             { match = [=[\)\s*:\s*([A-Za-z_][\w.]*)]=], captures = { "type" }, relex = true },
             { match = [=[(class|interface)\s*\(\s*([A-Za-z_][\w.]*)]=], captures = { "keyword", "type" }, relex = true },
+            -- The branches of `{$IFDEF}` share the blocks around them.
+            { match = [=[\{\$]=] .. ci("if") .. "(?:" .. ci("def") .. "|" .. ci("ndef") .. "|" .. ci("opt") .. [=[)?[^A-Za-z}][^}]*\}]=], scope = "preproc", branch = "if" },
+            { match = [=[\{\$]=] .. ci("else") .. [=[[^}]*\}]=], scope = "preproc", branch = "else" },
+            { match = [=[\{\$(?:]=] .. ci("endif") .. "|" .. ci("ifend") .. [=[)[^}]*\}]=], scope = "preproc", branch = "end" },
             { match = [=[\{\$[^}]*\}]=], scope = "preproc" },
+            -- `TName`, `IName` and `PName` are types by convention.
+            { match = [=[(?:T[A-Z]|P[A-Z]|I[A-Z][a-z])\w*[a-z]\w*]=], scope = "type" },
             { match = [=[\(\*\$([^*]|\*[^)])*\*\)]=], scope = "preproc" },
             { match = [=[#(\$[0-9A-Fa-f]+|[0-9]+)]=], scope = "character" },
             { match = [=[\$[0-9A-Fa-f]+]=], scope = "number" },

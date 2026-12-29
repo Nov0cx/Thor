@@ -911,6 +911,26 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {2, 4},
         },
         {
+            ".jai",
+            "Foo :: struct { x: *Bar; y: Vec(T, Pair(A)); }\n" +
+                "f :: (cb: (k: Key) -> Val) -> A, C {\n" +
+                "    for x: arr foo(x);\n" +
+                "    return cast(*Foo) p;\n" +
+                "}\n",
+            {
+                {"Bar", "types"},
+                {"Vec", "types"},
+                {"Pair", "types"},
+                {"Key", "types"},
+                {"Val", "types"},
+                {"C {", "types"},
+                {"arr", ""},
+                {"foo", "functions"},
+                {"Foo) p", "types"},
+            },
+            {1, 4},
+        },
+        {
             ".java",
             "package a.b.c;\n" + "public @interface Foo {\n" + "}\n" + "int x = when(y);\n",
             {{"a.b.c", "namespaces"}, {"interface", "keywords"}, {"Foo", "types"}, {"when", "functions"}},
@@ -961,6 +981,13 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
                 {"String", "namespaces"},
             },
             {-1, -1},
+        },
+        {".nim", "proc `+`*(a: Vec): Vec = Vec(x: 1)\n" + "proc run() = discard\n", {{"`+`", "functions"}, {"Vec(", "types"}, {"run", "functions"}}, {-1, -1}},
+        {
+            ".pas",
+            "type\n" + "{$IFDEF A}\n" + "  TFoo = class(TBar)\n" + "{$ELSE}\n" + "  TFoo = class(TBaz)\n" + "{$ENDIF}\n" + "    x: Integer;\n" + "  end;\n",
+            {{"TFoo", "types"}, {"TBar", "types"}, {"Integer", "types"}, {"{$ELSE}", "preprocessor"}},
+            {2, 7},
         },
         {
             ".php",

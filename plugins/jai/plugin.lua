@@ -1,6 +1,16 @@
 -- Jai: keywords, types, directives, notes, `#string` here-strings, strings,
 -- nested comments and procedure and type names at a declaration or a call.
 
+-- A type: pointer, array and variadic prefixes, a module qualifier and the name. Where a value
+-- can stand too, only a capitalized name or a `$T` is a type.
+local ID     = [=[[A-Za-z_]\w*]=]
+local PREFIX = [=[(?:\*\s*|\[[^\]\n]*\]\s*|\.\.\s*)*]=]
+local QUAL   = "(?:" .. ID .. [=[\.)*]=]
+local NAME   = PREFIX .. QUAL .. [=[(\$?\$?]=] .. ID .. ")"
+local CAMEL  = PREFIX .. QUAL .. [=[(\$?\$?[A-Z]\w*)]=]
+local GROUP  = { match = [=[:\s*]=] .. NAME .. [=[\s*\(]=], captures = { "type" }, relex = true }
+local INDEX  = { match = [=[\[]=], scope = "punctuation", open = true, push = "index" }
+
 thor.register_language {
     name       = "Jai",
     extensions = { ".jai" },
@@ -33,9 +43,49 @@ thor.register_language {
         patterns  = {
             { match = [=[([A-Za-z_]\w*)\s*::\s*(inline\s+)?\(]=], captures = { "function" }, lookahead = true },
             { match = [=[([A-Za-z_]\w*)\s*::\s*(struct|union|enum|enum_flags)\b]=], captures = { "type" }, lookahead = true },
+            { match = [=[(for)\s+(?:<=?\s*)?(?:\*\s*)?]=] .. ID .. [=[\s*(?:,\s*]=] .. ID .. [=[\s*)?:]=], captures = { "keyword" }, relex = true },
+            { match = [=[:\s*]=] .. NAME, captures = { "type" }, relex = true },
+            { match = [=[:\s*]=] .. NAME .. [=[\s*\(]=], captures = { "type" }, relex = true, push = "poly" },
+            { match = "->", scope = "operator", push = "returns" },
+            { match = [=[(cast)(?:\s*,\s*\w+)*\s*\(\s*]=] .. NAME, captures = { "keyword", "type" }, relex = true },
+            { match = [=[(?:size_of|align_of|type_info|New|NewArray)\s*\(\s*(?:[^,()\n]*,\s*)?]=] .. CAMEL, captures = { "type" }, relex = true },
+            { match = QUAL .. "(" .. ID .. [=[)\.[{\[]]=], captures = { "type" }, relex = true },
+            { match = [=[\.([A-Za-z_]\w*)]=], captures = { "" }, relex = true, force = true },
+            { match = [=[\.([A-Za-z_]\w*)\s*\(]=], captures = { "function" }, relex = true, force = true, lookahead = true },
             { match = [=[#[A-Za-z_]\w*]=], scope = "preproc" },
             { match = [=[@[A-Za-z_]\w*]=], scope = "attribute" },
             { match = [=[\$[A-Za-z_]\w*]=], scope = "type" },
+        },
+        states    = {
+            -- The results after `->`: each name is a type but the one before a `:`.
+            returns = {
+                inherit  = true,
+                eol      = true,
+                patterns = {
+                    { match = [=[[{};)=]|#[A-Za-z_]\w*]=], back = true, pop = true },
+                    { match = QUAL .. "(" .. ID .. ")", captures = { "type" }, relex = true },
+                    GROUP,
+                    INDEX,
+                    { match = [=[(]=] .. ID .. [=[)\s*:]=], captures = { "" }, relex = true, force = true, lookahead = true },
+                    { match = [=[\(]=], scope = "punctuation", open = true, push = "poly" },
+                },
+            },
+            index   = {
+                inherit  = true,
+                patterns = { INDEX, { match = [=[\]]=], scope = "punctuation", close = true, pop = true } },
+            },
+            -- Polymorphic arguments and grouped results: a capitalized name is a type.
+            poly    = {
+                inherit  = true,
+                patterns = {
+                    { match = [=[\(]=], scope = "punctuation", open = true, push = "poly" },
+                    { match = [=[\)]=], scope = "punctuation", close = true, pop = true },
+                    { match = QUAL .. [=[(\$?[A-Z]\w*)]=], captures = { "type" }, relex = true },
+                    GROUP,
+                    INDEX,
+                    { match = [=[([A-Za-z_]\w*)\s*[:=]]=], captures = { "" }, relex = true, force = true, lookahead = true },
+                },
+            },
         },
     },
 }

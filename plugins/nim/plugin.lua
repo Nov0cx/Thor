@@ -45,6 +45,9 @@ thor.register_language {
             template = "function", macro = "function", converter = "function",
         },
         patterns      = {
+            { match = [=[(?:proc|func|method|iterator|template|macro|converter)\s+(`[^`\n]+`)]=], captures = { "function" }, relex = true },
+            -- A capitalized name before `(` constructs an object.
+            { match = [=[([A-Z]\w*)\(]=], captures = { "type" }, lookahead = true },
             { match = [=[\{\.[^}]*\.?\}]=], scope = "attribute" },
             { match = [=[:\s*(?:(?:var|ptr|ref|sink|lent|static)\s+)*([A-Z]\w*)]=], captures = { "type" }, relex = true },
             { match = [=[(?:seq|set|openArray|varargs|array|ptr|ref)\[(?:[^\]\n,]*,\s*)?([A-Z]\w*)]=], captures = { "type" }, relex = true },
