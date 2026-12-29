@@ -487,8 +487,8 @@ call_callback :: proc(m: ^Manager, cb: Callback, nargs, nres: c.int, what: strin
     return call_guarded(m, L, cb.owner, nargs, nres, what)
 }
 
-// thor.print(text) and the sandbox's `print`: appends a line to the host's
-// output. Accepts any value, like Lua's own print.
+// thor.print(...) and the sandbox's `print`: appends a line to the host's
+// output. Takes any values, tab-separated and through `__tostring`, like Lua's own print.
 @(private)
 api_print :: proc "c"(L: ^lua.State) -> c.int {
     context = runtime.default_context()
@@ -497,11 +497,17 @@ api_print :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
-    text := lua.tostring(L, 1)
-    if text == nil {
-        return 0
+    line := strings.builder_make(context.temp_allocator)
+    for i in 1 ..= lua.gettop(L) {
+        if i > 1 {
+            strings.write_byte(&line, '\t')
+        }
+        size: c.size_t
+        text := lua.L_tostring(L, i, &size) // pushes the string
+        strings.write_string(&line, string((cast([^]u8)text)[:size]))
+        lua.pop(L, 1)
     }
-    m.print_proc(m.host, string(text))
+    m.print_proc(m.host, strings.to_string(line))
     return 0
 }
 

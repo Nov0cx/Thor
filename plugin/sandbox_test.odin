@@ -1176,3 +1176,22 @@ test_register_language_refuses_tree_sitter :: proc(t: ^testing.T) {
     testing.expectf(t, strings.contains(out, `grammar = "c" names a tree-sitter grammar`), "no reason given: %q", out)
     testing.expectf(t, strings.contains(out, "highlights is a tree-sitter query"), "no reason given: %q", out)
 }
+
+// print joins every argument with a tab, as Lua's own print does.
+@(test)
+test_print_takes_any_values :: proc(t: ^testing.T) {
+    r: Recorder
+    recorder_init(&r)
+    defer recorder_destroy(&r)
+    m: Manager
+    recording_manager(&m, &r)
+    defer manager_destroy(&m)
+
+    script := `print("a", 1, nil, true)
+thor.print(setmetatable({}, { __tostring = function() return "named" end }), 2.5)
+print()
+thor.print("x\0y")`
+    testing.expect(t, manager_load_source(&m, "printer", "plugins/printer", script, {}), "plugin runs")
+    testing.expect_value(t, printed(&r), "a\t1\tnil\ttrue\nnamed\t2.5\n\nx\x00y\n")
+    testing.expect_value(t, lua.gettop(m.state), 0)
+}
