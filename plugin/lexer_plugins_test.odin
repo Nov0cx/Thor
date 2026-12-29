@@ -972,6 +972,12 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {4, 6},
         },
         {
+            ".py",
+            "class A(Base, x.Other):\n" + "    pass\n" + "try:\n" + "    x\n" + "except ValueError:\n" + "    f\"{{a}} {b:>{w}}\"\n" + "y = \"a\\\n" + "if\"\n",
+            {{"Base", "types"}, {"Other", "types"}, {"ValueError", "types"}, {"{{", "escapes"}, {"b:", ""}, {"if\"", "strings"}},
+            {-1, -1},
+        },
+        {
             ".rb",
             "def f(a)\n" +
                 "  return a || /.*/ unless a && b\n" +

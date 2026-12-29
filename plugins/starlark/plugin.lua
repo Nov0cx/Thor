@@ -21,6 +21,8 @@ thor.register_language {
             { "'''", escape = "\\", multiline = true },
             { '"', escape = "\\" },
             { "'", escape = "\\" },
+            { 'r"""', close = '"""', multiline = true },
+            { "r'''", close = "'''", multiline = true },
             { 'r"', close = '"' },
             { "r'", close = "'" },
         },

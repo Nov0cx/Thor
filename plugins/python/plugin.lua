@@ -4,7 +4,7 @@
 -- `type` are keywords only where they start their statement; a type name is
 -- colored after `->` and in an annotation.
 
-local FIELD = { { open = "{", close = "}", format = ":" } }
+local FIELD = { { open = "{", close = "}", format = ":", double = true } }
 
 -- The common string prefixes with each quote; a grammar holds at most 64
 -- openers. A raw string keeps `\` and the character after it, so `r'\''` does
@@ -17,6 +17,7 @@ local function add(prefixes, opts)
                 p .. q,
                 close       = q,
                 multiline   = #q == 3,
+                continues   = #q == 1,
                 escape      = opts.escape,
                 skip        = opts.skip,
                 interpolate = opts.interpolate,
@@ -30,7 +31,8 @@ add({ "f", "F" }, { escape = "\\", interpolate = FIELD })
 add({ "rf", "fr" }, { skip = "\\", interpolate = FIELD })
 
 -- A class name with its module path, not an upper-case constant; a built-in type is a keyword already.
-local NAME = [=[(?:[A-Za-z_]\w*\.)*([A-Z][A-Za-z0-9]*[a-z]\w*|[A-Z])\b]=]
+local BASE = [=[(?:[A-Za-z_]\w*\.)*([A-Z][A-Za-z0-9]*[a-z]\w*|[A-Z])]=]
+local NAME = BASE .. [=[\b]=]
 
 thor.register_language {
     name       = "Python",
@@ -69,6 +71,8 @@ thor.register_language {
         },
         patterns      = {
             { match = [=[->\s*]=] .. NAME, captures = { "type" }, relex = true },
+            { match = [=[except\*?\s+]=] .. NAME, captures = { "type" }, relex = true },
+            { match = [=[class\s+([A-Za-z_]\w*)\s*\(\s*]=] .. BASE .. [=[(?:\s*,\s*]=] .. BASE .. [=[)?(?:\s*,\s*]=] .. BASE .. [=[)?\s*[,)\[]]=], captures = { "type", "type", "type", "type" }, relex = true },
             { match = [=[[(,]\s*\**[A-Za-z_]\w*\s*:\s*]=] .. NAME, captures = { "type" }, relex = true },
         },
     },
