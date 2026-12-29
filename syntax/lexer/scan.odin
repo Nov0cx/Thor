@@ -123,12 +123,12 @@ top_frame :: #force_inline proc(sc: ^Scan) -> u8 {
     return sc.stack.f[sc.stack.n - 1]
 }
 
-// The state that lexes code at the top frame: the main state in an interpolation, nil in a span.
+// The state that lexes code at the top frame, nil in a span.
 @(private)
 frame_state :: proc(sc: ^Scan) -> ^State {
     top := top_frame(sc)
     if top >= FRAME_INTERP {
-        return &sc.g.states[0]
+        return &sc.g.states[sc.g.interps[int(top - FRAME_INTERP)].state]
     }
     if top >= FRAME_SPAN {
         return nil
@@ -188,14 +188,15 @@ end_line :: proc(sc: ^Scan) {
     top := top_frame(sc)
     if top >= FRAME_INTERP {
         rule := &sc.g.spans[sc.g.interps[int(top - FRAME_INTERP)].span]
-        if !rule.multiline {
+        // An open bracket holds the interpolation of a single-line string open: Kotlin `"${f(`.
+        if !rule.multiline && !interp_nested(sc) {
             pop_frame(sc)
             pop_frame(sc)
             pop_eol(sc)
         }
     } else if top >= FRAME_SPAN {
         rule := &sc.g.spans[int(top - FRAME_SPAN)]
-        if !rule.multiline {
+        if !rule.multiline && !sc.continued {
             pop_frame(sc)
             pop_eol(sc)
         } else if sc.open_tok >= 0 && sc.open_tok < len(sc.lx.tokens) {
@@ -208,6 +209,12 @@ end_line :: proc(sc: ^Scan) {
             sc.lx.tokens[sc.pend_tok].flags += {.Span_Open}
         }
     }
+}
+
+// True when a frame of the same interpolation is below the top one: a bracket opened inside it.
+@(private)
+interp_nested :: proc(sc: ^Scan) -> bool {
+    return sc.stack.n > 1 && sc.stack.f[sc.stack.n - 2] == sc.stack.f[sc.stack.n - 1]
 }
 
 // Lexes inside an embedded grammar up to the text that ends it.
@@ -248,6 +255,30 @@ scan_embedded :: proc(sc: ^Scan) {
     }
 }
 
+// The offset of the close that ends a format spec; an inner opener of the same kind nests: `{x:{w}}`.
+@(private)
+format_end :: proc(s: string, rule: ^Interp_Rule) -> int {
+    if rule.close == "" {
+        return -1
+    }
+    open  := rule.open[len(rule.open) - 1]
+    depth := 0
+    for i := 0; i < len(s); i += 1 {
+        switch {
+        case s[i] == '\\':
+            i += 1
+        case strings.has_prefix(s[i:], rule.close):
+            if depth == 0 {
+                return i
+            }
+            depth -= 1
+        case s[i] == open:
+            depth += 1
+        }
+    }
+    return -1
+}
+
 @(private)
 scan_interp :: proc(sc: ^Scan, i: int) {
     rule := &sc.g.interps[i]
@@ -266,10 +297,10 @@ scan_interp :: proc(sc: ^Scan, i: int) {
         return
     }
     top    := top_frame(sc)
-    nested := sc.stack.n > 1 && sc.stack.f[sc.stack.n - 2] == top
+    nested := interp_nested(sc)
     if !nested && rule.format != "" && strings.index_byte(rule.format, src[sc.pos]) >= 0 {
         end := sc.seg_end
-        if k := strings.index(src[sc.pos:sc.seg_end], rule.close); rule.close != "" && k >= 0 {
+        if k := format_end(src[sc.pos:sc.seg_end], rule); k >= 0 {
             end = sc.pos + k
         }
         emit(sc, sc.pos, end, .String)
@@ -277,7 +308,6 @@ scan_interp :: proc(sc: ^Scan, i: int) {
         return
     }
     if strings.has_prefix(src[sc.pos:sc.seg_end], rule.close) {
-        // A frame of the same interpolation below is a bracket opened inside it.
         if nested {
             emit(sc, sc.pos, sc.pos + len(rule.close), .Punctuation, {.Close})
             sc.pos += len(rule.close)
@@ -291,7 +321,7 @@ scan_interp :: proc(sc: ^Scan, i: int) {
         return
     }
     start := sc.pos
-    scan_token(sc, &sc.g.states[0])
+    scan_token(sc, &sc.g.states[rule.state])
     if sc.pos != start + 1 {
         return
     }
@@ -351,11 +381,49 @@ close_span :: proc(sc: ^Scan, end: int, scope: Scope) {
     sc.line_start = false
 }
 
+// The quotes after a triple-quote close that still belong to the string: Kotlin `"""a "b""""`.
+@(private)
+quote_run :: proc(close, rest: string) -> int {
+    if len(close) < 3 {
+        return 0
+    }
+    for i in 1 ..< len(close) {
+        if close[i] != close[0] {
+            return 0
+        }
+    }
+    n := 0
+    for len(close) + n < len(rest) && rest[len(close) + n] == close[0] {
+        n += 1
+    }
+    return n
+}
+
+// The offset in `s` of an interpolation opener that starts with another byte than the first one: PHP `{$` and `$`.
+@(private)
+other_interp :: proc(sc: ^Scan, rule: ^Span_Rule, s: string) -> int {
+    s    := s
+    best := -1
+    for i in rule.interps[min(1, len(rule.interps)):] {
+        b := sc.g.interps[i].open[0]
+        if b == sc.g.interps[rule.interps[0]].open[0] {
+            continue
+        }
+        if k := strings.index_byte(s, b); k >= 0 {
+            best = k
+            s = s[:k]
+        }
+    }
+    return best
+}
+
 @(private)
 interp_at :: proc(sc: ^Scan, rule: ^Span_Rule, j: int) -> (index: int, ok: bool) {
     src := sc.lx.src[j:sc.seg_end]
     for i in rule.interps {
-        if strings.has_prefix(src, sc.g.interps[i].open) {
+        ir := &sc.g.interps[i]
+        n  := len(ir.open)
+        if strings.has_prefix(src, ir.open) && (ir.before == "" || (n < len(src) && strings.index_byte(ir.before, src[n]) >= 0)) {
             return i, true
         }
     }
@@ -443,7 +511,18 @@ scan_span :: proc(sc: ^Scan, k: int) {
         }
         i := sc.pos
         for i < sc.seg_end {
+            nest: u8 = rule.nested ? rule.open[len(rule.open) - 1] : 0
             off := find3(src[i:sc.seg_end], rule.close[0], esc_first, interp_first)
+            if at := other_interp(sc, rule, src[i:off < 0 ? sc.seg_end : i + off]); at >= 0 {
+                off = at
+            }
+            if nest != 0 {
+                if at := strings.index_byte(src[i:off < 0 ? sc.seg_end : i + off], nest); at >= 0 {
+                    sc.depth += 1
+                    i += at + 1
+                    continue
+                }
+            }
             if off < 0 {
                 break
             }
@@ -467,6 +546,9 @@ scan_span :: proc(sc: ^Scan, k: int) {
             if rule.escape != "" && strings.has_prefix(rest, rule.escape) {
                 emit(sc, sc.piece, j, rule.scope)
                 e := j + len(rule.escape)
+                if rule.continues && sc.seg_end == sc.le && (e == sc.le || (e == sc.le - 1 && src[e] == '\r')) {
+                    sc.continued = true
+                }
                 if len(rule.escape) == 1 && e < sc.seg_end {
                     _, size := utf8.decode_rune(src[e:sc.seg_end])
                     e += max(size, 1)
@@ -480,11 +562,23 @@ scan_span :: proc(sc: ^Scan, k: int) {
                 continue
             }
             if strings.has_prefix(rest, rule.close) {
-                close_span(sc, j + len(rule.close), rule.scope)
+                if nest != 0 && sc.depth > 0 {
+                    sc.depth -= 1
+                    i = j + len(rule.close)
+                    continue
+                }
+                close_span(sc, j + len(rule.close) + quote_run(rule.close, rest), rule.scope)
                 return
             }
             if len(rule.interps) > 0 {
                 if ii, ok := interp_at(sc, rule, j); ok {
+                    if open := g.interps[ii].open; g.interps[ii].double && strings.has_prefix(rest[len(open):], open) {
+                        emit(sc, sc.piece, j, rule.scope)
+                        emit(sc, j, j + 2 * len(open), .Escape)
+                        sc.piece = j + 2 * len(open)
+                        i = sc.piece
+                        continue
+                    }
                     start_interp(sc, rule, ii, j)
                     return
                 }
@@ -566,6 +660,9 @@ scan_span :: proc(sc: ^Scan, k: int) {
             i     := sc.pos
             for i < sc.seg_end {
                 off := strings.index_byte(src[i:sc.seg_end], first)
+                if at := other_interp(sc, rule, src[i:off < 0 ? sc.seg_end : i + off]); at >= 0 {
+                    off = at
+                }
                 if off < 0 {
                     break
                 }
@@ -588,6 +685,9 @@ scan_span :: proc(sc: ^Scan, k: int) {
 scan_open :: proc(sc: ^Scan, o: Opener) -> bool {
     src := sc.lx.src
     if o.span < 0 {
+        if o.word && sc.pos > sc.ls && strings.index_byte(" \t;&|()", src[sc.pos - 1]) < 0 {
+            return false
+        }
         emit(sc, sc.pos, sc.seg_end, o.scope)
         sc.pos = sc.seg_end
         return true
@@ -643,7 +743,7 @@ scan_open :: proc(sc: ^Scan, o: Opener) -> bool {
         for j < sc.seg_end && is_word_byte(src[j]) {
             j += 1
         }
-        if j == tag_start {
+        if j == tag_start || (quote == 0 && src[tag_start] >= '0' && src[tag_start] <= '9') {
             return false
         }
         tag := src[tag_start:j]
@@ -990,13 +1090,16 @@ member_word :: proc(sc: ^Scan, start, end: int) -> bool {
 // other than `.`, `?` and `!`, an open bracket, `;` or `,`. Ruby `return if x` and `save! if x` are no statement.
 @(private)
 at_statement :: proc(sc: ^Scan, start: int) -> bool {
-    src := sc.lx.src
+    src    := sc.lx.src
+    tokens := sc.lx.tokens
     for i := start - 1; i >= sc.ls; i -= 1 {
         switch src[i] {
         case ' ', '\t':
             continue
         case '=', '(', '[', '{', ';', ',', '|', '&', '<', '>', '+', '-', '*', '/', '%', '^', '~':
-            return true
+            // The last byte of a string is no operator: Ruby `/x/ unless y`.
+            last := len(tokens) > 0 ? tokens[len(tokens) - 1] : Token{}
+            return last.scope != .String || int(last.start) + int(last.len) != i + 1
         }
         return false
     }

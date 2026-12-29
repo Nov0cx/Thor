@@ -60,6 +60,8 @@ Interpolate_Def :: struct {
     close:    string,
     language: string, // "self" (the default) or another lexer language
     format:   string, // bytes that start a format spec up to `close`, outside brackets: Python `{x:#x}`, shell `${x#y}`
+    double:   bool,   // a doubled `open` is text: Python `{{`
+    before:   string, // when set, one of these bytes follows `open`: PHP `{$x}`
 }
 
 String_Def :: struct {
@@ -69,6 +71,8 @@ String_Def :: struct {
     skip:        string,   // one byte that keeps the next character in the string, with no escape token
     escapes:     []string, // sequences that stand alone, checked before `close`; they share their first byte: Nix `''$`
     multiline:   bool,
+    nested:      bool,  // the last byte of `open` nests: Ruby `%r{a{2}}`
+    continues:   bool,  // a line that ends with `escape` goes on in the next line
     scope:       Scope, // defaults to .String
     interpolate: []Interpolate_Def,
 }
@@ -101,6 +105,7 @@ Comment_Def :: struct {
     doc:    []string, // line comment openers with the doc scope
     block:  [2]string,
     nested: bool,
+    word:   bool, // a line comment starts only at the start of a word: shell `a#b` holds none
 }
 
 Declare_Def :: struct {

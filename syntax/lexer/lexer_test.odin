@@ -846,3 +846,122 @@ test_conditional_branches :: proc(t: ^testing.T) {
     check(t, g, "#if A\nf {\n#endif\nx\n#if A\n}\n#endif\n", {{1, 5}})
     check(t, g, "f {\n#if A\nif {\n#else\nif {\n#if B\n{\n}\n}\n#endif\ny {\n}\n#endif\n}\n}\n", {{0, 14}, {2, 13}, {4, 8}, {6, 7}, {10, 11}})
 }
+
+// A doubled interpolation opener is text, a line that ends with the escape continues the string, and
+// a quote before a triple-quote close belongs to the string.
+@(test)
+test_string_edges :: proc(t: ^testing.T) {
+    interp := [?]Interpolate_Def{{open = "{", close = "}", double = true}}
+    strs   := [?]String_Def{{open = `"`, escape = `\`, continues = true, interpolate = interp[:]}, {open = `"""`, multiline = true}}
+    kw     := [?]Keyword_Def{{scope = .Keyword, words = {"if"}}}
+    g      := must_compile(t, Grammar_Def{name = "edge", main = {strings = strs[:], keywords = kw[:]}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "\"{{if}} {if}\" if")
+    testing.expect_value(t, scope_of(seen, "{{"), Scope.Escape)
+    testing.expect_value(t, scope_of(seen, "if}} "), Scope.String)
+    testing.expect_value(t, scope_of(seen, "if"), Scope.Keyword)
+    for src in ([?]string{"\"a\\\nif b\" if\nif", "\"a\\\r\nif b\" if\nif"}) {
+        seen = lex_all(g, src)
+        testing.expect_value(t, scope_of(seen, "if b\""), Scope.String)
+        testing.expect_value(t, scope_of(seen, "if"), Scope.Keyword)
+    }
+    seen = lex_all(g, "\"open\nif")
+    testing.expect_value(t, scope_of(seen, "if"), Scope.Keyword)
+    seen = lex_all(g, "\"\"\"a \"b\"\"\"\" if")
+    testing.expect_value(t, scope_of(seen, "\"\"\"a \"b\"\"\"\""), Scope.String)
+    testing.expect_value(t, scope_of(seen, "if"), Scope.Keyword)
+}
+
+// A here-document tag does not start with a digit: `1 <<12` is a shift.
+@(test)
+test_heredoc_tag_digit :: proc(t: ^testing.T) {
+    docs := [?]Heredoc_Def{{start = "<<", quotes = "'"}}
+    ops  := [?]string{"<<"}
+    g    := must_compile(t, Grammar_Def{name = "digit", main = {heredoc = docs[:], operators = ops[:]}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "1 <<12\nb\n12\n")
+    testing.expect_value(t, scope_of(seen, "<<"), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "b"), Scope.None)
+}
+
+// A bracket inside a nesting string does not close it, on the next line neither; a format spec holds nested fields.
+@(test)
+test_nested_string_and_format :: proc(t: ^testing.T) {
+    interp := [?]Interpolate_Def{{open = "{", close = "}", format = ":"}}
+    strs   := [?]String_Def{{open = "%r{", close = "}", escape = `\`, multiline = true, nested = true}, {open = `f"`, close = `"`, interpolate = interp[:]}}
+    line   := [?]string{"#"}
+    kw     := [?]Keyword_Def{{scope = .Keyword, words = {"end"}}}
+    g      := must_compile(t, Grammar_Def{name = "nest", main = {strings = strs[:], keywords = kw[:], comments = {line = line[:], word = true}}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "%r{a{2}} end")
+    testing.expect_value(t, scope_of(seen, "%r{a{2}}"), Scope.String)
+    testing.expect_value(t, scope_of(seen, "end"), Scope.Keyword)
+    seen = lex_all(g, "%r{a{\nend}\n} end")
+    testing.expect_value(t, scope_of(seen, "end}"), Scope.String)
+    testing.expect_value(t, scope_of(seen, "end"), Scope.Keyword)
+    seen = lex_all(g, "f\"{x:{w}.2}a\" end")
+    testing.expect_value(t, scope_of(seen, ":{w}.2"), Scope.String)
+    testing.expect_value(t, scope_of(seen, "a\""), Scope.String)
+    testing.expect_value(t, scope_of(seen, "end"), Scope.Keyword)
+    seen = lex_all(g, "a#b end #c")
+    testing.expect_value(t, scope_of(seen, "end"), Scope.Keyword)
+    testing.expect_value(t, scope_of(seen, "#c"), Scope.Comment)
+}
+
+// An interpolation of a single-line string goes on over the lines while a bracket is open in it.
+@(test)
+test_interpolation_over_lines :: proc(t: ^testing.T) {
+    interp := [?]Interpolate_Def{{open = "${", close = "}"}}
+    strs   := [?]String_Def{{open = `"`, escape = `\`, interpolate = interp[:]}}
+    pairs  := [?][2]string{{"(", ")"}, {"{", "}"}}
+    kw     := [?]Keyword_Def{{scope = .Keyword, words = {"end"}}}
+    g      := must_compile(t, Grammar_Def{name = "lines", main = {strings = strs[:], keywords = kw[:], brackets = pairs[:]}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "\"a${f(\nend\n)}b\" end")
+    testing.expect_value(t, scope_of(seen, "end"), Scope.Keyword)
+    testing.expect_value(t, scope_of(seen, "b\""), Scope.String)
+    seen = lex_all(g, "\"a${f\nend")
+    testing.expect_value(t, scope_of(seen, "end"), Scope.Keyword)
+}
+
+// An interpolation lexes with the state of its string; `before` limits an opener, and openers may start with different bytes.
+@(test)
+test_interpolation_state_and_before :: proc(t: ^testing.T) {
+    interp := [?]Interpolate_Def{{open = "{", close = "}", before = "$"}, {open = "$", before = "ab"}}
+    strs   := [?]String_Def{{open = `"`, escape = `\`, interpolate = interp[:]}}
+    kw     := [?]Keyword_Def{{scope = .Keyword, words = {"end"}}}
+    vars   := [?]Pattern_Def{{match = `\$\w+`, scope = .Variable}}
+    main   := [?]Pattern_Def{{match = `<\?`, scope = .Preproc, push = "code"}}
+    states := [?]State_Def{{name = "code", strings = strs[:], keywords = kw[:], patterns = vars[:]}}
+    g      := must_compile(t, Grammar_Def{name = "host", main = {patterns = main[:]}, states = states[:]})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "end <? \"x $a {$c \"{$b}\"} {n} $5\" end")
+    testing.expect_value(t, scope_of(seen, "$a"), Scope.Variable)
+    testing.expect_value(t, scope_of(seen, "$c"), Scope.Variable)
+    testing.expect_value(t, scope_of(seen, "$b"), Scope.Variable)
+    testing.expect_value(t, scope_of(seen, " {n} $5\""), Scope.String)
+    testing.expect_value(t, scope_of(seen, "end"), Scope.Keyword)
+}
+
+// The last byte of a string is no operator before a statement word: Ruby `return /x/ unless y`.
+@(test)
+test_statement_after_string :: proc(t: ^testing.T) {
+    strs     := [?]String_Def{{open = "/"}}
+    kw       := [?]Keyword_Def{{scope = .Keyword, words = {"do", "end"}}}
+    brackets := [?][2]string{{"do", "end"}}
+    stmt     := [?]string{"do"}
+    g        := must_compile(t, {name = "after", main = {strings = strs[:], keywords = kw[:], brackets = brackets[:], statement = stmt[:]}})
+    defer grammar_destroy(g)
+    opens :: proc(g: ^Grammar, src: string) -> (n: int) {
+        doc: Doc
+        doc_init(&doc, g, src)
+        defer doc_destroy(&doc)
+        doc_lex_until(&doc, src, doc_line_count(&doc))
+        for tok in doc_tokens(&doc, 0, len(src), context.temp_allocator) {
+            n += int(.Open in tok.flags)
+        }
+        return
+    }
+    testing.expect_value(t, opens(g, "a /x/ do"), 0)
+    testing.expect_value(t, opens(g, "a = do"), 1)
+}

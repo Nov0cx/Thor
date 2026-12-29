@@ -78,6 +78,7 @@ Span_Rule :: struct {
     escapes:   []string, // owned
     skip:      u8,       // 0 for none
     multiline: bool,
+    continues: bool,
     nested:    bool,
     scope:     Scope,
     interps:   [dynamic]int, // indexes into Grammar.interps
@@ -98,6 +99,9 @@ Interp_Rule :: struct {
     lang:   string, // owned; "" for the grammar itself
     span:   int,
     format: string, // owned
+    double: bool,
+    before: string, // owned
+    state:  int,    // the state that lexes the code
 }
 
 @(private)
@@ -105,6 +109,7 @@ Opener :: struct {
     text:  string, // borrowed from a span rule or the state
     span:  int,    // -1 for a line comment
     scope: Scope,
+    word:  bool,
 }
 
 @(private)
@@ -252,10 +257,12 @@ compile :: proc(def: Grammar_Def) -> (g: ^Grammar, err: Maybe(Compile_Error)) {
     }
     for d, i in defs {
         src := d
+        shared: bit_set[Span_Kind]
         if d.inherit && i > 0 {
             src = inherit_state(main, d)
+            shared = shared_spans(d)
         }
-        if e := compile_state(g, i, src); e != nil {
+        if e := compile_state(g, i, src, shared); e != nil {
             grammar_destroy(g)
             return nil, e
         }
@@ -317,6 +324,24 @@ inherit_state :: proc(main, d: State_Def) -> State_Def {
     return out
 }
 
+// The span kinds an inheriting state takes from the main state as they are.
+@(private)
+shared_spans :: proc(d: State_Def) -> (kinds: bit_set[Span_Kind]) {
+    if len(d.strings) == 0 {
+        kinds += {.String}
+    }
+    if len(d.raw) == 0 {
+        kinds += {.Raw}
+    }
+    if len(d.heredoc) == 0 {
+        kinds += {.Heredoc}
+    }
+    if len(d.comments.line) == 0 && len(d.comments.doc) == 0 && d.comments.block[0] == "" {
+        kinds += {.Block_Comment}
+    }
+    return
+}
+
 @(private)
 state_index :: proc(g: ^Grammar, name: string) -> int {
     if name == "" {
@@ -366,9 +391,33 @@ parse_class :: proc(s: string) -> (set: [256]bool) {
     return
 }
 
+// Compiles the state `index`. The openers of the `shared` kinds are those of the main state,
+// `.Block_Comment` standing for every comment, so the spans exist once.
 @(private)
-compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Error) {
+compile_state :: proc(g: ^Grammar, index: int, d: State_Def, shared: bit_set[Span_Kind]) -> Maybe(Compile_Error) {
     st := &g.states[index]
+    d  := d
+    if shared != {} {
+        for list, b in g.states[0].openers {
+            for o in list {
+                if (o.span < 0 ? Span_Kind.Block_Comment : g.spans[o.span].kind) in shared {
+                    append(&st.openers[b], o)
+                }
+            }
+        }
+        if .String in shared {
+            d.strings = nil
+        }
+        if .Raw in shared {
+            d.raw = nil
+        }
+        if .Heredoc in shared {
+            d.heredoc = nil
+        }
+        if .Block_Comment in shared {
+            d.comments = {}
+        }
+    }
     st.keywords = make(map[string]Scope)
     st.bracket_words = make(map[string]Op_Kind)
     st.declares = make(map[string]Scope)
@@ -441,10 +490,12 @@ compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Er
             escapes = clone_strings(s.escapes),
             skip = len(s.skip) == 1 ? s.skip[0] : 0,
             multiline = s.multiline,
+            nested = s.nested,
+            continues = s.continues && len(s.escape) == 1,
             scope = s.scope != .None ? s.scope : .String,
         }
         k    := add_span(g, rule) or_return
-        add_interps(g, k, s.interpolate) or_return
+        add_interps(g, k, s.interpolate, index) or_return
         add_opener(st, Opener{text = g.spans[k].open, span = k})
     }
     for r in d.raw {
@@ -482,7 +533,7 @@ compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Er
             multiline = true,
         }
         k    := add_span(g, rule) or_return
-        add_interps(g, k, h.interpolate) or_return
+        add_interps(g, k, h.interpolate, index) or_return
         add_opener(st, Opener{text = g.spans[k].open, span = k})
     }
     for l in d.comments.line {
@@ -491,7 +542,7 @@ compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Er
         }
         text := strings.clone(l)
         append(&st.owned, text)
-        add_opener(st, Opener{text = text, span = -1, scope = .Comment})
+        add_opener(st, Opener{text = text, span = -1, scope = .Comment, word = d.comments.word})
     }
     for l in d.comments.doc {
         if l == "" {
@@ -499,7 +550,7 @@ compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Er
         }
         text := strings.clone(l)
         append(&st.owned, text)
-        add_opener(st, Opener{text = text, span = -1, scope = .Doc})
+        add_opener(st, Opener{text = text, span = -1, scope = .Doc, word = d.comments.word})
     }
     if d.comments.block[0] != "" {
         if d.comments.block[1] == "" {
@@ -675,7 +726,7 @@ add_span :: proc(g: ^Grammar, rule: Span_Rule) -> (int, Maybe(Compile_Error)) {
 }
 
 @(private)
-add_interps :: proc(g: ^Grammar, span: int, defs: []Interpolate_Def) -> Maybe(Compile_Error) {
+add_interps :: proc(g: ^Grammar, span: int, defs: []Interpolate_Def, state: int) -> Maybe(Compile_Error) {
     for d in defs {
         if d.open == "" {
             return Compile_Error{fmt.aprintf("an interpolation needs `open`"), 0}
@@ -686,7 +737,16 @@ add_interps :: proc(g: ^Grammar, span: int, defs: []Interpolate_Def) -> Maybe(Co
         lang := d.language == "self" ? "" : d.language
         append(
             &g.interps,
-            Interp_Rule{open = strings.clone(d.open), close = strings.clone(d.close), lang = strings.clone(lang), span = span, format = strings.clone(d.format)},
+            Interp_Rule{
+                open = strings.clone(d.open),
+                close = strings.clone(d.close),
+                lang = strings.clone(lang),
+                span = span,
+                format = strings.clone(d.format),
+                double = d.double,
+                before = strings.clone(d.before),
+                state = state,
+            },
         )
         // Longest opener first, so "${" wins over "$".
         list := &g.spans[span].interps
@@ -785,6 +845,7 @@ grammar_destroy :: proc(g: ^Grammar) {
         delete(r.close)
         delete(r.lang)
         delete(r.format)
+        delete(r.before)
     }
     delete(g.interps)
     delete(g.stacks)
