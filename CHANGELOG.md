@@ -10,6 +10,17 @@
 - A language server finds its project root when the marker file is in the root of a drive.
 - Plugins: `print` and `thor.print` take any number of values of any type, as in Lua.
 - Plugins: `thor.syntax.parse_active` refuses a file outside the workspace, and a canvas `ctx` kept after `draw` draws nothing.
+- Seam: types color in results, generic arguments, casts and `[N]` and `~` prefixes; `.Name` members keep the member color.
+- PHP: `$name` colors in every double-quoted string, `{$x->f("{$y}")}` nests, and upper-case constants color.
+- Shell: words such as `--no-run-if-empty`, `if=` and `a#b` hold no keyword or comment, `$'…'` strings have escapes, and more forms of `case` keep their blocks.
+- Ruby: `$'`, `$1` and `$:` are variables, constants such as `MAX` color as constants, `return /x/ unless y` opens no block, and text after `__END__` is plain.
+- OCaml: constructors (`Some`, `Ok`) are constants, module names are namespaces, and a `let` with parameters is a function.
+- Jai, Pascal, Nim and Python color type names where they are used; Haskell operators such as `-->` start no comment.
+- JavaScript and TypeScript: `type`, `get`, `from` and other soft keywords used as names color as names.
+- Dotted names after `package` and `namespace` color whole in C++, C#, Java, Kotlin and PHP. Rust: `b""` and `c""` prefixes are part of the string.
+- Blocks that open in both branches of `#if` / `#else` or `{$IFDEF}` fold correctly in C, C++, C# and Pascal.
+- Plugins: `thor.lexer` patterns take `back`, `force`, `branch` and up to 16 captures, strings take `continues` and `nested`, interpolations take `double` and `before`, comments take `word`, and states take `eol`.
+- Plugins: warnings from a plugin's Lua calls are written to the log.
 
 # 2026.12.3
 
