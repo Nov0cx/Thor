@@ -9,6 +9,12 @@ local QUALS = [=[(?:(?:static|const|constexpr|extern|volatile|register|inline|mu
 -- Template arguments, one level of nesting.
 local TARGS = [=[<(?:[\w:\s,*]|<[\w:\s,*]*>)*>]=]
 
+-- `R"x(…)x"` with each encoding prefix.
+local RAW = {}
+for _, prefix in ipairs({ "", "u8", "u", "U", "L" }) do
+    RAW[#RAW + 1] = { start = prefix .. 'R"', fill = "^( \\\\)\"", mid = "(", close_start = ")", close_end = '"' }
+end
+
 thor.register_language {
     name       = "C++",
     extensions = { ".cpp", ".cc", ".cxx", ".c++", ".hpp", ".hh", ".hxx", ".h++", ".ipp" },
@@ -26,7 +32,7 @@ thor.register_language {
                 "virtual", "volatile", "while", "and", "and_eq", "bitand", "bitor", "compl", "not", "not_eq",
                 "or", "or_eq", "xor", "xor_eq", "__restrict", "__restrict__", "__inline", "__inline__",
                 "__forceinline", "__asm", "__asm__", "__volatile__", "__attribute__", "__declspec", "__extension__",
-                "__cdecl", "__stdcall", "__fastcall",
+                "__cdecl", "__stdcall", "__fastcall", "defined",
             },
             type     = {
                 "void", "bool", "char", "short", "int", "long", "float", "double", "signed", "unsigned",
@@ -37,12 +43,10 @@ thor.register_language {
         },
         numbers    = "c",
         strings    = {
-            { '"', escape = "\\" },
+            { '"', escape = "\\", continues = true },
             { "'", escape = "\\", scope = "character" },
         },
-        raw        = {
-            { start = 'R"', fill = "^( \\\\)\"", mid = "(", close_start = ")", close_end = '"' },
-        },
+        raw        = RAW,
         comments   = { line = "//", block = { "/*", "*/" } },
         operators  = {
             "->*", "->", "::", "++", "--", "<=>", "<<=", ">>=", "<<", ">>", "<=", ">=", "==", "!=", "&&",
@@ -55,6 +59,10 @@ thor.register_language {
         line_start = {
             { match = [=[(#\s*include)\s*(<[^>]*>)]=], captures = { "preproc", "string" } },
             { match = [=[(#\s*define)\s+([A-Za-z_]\w*)]=], captures = { "preproc", "constant" } },
+            -- The branches of `#if` share the brackets around them.
+            { match = [=[#\s*(?:if|ifdef|ifndef)\b]=], scope = "preproc", branch = "if" },
+            { match = [=[#\s*(?:else|elif|elifdef|elifndef)\b]=], scope = "preproc", branch = "else" },
+            { match = [=[#\s*endif\b]=], scope = "preproc", branch = "end" },
             { match = [=[#\s*(?:pragma|error|warning|line|ident)(?:\s[^\n(){}\[\]]*)?]=], scope = "preproc" },
             { match = [=[#\s*\w+]=], scope = "preproc" },
             { match = QUALS .. [=[([A-Za-z_]\w*)\s*[*&][\s*&]*(?:const\s+)?[A-Za-z_]\w*\s*[;={]]=], captures = { "type" }, relex = true },
@@ -67,6 +75,7 @@ thor.register_language {
             { match = [=[\(\s*([A-Z]\w*[a-z]\w*)\s*\)\s*[\w(]]=], captures = { "type" }, relex = true },
             { match = [=[([A-Za-z_]\w*)\s*]=] .. TARGS, captures = { "type" }, relex = true },
             { match = [=[([A-Za-z_]\w*)\s*]=] .. TARGS .. [=[\s*\(]=], captures = { "function" }, relex = true },
+            { match = [=[namespace\s+([A-Za-z_]\w*(?:::[A-Za-z_]\w*)+)]=], captures = { "namespace" }, relex = true },
             { match = [=[([A-Z]\w*[a-z]\w*)::]=], captures = { "type" }, lookahead = true },
             { match = [=[([A-Za-z_]\w*)::]=], captures = { "namespace" }, lookahead = true },
             { match = [=[[a-z_]\w*_t\b]=], scope = "type" },

@@ -898,6 +898,25 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {2, 4},
         },
         {
+            ".c",
+            "#if A\n" + "if (x) {\n" + "#else\n" + "if (y) {\n" + "#endif\n" + "}\n" + "#if defined(X)\n" + "char *s = \"a\\\n" + " b\";\n",
+            {{"defined", "keywords"}, {"b\";", "strings"}},
+            {1, 5},
+        },
+        {".cc", "namespace a::b {\n" + "auto s = u8R\"x(a)x\";\n" + "}\n", {{"a::b", "namespaces"}, {"u8R\"x(a)x\"", "strings"}}, {0, 2}},
+        {
+            ".cs",
+            "namespace A.B.C;\n" + "var s = $\"{{x}} {y:F2}\";\n" + "if (a) {\n" + "  f();\n" + "}\n",
+            {{"A.B.C", "namespaces"}, {"{{", "escapes"}, {"y:", ""}, {"F2", "strings"}},
+            {2, 4},
+        },
+        {
+            ".java",
+            "package a.b.c;\n" + "public @interface Foo {\n" + "}\n" + "int x = when(y);\n",
+            {{"a.b.c", "namespaces"}, {"interface", "keywords"}, {"Foo", "types"}, {"when", "functions"}},
+            {1, 2},
+        },
+        {
             ".sm",
             "f :: (a: *T, b: [N] Vec(T)) -> [] *Item, bool {\n" + "    x: Map(K, V);\n" + "    y := cast(T) .Type;\n" + "}\n",
             {{"T,", "types"}, {"N]", ""}, {"Vec", "types"}, {"Item", "types"}, {"bool", "types"}, {"Map", "types"}, {"K,", "types"}, {"Type;", ""}},

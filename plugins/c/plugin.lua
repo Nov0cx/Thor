@@ -18,7 +18,7 @@ thor.register_language {
                 "_Atomic", "_Generic", "_Noreturn", "_Static_assert", "_Thread_local", "alignas",
                 "alignof", "static_assert", "thread_local", "typeof", "typeof_unqual", "__restrict", "__restrict__",
                 "__inline", "__inline__", "__forceinline", "__asm", "__asm__", "__volatile__", "__attribute__",
-                "__declspec", "__extension__", "__cdecl", "__stdcall", "__fastcall",
+                "__declspec", "__extension__", "__cdecl", "__stdcall", "__fastcall", "defined",
             },
             type     = {
                 "void", "char", "short", "int", "long", "float", "double", "signed", "unsigned", "bool",
@@ -30,7 +30,7 @@ thor.register_language {
         },
         numbers    = "c",
         strings    = {
-            { '"', escape = "\\" },
+            { '"', escape = "\\", continues = true },
             { "'", escape = "\\", scope = "character" },
         },
         comments   = { line = "//", block = { "/*", "*/" } },
@@ -45,6 +45,10 @@ thor.register_language {
         line_start = {
             { match = [=[(#\s*include)\s*(<[^>]*>)]=], captures = { "preproc", "string" } },
             { match = [=[(#\s*define)\s+([A-Za-z_]\w*)]=], captures = { "preproc", "constant" } },
+            -- The branches of `#if` share the brackets around them.
+            { match = [=[#\s*(?:if|ifdef|ifndef)\b]=], scope = "preproc", branch = "if" },
+            { match = [=[#\s*(?:else|elif|elifdef|elifndef)\b]=], scope = "preproc", branch = "else" },
+            { match = [=[#\s*endif\b]=], scope = "preproc", branch = "end" },
             { match = [=[#\s*(?:pragma|error|warning|line|ident)(?:\s[^\n(){}\[\]]*)?]=], scope = "preproc" },
             { match = [=[#\s*\w+]=], scope = "preproc" },
             { match = QUALS .. [=[([A-Za-z_]\w*)\s*\*[\s*]*(?:const\s+)?[A-Za-z_]\w*\s*[;=]]=], captures = { "type" }, relex = true },

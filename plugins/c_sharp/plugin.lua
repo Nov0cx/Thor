@@ -3,7 +3,9 @@
 -- definition. A type name is colored where a declaration, a parameter, a cast,
 -- a generic argument list, `new`, `is`, `as` or `typeof` uses it.
 
-local INTERP = { { open = "{", close = "}" } }
+local INTERP = { { open = "{", close = "}", format = ":", double = true } }
+-- `$$"""` takes a field in doubled braces, a single brace is text.
+local INTERP2 = { { open = "{{", close = "}}" } }
 
 local ID    = [=[[A-Za-z_]\w*]=]
 local QID   = "(?:" .. ID .. [=[\s*\.\s*)*(]=] .. ID .. [=[)\??]=]
@@ -39,6 +41,7 @@ thor.register_language {
         numbers    = { hex = true, bin = true, float = true, exponent = true, separator = "_", suffixes = true },
         strings    = {
             { '"""', multiline = true },
+            { '$$"""', close = '"""', multiline = true, interpolate = INTERP2 },
             { '$"""', close = '"""', multiline = true, interpolate = INTERP },
             { '$@"', close = '"', escape = '""', multiline = true, interpolate = INTERP },
             { '@$"', close = '"', escape = '""', multiline = true, interpolate = INTERP },
@@ -60,12 +63,16 @@ thor.register_language {
             namespace = "namespace", delegate = "type",
         },
         line_start = {
+            { match = [=[#\s*if[\s(!].*]=], scope = "preproc", branch = "if" },
+            { match = [=[#\s*(?:else|elif)(?:\W.*)?]=], scope = "preproc", branch = "else" },
+            { match = [=[#\s*endif(?:\W.*)?]=], scope = "preproc", branch = "end" },
             { match = [=[#\s*\w+.*]=], scope = "preproc" },
             { match = [=[\[(?:\w+:\s*)?([A-Za-z_][\w.]*)\s*[(\],]]=], captures = { "attribute" }, relex = true },
         },
         patterns   = {
             { match = [=[(new|is|as)\s+(?:[A-Za-z_]\w*\s*\.\s*)*([A-Za-z_]\w*)(?:\s*[;=,)({])?]=], captures = { "keyword", "type" }, relex = true },
             { match = [=[(new)\s+(?:[A-Za-z_]\w*\s*\.\s*)*]=] .. GEN, captures = { "keyword", "type", "type", "type", "type" }, relex = true },
+            { match = [=[namespace\s+([A-Za-z_][\w.]*)]=], captures = { "namespace" }, relex = true },
             { match = [=[(typeof|sizeof|default)\s*\(\s*(?:[A-Za-z_]\w*\s*\.\s*)*([A-Za-z_]\w*)]=], captures = { "keyword", "type" }, relex = true },
             { match = "(" .. ID .. ")" .. ARRAY .. [=[\s+]=] .. ID .. [=[\s*[;=,)({]]=], captures = { "type" }, relex = true },
             { match = "(" .. ID .. ")" .. ARRAY .. [=[\?\s*]=] .. ID .. [=[\s*[;=,){]]=], captures = { "type" }, relex = true },
