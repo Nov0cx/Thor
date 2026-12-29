@@ -942,6 +942,33 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {-1, -1},
         },
         {
+            ".sh",
+            "f() {\n" +
+                "  xargs -r --no-run-if-empty a\n" +
+                "  case \"$a\" in\n" +
+                "    '' | *[![:lower:]]*) return 1 ;;\n" +
+                "    (d|e)*) if (( i++ )); then b; fi ;;\n" +
+                "  esac\n" +
+                "  dd if=/dev/zero\n" +
+                "  nix eval flake#x # note\n" +
+                "  echo \"${P-(}${a[$w[1]]}\" $'don\\'t' <<< \"s\"\n" +
+                "}\n",
+            {
+                {"--no-run-if-empty", ""},
+                {"return", "keywords"},
+                {"if ((", "keywords"},
+                {"if=", ""},
+                {"esac", "keywords"},
+                {"#x", ""},
+                {"# note", "comments"},
+                {"-(", "strings"},
+                {"\\'", "escapes"},
+                {"t'", "strings"},
+                {"\"s\"", "strings"},
+            },
+            {0, 9},
+        },
+        {
             ".sm",
             "f :: (a: *T, b: [N] Vec(T)) -> [] *Item, bool {\n" + "    x: Map(K, V);\n" + "    y := cast(T) .Type;\n" + "}\n",
             {{"T,", "types"}, {"N]", ""}, {"Vec", "types"}, {"Item", "types"}, {"bool", "types"}, {"Map", "types"}, {"K,", "types"}, {"Type;", ""}},

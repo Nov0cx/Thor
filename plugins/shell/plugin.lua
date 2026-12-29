@@ -14,16 +14,35 @@ local KEYWORDS = {
 -- `$name` and `${...}` inside a double-quoted string or an unquoted here-document;
 -- the operator text of `${x#y}` and `${x:-y}` is a string.
 local EXPAND = {
-    { open = "${", close = "}", format = "#%/:^," },
+    { open = "${", close = "}", format = "#%/:^,=+-" },
     { open = "$" },
 }
 
+-- A case pattern up to its `)`: words of plain text, quoted text, expansions and groups,
+-- separated by `|`. A lone group is none, so `((i++))` is arithmetic.
+local PLAIN = [=[[^\s()#;\\"'|$<>&]|\\[^\n]|"(?:[^"\\\n]|\\[^\n])*"|'[^'\n]*'|\$'(?:[^'\\\n]|\\[^\n])*'|<\d*-\d*>|\$\{[^}\n]*\}|\$\(\([^()\n]*\)\)|\$[\w'?@*#]]=]
+local GROUP = [=[\((?:[^()\\\n]|\\[^\n])*\)]=]
+local WORD  = "(?:(?:" .. PLAIN .. ")(?:" .. PLAIN .. "|#|" .. GROUP .. ")*|" .. GROUP .. "(?:" .. PLAIN .. "|" .. GROUP .. ")+)"
+local ARM   = [=[(\()?\s*]=] .. WORD .. [=[(?:\s*\|\s*]=] .. WORD .. [=[)*\s*(\))]=]
+local WHAT  = [=[(?:"[^"\n]*"|'[^'\n]*'|[^\s"';])+]=]
+
 -- `$(` is `$` before a bracket, so a bracket inside the command nests.
 local PATTERNS = {
+    -- A word with a hyphen holds no keyword: `--no-run-if-empty`.
+    { match = [=[(-*[A-Za-z_]\w*(?:-+[A-Za-z_]\w*)+)]=], captures = { "" }, force = true },
+    -- The brackets of a glob class and of nested indexes are no `[[ ]]` test.
+    { match = [=[(\[[!^]?(?:[^\[\]\s"'$\\]|\\[^\n]|\[[:.=]\w+[:.=]\])+\])]=], captures = { "" } },
+    { match = [=[(\[)[^\[\]\s"']*(\[)[^\[\]\s"']*(\]\])]=], captures = { "", "", "" }, relex = true },
+    -- The base of an arithmetic result: `$(( [##16] #c ))`.
+    { match = [=[(\[##?\d+\](?:\s*#\w+)?)]=], captures = { "" } },
     { match = [=[\\[^\n]]=], scope = "escape" },
     { match = [=[(\$)\(]=], captures = { "punctuation" }, relex = true, lookahead = true },
-    { match = [=[\b(case)\s[^\n]*\s(in)\b]=], captures = { "keyword", "keyword" }, relex = true, push = "arms", open = true },
-    { match = [=[([A-Za-z_][A-Za-z0-9_]*)\s*\(\)]=], captures = { "function" } },
+    { match = [=[\b(case)\s[^\n]*\s(in)\s*$]=], captures = { "keyword", "keyword" }, relex = true, push = "arms", open = true },
+    { match = [=[\b(case)\s+]=] .. WHAT .. [=[\s+(in)\b]=], captures = { "keyword", "keyword" }, relex = true, push = "arms", open = true },
+    { match = [=[\b(case)\s+]=] .. WHAT .. [=[\s+(in)\s+]=] .. ARM, captures = { "keyword", "keyword", "operator", "operator" }, relex = true, push = "arms", open = true },
+    -- A word before `=` is an argument or a variable: `dd if=x`.
+    { match = [=[\b(if|do|for|in|set|type|time|test)=]=], captures = { "" }, relex = true, force = true, lookahead = true },
+    { match = [=[([A-Za-z_][A-Za-z0-9_.:-]*)\s*\(\)]=], captures = { "function" } },
     { match = [=[\$\{(?:[^{}]|\$\{[^{}]*\})*\}]=], scope = "variable" },
     { match = [=[\$[A-Za-z_][A-Za-z0-9_]*]=], scope = "variable" },
     { match = [=[\$[0-9@*#?$!\-]]=], scope = "variable" },
@@ -31,7 +50,10 @@ local PATTERNS = {
 }
 
 -- `esac` is no keyword: a pattern that matches a keyword lexes it as one and does not pop.
-local ARM_PATTERNS = { { match = [=[\besac\b]=], scope = "keyword", pop = true, close = true } }
+local ARM_PATTERNS = {
+    { match = [=[(;;&?)\s*]=] .. ARM, captures = { "operator", "operator", "operator" }, relex = true },
+    { match = [=[\besac\b]=], scope = "keyword", pop = true, close = true },
+}
 for _, p in ipairs(PATTERNS) do
     ARM_PATTERNS[#ARM_PATTERNS + 1] = p
 end
@@ -45,6 +67,7 @@ thor.register_language {
             numbers   = {},
             strings   = {
                 { "'", multiline = true },
+                { "$'", close = "'", escape = "\\", multiline = true },
                 {
                     '"', escape = "\\", multiline = true,
                     interpolate = { { open = "$(", close = ")" }, EXPAND[1], EXPAND[2] },
@@ -53,18 +76,27 @@ thor.register_language {
             heredoc   = {
                 { start = "<<", strip = "-", quotes = [['"]], interpolate = EXPAND },
             },
-            comments  = { line = "#" },
-            operators = { "&&", "||", ";;", ">>", "|", "&", ";", "<", ">", "=" },
+            comments  = { line = "#", word = true },
+            operators = { "<<<", "&&", "||", ";;", ">>", "|", "&", ";", "<", ">", "=" },
             brackets  = { { "{", "}" }, { "(", ")" }, { "[[", "]]" }, { "if", "fi", statement = "close" }, { "do", "done", statement = "close" } },
             declares  = { ["function"] = "function" },
+            line_start = {
+                { match = [=[(case)\s+]=] .. WHAT .. [=[\s*$]=], captures = { "keyword" }, relex = true, push = "case_head", open = true },
+            },
             patterns  = PATTERNS,
         },
         states = {
+            -- A `case` with its `in` on a later line.
+            case_head = {
+                inherit  = true,
+                patterns = { { match = [=[\bin\b]=], scope = "keyword", force = true, set = "arms" } },
+            },
             -- The arms of a `case`: a pattern before `)` is not a bracket.
             arms = {
                 inherit    = true,
                 line_start = {
-                    { match = [=[(\(?)(?:[^\s()#;\\"']|\\[^\n]|"[^"\n]*"|'[^'\n]*')(?:[^()\n;\\"']|\\[^\n]|"[^"\n]*"|'[^'\n]*')*(\))]=], captures = { "operator", "operator" }, relex = true },
+                    { match = ARM, captures = { "operator", "operator" }, relex = true },
+                    { match = [=[(case)\s+]=] .. WHAT .. [=[\s*$]=], captures = { "keyword" }, relex = true, push = "case_head", open = true },
                 },
                 patterns   = ARM_PATTERNS,
             },
