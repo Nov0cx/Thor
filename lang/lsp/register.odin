@@ -326,5 +326,6 @@ server_send_watched :: proc(s: ^Server) {
         delete(change.path, s.allocator)
     }
     append(&out, "]}")
-    conn_notify(s.conn, WATCHED_FILES, string(out[:]))
+    // A server that starts again reads the files itself, so a lost event is not queued again.
+    _ = server_send(s, WATCHED_FILES, string(out[:]))
 }

@@ -631,11 +631,16 @@ server_launch :: proc(s: ^Server) -> (launched: bool, spawned: bool) {
     }
     conn_free_value(s.conn, result)
 
-    conn_notify(s.conn, "initialized", "{}")
-    if s.config.settings != "" {
+    sent := server_send(s, "initialized", "{}")
+    if sent && s.config.settings != "" {
         settings := strings.concatenate({`{"settings":`, s.config.settings, "}"}, s.allocator)
-        conn_notify(s.conn, "workspace/didChangeConfiguration", settings)
+        sent = server_send(s, "workspace/didChangeConfiguration", settings)
         delete(settings, s.allocator)
+    }
+    if !sent {
+        server_note_error(s, "closed the connection during the handshake")
+        server_teardown(s)
+        return false, true
     }
     sync.lock(&s.docs_mutex)
     for doc in s.docs {
@@ -961,7 +966,7 @@ server_apply :: proc(s: ^Server, notice: Doc_Notice) {
             return
         }
         params := did_save_params(doc, s.caps.save_text, s.allocator)
-        conn_notify(s.conn, "textDocument/didSave", params)
+        _ = server_send(s, "textDocument/didSave", params)
         delete(params, s.allocator)
     case .Closed:
         doc, found := server_find(s, notice.path)
@@ -970,7 +975,7 @@ server_apply :: proc(s: ^Server, notice: Doc_Notice) {
         }
         if doc.open && s.caps.open_close {
             params := did_identify_params(doc, s.allocator)
-            conn_notify(s.conn, "textDocument/didClose", params)
+            _ = server_send(s, "textDocument/didClose", params)
             delete(params, s.allocator)
         }
         server_forget(s, doc)
@@ -1017,7 +1022,9 @@ server_publish :: proc(s: ^Server, path, source: string, revision: u64) {
     } else {
         params = did_change_params(doc, s.allocator)
     }
-    conn_notify(s.conn, "textDocument/didChange", params)
+    if !server_send(s, "textDocument/didChange", params) {
+        doc.open = false // the next start opens it with the whole text
+    }
     delete(params, s.allocator)
 }
 
@@ -1164,12 +1171,27 @@ position_after :: proc(a_line, a_char, b_line, b_char: int) -> bool {
     return a_char > b_char
 }
 
+// Sends a notification. False when it is lost, which means the connection is
+// closed: the pump starts the server again and opens every document anew.
+@(private)
+server_send :: proc(s: ^Server, method, params: string) -> bool {
+    if conn_notify(s.conn, method, params) {
+        return true
+    }
+    log.debugf("lsp: %s: %s was not sent, the connection is closed", s.config.id, method)
+    return false
+}
+
+// Opens `doc` on the server. A didOpen that is lost leaves it closed.
 @(private)
 server_send_open :: proc(s: ^Server, doc: ^Document, language_id: string) {
     if s.caps.open_close {
         params := did_open_params(doc, language_id, s.allocator)
-        conn_notify(s.conn, "textDocument/didOpen", params)
-        delete(params, s.allocator)
+        defer delete(params, s.allocator)
+        if !server_send(s, "textDocument/didOpen", params) {
+            doc.open = false
+            return
+        }
     }
     doc.open = true
 }

@@ -1515,3 +1515,28 @@ test_parent_dir_stops_at_the_root :: proc(t: ^testing.T) {
         testing.expectf(t, got == c.want && ok == (c.want != ""), "%q: got %q %v, want %q", c.dir, got, ok, c.want)
     }
 }
+
+// A didOpen that the closed connection drops leaves the document closed, so the
+// next start opens it.
+@(test)
+test_lost_open_leaves_the_document_closed :: proc(t: ^testing.T) {
+    mock: Mock
+    s := Server{allocator = context.allocator}
+    s.caps.open_close = true
+    s.conn = conn_start(mock_transport(&mock), context.allocator)
+    defer conn_destroy(s.conn)
+
+    doc: Document
+    document_init(&doc, WORKSPACE, "text", s.caps.encoding, context.allocator)
+    defer document_destroy(&doc)
+    server_send_open(&s, &doc, "fake")
+    testing.expect(t, doc.open, "the open was not sent")
+
+    mock_close(&mock)
+    start := time.tick_now()
+    for conn_state(s.conn) != .Closed && time.tick_since(start) < LIMIT {
+        time.sleep(time.Millisecond)
+    }
+    server_send_open(&s, &doc, "fake")
+    testing.expect(t, !doc.open, "a lost didOpen reads as open")
+}

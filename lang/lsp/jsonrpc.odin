@@ -6,6 +6,7 @@ package lsp
 
 import "base:runtime"
 import "core:encoding/json"
+import "core:log"
 import "core:strconv"
 import "core:strings"
 import "core:sync"
@@ -396,8 +397,8 @@ write_quoted :: proc(out: ^[dynamic]u8, text: string) {
 }
 
 // Frames a body and queues it for the writer thread, so it never blocks on the
-// server. False when the connection is closed or the queue is past WRITE_LIMIT,
-// which ends the connection.
+// server. False when the message is lost, and then the connection is closed: it
+// was before, the queue is past WRITE_LIMIT or there is no memory.
 @(private = "file")
 conn_write :: proc(c: ^Conn, body: []u8) -> bool {
     if conn_state(c) == .Closed {
@@ -405,6 +406,8 @@ conn_write :: proc(c: ^Conn, body: []u8) -> bool {
     }
     frame, err := new(Frame, c.allocator)
     if err != nil {
+        // A lost message leaves the server out of step, so it ends the connection.
+        conn_fail(c)
         return false
     }
     frame.bytes = make([dynamic]u8, c.allocator)
@@ -663,7 +666,9 @@ conn_answer :: proc(c: ^Conn, method: string, id_value: json.Value, params: json
     case:
         envelope_error(&out, id, -32601, "unhandled")
     }
-    conn_write(c, out[:])
+    if !conn_write(c, out[:]) {
+        log.debugf("lsp: the answer to %s was not sent, the connection is closed", method)
+    }
 }
 
 // The answer to workspace/configuration: one entry per item, the part of
