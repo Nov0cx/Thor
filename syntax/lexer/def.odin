@@ -29,6 +29,7 @@ State_Def :: struct {
     patterns:         []Pattern_Def,
     embed:            string, // a state whose content is another language
     until:            string, // the text that ends an embedded state
+    eol:              bool,   // the state ends at the end of its line
 }
 
 // Byte classes of an identifier, written as class content: "a-zA-Z_".
@@ -114,10 +115,12 @@ Pattern_Def :: struct {
     push:        string,
     pop:         bool,
     set:         string,
-    hook:        int,  // a caller id for a hook, -1 for none
-    lookahead:   bool, // the token ends after the last capture; the rest is lexed again
-    relex:       bool, // the match outside the captures is lexed by the primitives of the state
-    not_keyword: int,  // a capture, from 1, whose text must not be a keyword; 0 for none
-    open:        bool, // the first token of the match opens a bracket node: shell `case … in`
-    close:       bool, // the first token of the match closes a bracket node: shell `esac`
+    hook:        int,    // a caller id for a hook, -1 for none
+    lookahead:   bool,   // the token ends after the last capture; the rest is lexed again
+    relex:       bool,   // the match outside the captures is lexed by the primitives of the state
+    not_keyword: int,    // a capture, from 1, whose text must not be a keyword; 0 for none
+    open:        bool,   // the first token of the match opens a bracket node: shell `case … in`
+    close:       bool,   // the first token of the match closes a bracket node: shell `esac`
+    back:        bool,   // only the state changes; the match is lexed again in the new state
+    force:       bool,   // the match and its captures keep their scopes where the text is a keyword
 }

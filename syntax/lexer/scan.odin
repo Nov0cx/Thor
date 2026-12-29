@@ -39,6 +39,9 @@ Scan :: struct {
     pend_tok:   int,
     gap:        bool, // lexing the part of a `relex` match outside its captures: no openers
     no_pattern: int,  // the position where patterns are skipped, -1 for none
+    back_pos:   int,  // the position of the last `back` rule
+    back_count: int,  // the `back` rules applied at back_pos
+    continued:  bool, // the line ends with the escape of a string that continues
 }
 
 // Lexes the line [start, end) of `lx.src`, `end` before its newline, from the
@@ -65,6 +68,7 @@ lex_range :: proc(g: ^Grammar, lx: ^Lex, ls, le, seg_start, seg_end: int, in_sta
         pending = -1,
         pend_tok = -1,
         no_pattern = -1,
+        back_pos = -1,
     }
     if sc.stack.n == 0 {
         sc.stack.n = 1
@@ -168,18 +172,32 @@ emit :: proc(sc: ^Scan, start, end: int, scope: Scope, flags: Token_Flags = {}) 
 }
 
 @(private)
+pop_eol :: proc(sc: ^Scan) {
+    for sc.stack.n > 1 {
+        top := top_frame(sc)
+        if top >= FRAME_SPAN || !sc.g.states[top].eol {
+            return
+        }
+        pop_frame(sc)
+    }
+}
+
+@(private)
 end_line :: proc(sc: ^Scan) {
+    pop_eol(sc)
     top := top_frame(sc)
     if top >= FRAME_INTERP {
         rule := &sc.g.spans[sc.g.interps[int(top - FRAME_INTERP)].span]
         if !rule.multiline {
             pop_frame(sc)
             pop_frame(sc)
+            pop_eol(sc)
         }
     } else if top >= FRAME_SPAN {
         rule := &sc.g.spans[int(top - FRAME_SPAN)]
         if !rule.multiline {
             pop_frame(sc)
+            pop_eol(sc)
         } else if sc.open_tok >= 0 && sc.open_tok < len(sc.lx.tokens) {
             sc.lx.tokens[sc.open_tok].flags += {.Span_Open}
         }
@@ -671,7 +689,7 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
                 }
                 cs, ce := start + int(cap.pos[i][0]), start + int(cap.pos[i][1])
                 last = max(last, ce)
-                if ce <= cs || cs < cur || rule.captures[i] == .None || (st != nil && is_keyword_text(st, src[cs:ce])) {
+                if ce <= cs || cs < cur || (!rule.force && (rule.captures[i] == .None || (st != nil && is_keyword_text(st, src[cs:ce])))) {
                     continue
                 }
                 relex_gap(sc, cur, cs, start)
@@ -712,6 +730,11 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
     }
     sc.pos = e
     sc.prev_word = ""
+    change_state(sc, rule)
+}
+
+@(private)
+change_state :: proc(sc: ^Scan, rule: ^Pattern_Rule) {
     if rule.pop {
         pop_frame(sc)
     }
@@ -795,18 +818,26 @@ scan_token :: proc(sc: ^Scan, st: ^State) {
     line := src[sc.ls:sc.seg_end]
     rel  := sc.pos - sc.ls
 
-    if at_ls && len(st.line_rules) > 0 && !sc.gap {
+    if at_ls && len(st.line_rules) > 0 && !sc.gap && sc.pos != sc.no_pattern {
         if end, rule, ok := dfa_match(&st.line_dfa, line, rel, true); ok && !keyword_guard(sc, st, &st.line_rules[rule], sc.ls + end) {
+            if st.line_rules[rule].back {
+                apply_back(sc, &st.line_rules[rule], at_ls)
+                return
+            }
             apply_rule(sc, &st.line_rules[rule], sc.pos, sc.ls + end)
             return
         }
     }
     if .Pattern in st.class[b] && sc.pos != sc.no_pattern {
         if end, rule, ok := dfa_match(&st.patterns, line, rel, at_ls); ok && !keyword_guard(sc, st, &st.pattern_rules[rule], sc.ls + end) {
+            if st.pattern_rules[rule].back {
+                apply_back(sc, &st.pattern_rules[rule], at_ls)
+                return
+            }
             if .Opener in st.class[b] && !sc.gap && try_open(sc, st, b, sc.ls + end - sc.pos) {
                 return
             }
-            if .Ident_First in st.class[b] && is_keyword_word(sc, st, sc.ls + end) {
+            if .Ident_First in st.class[b] && !st.pattern_rules[rule].force && is_keyword_word(sc, st, sc.ls + end) {
                 scan_ident(sc, st)
                 return
             }
@@ -853,6 +884,23 @@ scan_token :: proc(sc: ^Scan, st: ^State) {
         sc.pos += 1
     }
     sc.prev_word = ""
+}
+
+// Applies a `back` rule: sc.pos stays. After many at one position the patterns are skipped
+// there, so states that send the text to each other end.
+@(private)
+apply_back :: proc(sc: ^Scan, rule: ^Pattern_Rule, at_ls: bool) {
+    sc.line_start = at_ls
+    if sc.back_pos != sc.pos {
+        sc.back_pos = sc.pos
+        sc.back_count = 0
+    }
+    sc.back_count += 1
+    if sc.back_count > 2 * MAX_DEPTH {
+        sc.no_pattern = sc.pos
+        return
+    }
+    change_state(sc, rule)
 }
 
 // Starts the first opener at sc.pos that is at least `min_len` bytes long and applies.

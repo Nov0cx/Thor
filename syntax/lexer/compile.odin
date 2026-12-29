@@ -134,6 +134,8 @@ Pattern_Rule :: struct {
     not_keyword: int,
     open:        bool,
     close:       bool,
+    back:        bool,
+    force:       bool,
 }
 
 @(private)
@@ -156,8 +158,9 @@ State :: struct {
     pattern_rules:    [dynamic]Pattern_Rule,
     line_dfa:         Dfa,
     line_rules:       [dynamic]Pattern_Rule,
-    embed:            string,          // owned
-    until:            string,          // owned
+    embed:            string, // owned
+    until:            string, // owned
+    eol:              bool,
     owned:            [dynamic]string, // opener texts of line comments
 }
 
@@ -264,6 +267,7 @@ inherit_state :: proc(main, d: State_Def) -> State_Def {
     out.name = d.name
     out.embed = d.embed
     out.until = d.until
+    out.eol = d.eol
     if d.ident.first != "" {
         out.ident = d.ident
     }
@@ -371,6 +375,7 @@ compile_state :: proc(g: ^Grammar, index: int, d: State_Def) -> Maybe(Compile_Er
     st.indent_blocks = d.indent_blocks
     st.embed = strings.clone(d.embed)
     st.until = strings.clone(d.until)
+    st.eol = d.eol && index > 0
     dfa_init(&st.patterns)
     dfa_init(&st.line_dfa)
 
@@ -630,6 +635,11 @@ pattern_rule :: proc(g: ^Grammar, state: string, p: Pattern_Def) -> (rule: Patte
     if p.open && p.close {
         return {}, Compile_Error{fmt.aprintf("state %q: pattern %q: `open` and `close` together", state, p.match), 0}
     }
+    if p.back && p.push == "" && p.set == "" && !p.pop {
+        return {}, Compile_Error{fmt.aprintf("state %q: pattern %q: `back` needs `push`, `pop` or `set`", state, p.match), 0}
+    }
+    rule.back = p.back
+    rule.force = p.force
     rule.lookahead = p.lookahead
     rule.open = p.open
     rule.close = p.close

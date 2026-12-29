@@ -734,6 +734,39 @@ test_statement_closer :: proc(t: ^testing.T) {
     }
 }
 
+// A `back` rule changes the state and the text is lexed again there; an `eol` state ends with its line.
+@(test)
+test_back_and_eol_state :: proc(t: ^testing.T) {
+    main_pats := [?]Pattern_Def{{match = ":", scope = .Operator, push = "ty", hook = -1}}
+    ty_pats   := [?]Pattern_Def{{match = `[;={]`, pop = true, back = true, hook = -1}, {match = `\w+`, scope = .Type, hook = -1}}
+    ops       := [?]string{"=", ";"}
+    states    := [?]State_Def{{name = "ty", eol = true, patterns = ty_pats[:]}}
+    g         := must_compile(t, Grammar_Def{name = "back", main = {operators = ops[:], patterns = main_pats[:]}, states = states[:]})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "a: map of x = b\nc: long list\nd")
+    testing.expect_value(t, scope_of(seen, "map"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "x"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "="), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "b"), Scope.None)
+    testing.expect_value(t, scope_of(seen, "list"), Scope.Type)
+    testing.expect_value(t, scope_of(seen, "d"), Scope.None)
+
+    // Two states that send the text to each other end.
+    loop_a := [?]Pattern_Def{{match = "x", set = "b", back = true, hook = -1}}
+    loop_b := [?]Pattern_Def{{match = "x", set = "a", back = true, hook = -1}}
+    start  := [?]Pattern_Def{{match = "x", push = "a", back = true, hook = -1}}
+    loops  := [?]State_Def{{name = "a", patterns = loop_a[:]}, {name = "b", patterns = loop_b[:]}}
+    l      := must_compile(t, Grammar_Def{name = "loop", main = {patterns = start[:]}, states = loops[:]})
+    defer grammar_destroy(l)
+    lex_all(l, "xx x\nx")
+
+    bad       := [?]Pattern_Def{{match = "x", back = true, hook = -1}}
+    _, err    := compile(Grammar_Def{name = "bad", main = {patterns = bad[:]}})
+    e, failed := err.?
+    testing.expect(t, failed, "`back` with no state change is refused")
+    compile_error_destroy(e)
+}
+
 // A pattern may hold more than nine groups; one past the limit is an error with its offset.
 @(test)
 test_many_captures :: proc(t: ^testing.T) {
@@ -762,4 +795,23 @@ test_many_captures :: proc(t: ^testing.T) {
     e, failed = err.?
     testing.expect(t, failed && e.offset > 0 && e.offset <= 8, "the offset lies in the pattern")
     compile_error_destroy(e)
+}
+
+// A `force` rule keeps its scope over a keyword, and an empty capture leaves the keyword plain.
+@(test)
+test_force_over_keyword :: proc(t: ^testing.T) {
+    kw   := [?]Keyword_Def{{scope = .Keyword, words = {"do", "type", "as"}}}
+    caps := [?]Scope{.None}
+    pats := [?]Pattern_Def{
+        {match = `(type|as)\s*:`, captures = caps[:], relex = true, force = true, hook = -1},
+        {match = `do\b`, scope = .Constant, force = true, hook = -1},
+    }
+    ops  := [?]string{":"}
+    g    := must_compile(t, Grammar_Def{name = "force", main = {keywords = kw[:], operators = ops[:], patterns = pats[:]}})
+    defer grammar_destroy(g)
+    seen := lex_all(g, "type: do as")
+    testing.expect_value(t, scope_of(seen, "type"), Scope.None)
+    testing.expect_value(t, scope_of(seen, ":"), Scope.Operator)
+    testing.expect_value(t, scope_of(seen, "do"), Scope.Constant)
+    testing.expect_value(t, scope_of(seen, "as"), Scope.Keyword)
 }
