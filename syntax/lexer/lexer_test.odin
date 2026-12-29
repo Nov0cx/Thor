@@ -815,3 +815,34 @@ test_force_over_keyword :: proc(t: ^testing.T) {
     testing.expect_value(t, scope_of(seen, "do"), Scope.Constant)
     testing.expect_value(t, scope_of(seen, "as"), Scope.Keyword)
 }
+
+// A bracket both branches of a conditional block open or close counts once.
+@(test)
+test_conditional_branches :: proc(t: ^testing.T) {
+    def  := c_def()
+    pats := [?]Pattern_Def{
+        {match = `^#\s*if.*`, scope = .Preproc, branch = .If, hook = -1},
+        {match = `^#\s*(?:else|elif).*`, scope = .Preproc, branch = .Else, hook = -1},
+        {match = `^#\s*endif`, scope = .Preproc, branch = .End, hook = -1},
+    }
+    def.main.patterns = pats[:]
+    g := must_compile(t, def)
+    defer grammar_destroy(g)
+    check :: proc(t: ^testing.T, g: ^Grammar, src: string, want: []Fold, loc := #caller_location) {
+        doc: Doc
+        doc_init(&doc, g, src)
+        defer doc_destroy(&doc)
+        doc_lex_until(&doc, src, doc_line_count(&doc))
+        folds := doc_folds(&doc, src, context.temp_allocator)
+        testing.expectf(t, slice.equal(folds, want), "%q: folds %v, want %v", src, folds, want, loc = loc)
+        for tok in doc.tokens {
+            testing.expect(t, .Error not_in tok.flags, "no stray close", loc = loc)
+        }
+    }
+    check(t, g, "f {\n#if A\nif {\n#elif B\nif {\n#else\nif {\n#endif\nx\n}\n}\ng {\n}\n", {{0, 10}, {2, 9}, {11, 12}})
+    check(t, g, "f {\ng {\n#if A\n}\n#else\n}\n#endif\n}\n", {{0, 7}, {1, 3}})
+    // A first branch with no bracket leaves the tree to the next one.
+    check(t, g, "f {\n#if A\nx\n#else\n}\n#endif\ng {\n}\n", {{0, 4}, {6, 7}})
+    check(t, g, "#if A\nf {\n#endif\nx\n#if A\n}\n#endif\n", {{1, 5}})
+    check(t, g, "f {\n#if A\nif {\n#else\nif {\n#if B\n{\n}\n}\n#endif\ny {\n}\n#endif\n}\n}\n", {{0, 14}, {2, 13}, {4, 8}, {6, 7}, {10, 11}})
+}

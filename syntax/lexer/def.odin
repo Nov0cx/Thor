@@ -108,6 +108,14 @@ Declare_Def :: struct {
     scope:   Scope,
 }
 
+// The part of a conditional block a directive starts: `#if`, `#else`, `#endif`.
+Branch :: enum u8 {
+    None,
+    If,
+    Else,
+    End,
+}
+
 Pattern_Def :: struct {
     match:       string,
     scope:       Scope,
@@ -123,4 +131,5 @@ Pattern_Def :: struct {
     close:       bool,   // the first token of the match closes a bracket node: shell `esac`
     back:        bool,   // only the state changes; the match is lexed again in the new state
     force:       bool,   // the match and its captures keep their scopes where the text is a keyword
+    branch:      Branch, // the first token of the match is a conditional compilation mark
 }

@@ -140,6 +140,7 @@ tree_build :: proc(t: ^Tree, tokens: []lexer.Doc_Token, indent_blocks: bool) {
         append(&t.nodes, node)
         return i32(len(t.nodes) - 1)
     }
+    branches    := lexer.Branches{open = make([dynamic]lexer.Branch_Block, context.temp_allocator)}
     span        := i32(-1)
     line        := 0
     line_seen   := -1
@@ -172,6 +173,10 @@ tree_build :: proc(t: ^Tree, tokens: []lexer.Doc_Token, indent_blocks: bool) {
                 last_indent = indent
             }
         }
+        for keep := lexer.branches_mark(&branches, tok.flags, len(open)); len(open) > keep; {
+            o := pop(&open)
+            t.nodes[o.node].end = last_end
+        }
         leaf := Tree_Node{start = tok.start, end = tok.end, kind = .Token, scope = tok.scope}
         leaf.named = tok.scope != .Punctuation && tok.scope != .Operator
         switch {
@@ -179,6 +184,8 @@ tree_build :: proc(t: ^Tree, tokens: []lexer.Doc_Token, indent_blocks: bool) {
             b := add(t, top(open), Tree_Node{start = tok.start, end = tok.end, kind = .Block, named = true})
             append(&open, Tree_Open{b, -1})
             add(t, b, leaf)
+        case .Close in tok.flags && !lexer.branches_close(&branches, len(open)):
+            add(t, top(open), leaf)
         case .Close in tok.flags:
             bracket := -1
             for i := len(open) - 1; i >= 0; i -= 1 {

@@ -728,6 +728,10 @@ apply_rule :: proc(sc: ^Scan, rule: ^Pattern_Rule, start, end: int) {
     if (rule.open || rule.close) && len(sc.lx.tokens) > first {
         sc.lx.tokens[first].flags += rule.open ? {.Open} : {.Close}
     }
+    if rule.branch != .None && len(sc.lx.tokens) > first {
+        flags := [Branch]Token_Flags{.None = {}, .If = {.Branch_If}, .Else = {.Branch_Else}, .End = {.Branch_End}}
+        sc.lx.tokens[first].flags += flags[rule.branch]
+    }
     sc.pos = e
     sc.prev_word = ""
     change_state(sc, rule)

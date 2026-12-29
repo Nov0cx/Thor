@@ -27,6 +27,9 @@ Token_Flag :: enum u8 {
     Error,      // a close with no open
     Span_Open,  // a span that goes on past this line
     Span_Close, // ends a span that began on an earlier line
+    Branch_If,  // starts a conditional block: `#if`
+    Branch_Else,
+    Branch_End,
 }
 Token_Flags :: bit_set[Token_Flag; u8]
 
@@ -136,6 +139,7 @@ Pattern_Rule :: struct {
     close:       bool,
     back:        bool,
     force:       bool,
+    branch:      Branch,
 }
 
 @(private)
@@ -640,6 +644,7 @@ pattern_rule :: proc(g: ^Grammar, state: string, p: Pattern_Def) -> (rule: Patte
     }
     rule.back = p.back
     rule.force = p.force
+    rule.branch = p.branch
     rule.lookahead = p.lookahead
     rule.open = p.open
     rule.close = p.close

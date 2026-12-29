@@ -153,3 +153,22 @@ test_tree_odin_tokens :: proc(t: ^testing.T) {
     testing.expect(t, seen[.Escape])
     testing.expect(t, seen[.Comment])
 }
+
+// Both branches of a conditional block close the same block once.
+@(test)
+test_tree_conditional_branches :: proc(t: ^testing.T) {
+    def  := c_def()
+    pats := [?]lexer.Pattern_Def{
+        {match = `#if.*`, scope = .Preproc, branch = .If, hook = -1},
+        {match = `#else`, scope = .Preproc, branch = .Else, hook = -1},
+        {match = `#endif`, scope = .Preproc, branch = .End, hook = -1},
+    }
+    def.main.patterns = pats[:]
+    tree := tree_of(t, def, "{\n#if A\nx }\n#else\ny }\n#endif\nz { }\n")
+    defer tree_destroy(&tree)
+    testing.expect(t, !tree.nodes[0].has_error)
+    for n in tree.nodes[1:] {
+        p := tree.nodes[n.parent]
+        testing.expect(t, p.start <= n.start && n.end <= p.end, "a child lies in its parent")
+    }
+}
