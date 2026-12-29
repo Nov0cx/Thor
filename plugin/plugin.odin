@@ -197,6 +197,8 @@ Manager :: struct {
     panel_refs:        map[string][dynamic]Callback, // owned, keys and refs both
     // Bounds of the canvas being drawn, so a plugin draws in canvas coordinates.
     canvas:            Canvas_Rect,
+    canvas_live:       bool, // a canvas is being drawn
+    canvas_owner:      int,  // the plugin that draws it, while `canvas_live`
     // Callbacks of running thor.exec calls, by the id the host gave them. Owned refs.
     exec_pending:      map[u64]Callback,
     // Running thor.syntax.parse calls with a callback, and their callbacks by job id. Owned.

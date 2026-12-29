@@ -1195,3 +1195,35 @@ thor.print("x\0y")`
     testing.expect_value(t, printed(&r), "a\t1\tnil\ttrue\nnamed\t2.5\n\nx\x00y\n")
     testing.expect_value(t, lua.gettop(m.state), 0)
 }
+
+// A canvas context kept past its callback draws nothing, on its own or inside
+// the canvas of another plugin.
+@(test)
+test_kept_canvas_context_draws_nothing :: proc(t: ^testing.T) {
+    r: Recorder
+    recorder_init(&r)
+    defer recorder_destroy(&r)
+    m: Manager
+    recording_manager(&m, &r)
+    defer manager_destroy(&m)
+    m.draw_rect_proc = proc(host: rawptr, x, y, w, h: f32, role: string, fill: bool) {
+        r := cast(^Recorder)host
+        strings.write_string(&r.output, x == 15 ? "own;" : "stray;")
+    }
+
+    keeper := `local p = thor.panel { id = "p", title = "P", dock = "right" }
+local kept
+p:render {
+    { kind = "canvas", height = 9, draw = function(ctx) kept = ctx; ctx:rect(5, 0, 1, 1) end },
+    { kind = "button", text = "late", on_click = function() kept:rect(5, 0, 1, 1) end },
+}`
+    testing.expect(t, manager_load_source(&m, "keeper", "plugins/keeper", keeper, {.Ui}), "plugin runs")
+    manager_panel_draw(&m, "keeper/p", 0, 10, 0, 50, 50)
+    manager_panel_click(&m, "keeper/p", 1)
+    testing.expect_value(t, printed(&r), "own;")
+
+    // The call of another plugin's canvas does not open it for the kept one.
+    m.canvas_live, m.canvas_owner = true, 7
+    manager_panel_click(&m, "keeper/p", 1)
+    testing.expect_value(t, printed(&r), "own;")
+}

@@ -395,13 +395,27 @@ manager_panel_draw :: proc(m: ^Manager, id: string, action: int, x, y, w, h: f32
         return
     }
     m.canvas = Canvas_Rect{x, y, w, h}
+    m.canvas_live = true
+    m.canvas_owner = cb.owner
     push_canvas(m, cb.owner, w, h)
     call_guarded(m, m.state, cb.owner, 1, 0, "panel draw")
     m.canvas = {}
+    m.canvas_live = false
+}
+
+// The manager behind a canvas call, or nil when the calling plugin has no
+// canvas being drawn: a `ctx` kept past its callback draws nothing.
+@(private = "file")
+canvas_caller :: proc "c"(L: ^lua.State) -> ^Manager {
+    m, index := caller(L)
+    if m == nil || !m.canvas_live || m.canvas_owner != index {
+        return nil
+    }
+    return m
 }
 
 // The table a draw callback receives: the canvas size plus the drawing calls.
-// They only exist here, so a plugin cannot draw outside its own canvas.
+// They draw only while the callback runs (canvas_caller), so a plugin cannot draw outside its own canvas.
 @(private)
 push_canvas :: proc(m: ^Manager, owner: int, w, h: f32) {
     L := m.state
@@ -438,7 +452,7 @@ api_canvas_outline :: proc "c"(L: ^lua.State) -> c.int {
 @(private)
 canvas_rect :: proc "c"(L: ^lua.State, fill: bool) -> c.int {
     context = runtime.default_context()
-    m, _ := caller(L)
+    m := canvas_caller(L)
     if m == nil || m.draw_rect_proc == nil {
         return 0
     }
@@ -453,7 +467,7 @@ canvas_rect :: proc "c"(L: ^lua.State, fill: bool) -> c.int {
 @(private)
 api_canvas_text :: proc "c"(L: ^lua.State) -> c.int {
     context = runtime.default_context()
-    m, _ := caller(L)
+    m := canvas_caller(L)
     if m == nil || m.draw_text_proc == nil {
         return 0
     }
@@ -468,7 +482,7 @@ api_canvas_text :: proc "c"(L: ^lua.State) -> c.int {
 @(private)
 api_canvas_line :: proc "c"(L: ^lua.State) -> c.int {
     context = runtime.default_context()
-    m, _ := caller(L)
+    m := canvas_caller(L)
     if m == nil || m.draw_line_proc == nil {
         return 0
     }

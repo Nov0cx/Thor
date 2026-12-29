@@ -513,4 +513,5 @@ the rest is dropped and the log says so.
 A canvas draws in canvas coordinates, clipped to itself. Inside `draw`:
 `ctx.w`, `ctx.h`, `ctx:rect(x, y, w, h, role)`, `ctx:outline(x, y, w, h, role)`,
 `ctx:text(x, y, text, role)`, `ctx:line(x0, y0, x1, y1, role, thickness)` and
-`ctx:measure(text)` returning width and height.
+`ctx:measure(text)` returning width and height. The drawing calls do nothing
+after `draw` returns, so a kept `ctx` is of no use.
