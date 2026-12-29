@@ -632,17 +632,28 @@ line_height :: proc(font_size: i32) -> i32 {
 }
 
 // Walks `text` glyph by glyph on the codepoint path, scaled from the size the
-// set was baked at to `font_size`, and draws it when `draw`. Returns the width.
-@(private = "file")
-codepoint_run :: proc(set: Glyph_Set, text: string, x, y: f32, font_size: i32, color: platform.Color, draw: bool) -> f32 {
+// set was baked at to `font_size`, and draws it when `draw`. A character the set
+// lacks comes from the fallback faces of `family`, else draws as '?'. Returns the width.
+@(private)
+codepoint_run :: proc(family: ^Font_Family, set: Glyph_Set, text: string, x, y: f32, font_size: i32, color: platform.Color, draw: bool) -> f32 {
     if len(set.glyphs) == 0 || set.size <= 0 {
         return 0
     }
     scale := f32(font_size) / f32(set.size)
     pen: f32 = 0
     for r in text {
-        index, _ := glyph_index(set, r)
-        g        := set.glyphs[index]
+        index, found := glyph_index(set, r)
+        if !found && r >= 32 {
+            if glyph, ok := fallback_glyph(family, font_size, r); ok && glyph.page > 0 {
+                if draw && glyph.rect.w > 0 {
+                    at := [2]f32{x + pen + f32(glyph.offset_x), y + f32(glyph.offset_y)}
+                    platform.draw_texture_at(fallback_page(family, font_size, glyph.page), glyph.rect, at, fallback_tint(glyph.colored, color))
+                }
+                pen += f32(glyph.advance)
+                continue
+            }
+        }
+        g := set.glyphs[index]
         if draw && r != ' ' && g.rect.w > 0 && set.texture.id != 0 {
             dst := platform.Rect{x + pen + f32(g.offset_x) * scale, y + f32(g.offset_y) * scale, g.rect.w * scale, g.rect.h * scale}
             platform.draw_texture(set.texture, g.rect, dst, color)
@@ -658,7 +669,7 @@ codepoint_run :: proc(set: Glyph_Set, text: string, x, y: f32, font_size: i32, c
 // pen to the next stop between the pieces. Measuring and drawing share this,
 // so the two cannot drift. Returns the width.
 @(private = "file")
-fallback_line :: proc(set: Glyph_Set, line: string, x, y: f32, origin: f32, font_size: i32, color: platform.Color, draw: bool) -> f32 {
+fallback_line :: proc(family: ^Font_Family, set: Glyph_Set, line: string, x, y: f32, origin: f32, font_size: i32, color: platform.Color, draw: bool) -> f32 {
     // No atlas (a headless run): every width is 0, and a 0 cell makes tab_stop
     // a no-op rather than a null dereference.
     cell: f32 = 0
@@ -674,7 +685,7 @@ fallback_line :: proc(set: Glyph_Set, line: string, x, y: f32, origin: f32, font
             piece = rest[:tab]
         }
         if piece != "" {
-            pen += codepoint_run(set, piece, x - origin + pen, y, font_size, color, draw)
+            pen += codepoint_run(family, set, piece, x - origin + pen, y, font_size, color, draw)
         }
         if tab < 0 {
             break
@@ -705,7 +716,7 @@ measure :: proc(text: string, font_size: i32, family := "", tab_origin: i32 = 0,
         // Shaped path first, like draw: a ligature has one advance, not the sum of its codepoints.
         width, shaped := measure_line_shaped(fam, font, font_size, line, origin)
         if !shaped {
-            width = fallback_line(font, line, 0, 0, origin, font_size, {}, false)
+            width = fallback_line(fam, font, line, 0, 0, origin, font_size, {}, false)
         }
         if width > max_width {
             max_width = width
@@ -714,7 +725,7 @@ measure :: proc(text: string, font_size: i32, family := "", tab_origin: i32 = 0,
     }
 
     if max_width == 0 && text != "" {
-        max_width = codepoint_run(font, text, 0, 0, font_size, {}, false)
+        max_width = codepoint_run(fam, font, text, 0, 0, font_size, {}, false)
     }
 
     if max_width > 0 {
@@ -747,7 +758,7 @@ draw :: proc(text: string, x, y, font_size: i32, color: platform.Color, family :
             // The codepoint path has no glyph quads to shear, so it keeps bold only.
             passes := .Bold in synthetic ? bold_extra(font_size) : 0
             for pass in 0 ..= passes {
-                fallback_line(font, line, f32(x + pass), line_y, origin, font_size, color, true)
+                fallback_line(fam, font, line, f32(x + pass), line_y, origin, font_size, color, true)
             }
         }
         line_y += cast(f32)line_height(font_size)

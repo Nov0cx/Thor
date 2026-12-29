@@ -201,6 +201,7 @@ Placed_Glyph :: struct {
     advance:  i32,
     cluster:  i32,  // byte offset in the line of the text the glyph draws
     page:     i32,  // 0 for the family atlas, else the 1-based fallback page
+    colored:  bool, // a colour glyph of a fallback page, drawn untinted
     tab:      bool, // no glyph: `advance` is the cell, the walker snaps to the next stop
     rtl:      bool, // the glyph belongs to a right-to-left run
 }
@@ -479,6 +480,7 @@ place_glyph :: proc(family: ^Font_Family, size: i32, shaped: map[u32]Shaped_Glyp
                     advance = glyph.advance,
                     cluster = i32(cluster),
                     page = glyph.page,
+                    colored = glyph.colored,
                 },
             )
             return
@@ -508,10 +510,11 @@ draw_line_shaped :: proc(family: ^Font_Family, font: Glyph_Set, size: i32, line:
         if glyph.rect.w > 0 {
             texture := glyph.page > 0 ? fallback_page(family, size, glyph.page) : font.texture
             at      := [2]f32{pen + cast(f32)glyph.offset_x, cast(f32)y + cast(f32)glyph.offset_y}
+            tint    := fallback_tint(glyph.colored, color)
             if style == {} {
-                platform.draw_texture_at(texture, glyph.rect, at, color)
+                platform.draw_texture_at(texture, glyph.rect, at, tint)
             } else {
-                draw_glyph_styled(texture, glyph.rect, at, color, style, size, baseline)
+                draw_glyph_styled(texture, glyph.rect, at, tint, style, size, baseline)
             }
         }
         pen += cast(f32)glyph.advance

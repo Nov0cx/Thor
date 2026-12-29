@@ -1,9 +1,13 @@
 package font
 
 import "base:runtime"
+import "core:c"
 import "core:log"
 import "core:os"
 import "core:slice"
+import stbtt "vendor:stb/truetype"
+import hb "../vendor/odin-harfbuzz/harfbuzz"
+import ot "../vendor/odin-harfbuzz/harfbuzz/ot"
 
 import "core:sync"
 import "core:testing"
@@ -88,6 +92,7 @@ test_async_font_load :: proc(t: ^testing.T) {
     check_manifest_error_logged(t)
     check_style_faces(t)
     check_broken_manifest(t)
+    check_fallback_glyphs(t)
 }
 
 // A family's own bold and italic faces are drawn through it; a style it has no
@@ -744,4 +749,92 @@ check_broken_manifest :: proc(t: ^testing.T) {
     testing.expect(t, measure("abc", 14) > 0, "the default does not measure")
     _, mapped := icon_codepoint("thor-lost")
     testing.expect(t, !mapped, "an icon points at a family that did not register")
+}
+
+// The codepoint path takes a character its set lacks from the fallback faces,
+// and an emoji comes from the colour face where the system has one.
+@(private = "file")
+check_fallback_glyphs :: proc(t: ^testing.T) {
+    preload_families := [1]string{"JetBrainsMono"}
+    begin_async_load("assets/fonts/fonts.json", "assets/icons/icons.json", Preload{families = preload_families[:]})
+    finish_async_load()
+    defer shutdown()
+    family, ok := families["JetBrainsMono"]
+    if !testing.expect(t, ok, "JetBrainsMono family missing") {
+        return
+    }
+
+    ZHE :: '\u0416'
+    zhe, zhe_ok := fallback_glyph(family, 17, ZHE)
+    testing.expect(t, zhe_ok && zhe.page > 0 && !zhe.colored, "Cyrillic Zhe has no gray glyph")
+    set := Glyph_Set{size = 34, glyphs = {{value = '?', advance = 99}}}
+    set.index = make(map[rune]i32, context.temp_allocator)
+    set.index['?'] = 0
+    testing.expect_value(t, codepoint_run(family, set, "\u0416", 0, 0, 17, {}, false), f32(zhe.advance))
+    testing.expect_value(t, codepoint_run(nil, set, "\u0416", 0, 0, 17, {}, false), 49.5)
+
+    when ODIN_OS == .Windows {
+        if os.exists("C:/Windows/Fonts/seguiemj.ttf") {
+            gray          := family.fallback[17].gray
+            grin, grin_ok := fallback_glyph(family, 17, 0x1F600)
+            testing.expect(t, grin_ok && grin.colored && grin.page > 0 && grin.rect.w > 4, "the emoji has no colour glyph")
+            testing.expect(t, grin.page != zhe.page, "a colour glyph is on a gray page")
+            // A colour page does not close the gray one.
+            testing.expect_value(t, family.fallback[17].gray, gray)
+            ya, _ := fallback_glyph(family, 17, 0x042F)
+            testing.expect_value(t, ya.page, zhe.page)
+        }
+    }
+}
+
+@(test)
+test_rune_is_emoji :: proc(t: ^testing.T) {
+    for r in ([]rune{0x231A, 0x2705, 0x1F600, 0x1F680, 0x1FAFF}) {
+        testing.expectf(t, rune_is_emoji(r), "U+%X", int(r))
+    }
+    // The last three have an emoji form but draw as text by default.
+    for r in ([]rune{'a', 0x2500, 0x4E00, 0x20000, 0x2764, 0x00A9, 0x1F321}) {
+        testing.expectf(t, !rune_is_emoji(r), "U+%X", int(r))
+    }
+}
+
+// The red circle emoji has a red layer, so the channels are in the right order.
+@(test)
+test_palette_color_order :: proc(t: ^testing.T) {
+    PATH :: "C:/Windows/Fonts/seguiemj.ttf"
+    if !os.exists(PATH) {
+        return
+    }
+    data, err := os.read_entire_file(PATH, context.allocator)
+    if !testing.expect_value(t, err, nil) {
+        return
+    }
+    defer delete(data)
+    info: stbtt.fontinfo
+    testing.expect(t, bool(stbtt.InitFont(&info, raw_data(data), 0)))
+    blob := hb.blob_create(raw_data(data), c.uint(len(data)), .MEMORY_MODE_READONLY, nil, nil)
+    defer hb.blob_destroy(blob)
+    face := hb.face_create(blob, 0)
+    defer hb.face_destroy(face)
+
+    layers: [16]ot.color_layer_t
+    count := c.uint(len(layers))
+    ot.color_glyph_get_layers(face, hb.codepoint_t(stbtt.FindGlyphIndex(&info, 0x1F534)), 0, &count, raw_data(layers[:]))
+    red := false
+    for layer in layers[:count] {
+        color := palette_color(face, layer.color_index)
+        red |= color.r > 180 && color.g < 110 && color.b < 110 && color.a == 255
+        testing.expectf(t, color.b <= color.r, "layer color %v is blue", color)
+    }
+    testing.expect(t, red, "the red circle has no red layer")
+}
+
+@(test)
+test_color_over :: proc(t: ^testing.T) {
+    red, blue := [4]u8{255, 0, 0, 255}, [4]u8{0, 0, 255, 255}
+    testing.expect_value(t, color_over({}, red, 255), red)
+    testing.expect_value(t, color_over(blue, red, 0), blue)
+    testing.expect_value(t, color_over(blue, red, 255), red)
+    // On nothing the colour stays whole and only the alpha drops.
+    testing.expect_value(t, color_over({}, red, 128), [4]u8{255, 0, 0, 128})
 }

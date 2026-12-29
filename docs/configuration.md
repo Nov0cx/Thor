@@ -695,7 +695,8 @@ its root, layered on top of the global settings above. This repository's own
   itself (it often covers more than Thor bakes up front), then the fonts the
   system ships — Segoe UI Symbol, Microsoft YaHei, Meiryo, Malgun Gothic and
   Segoe UI Emoji on Windows, Apple Symbols, PingFang and Hiragino on macOS,
-  DejaVu Sans and Noto Sans CJK on Linux. An emoji draws in one colour. A
+  DejaVu Sans and Noto Sans CJK on Linux. An emoji draws in colour on Windows and in one
+  colour on macOS and Linux. A
   character no font has leaves a blank.
 
   ```json
