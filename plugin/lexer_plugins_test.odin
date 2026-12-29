@@ -897,6 +897,12 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {{"/\"[(]/g", "strings"}, {"get(k)", "functions"}, {"delete", "functions"}, {"/ 2", "operators"}, {"get:", ""}},
             {2, 4},
         },
+        {
+            ".sm",
+            "f :: (a: *T, b: [N] Vec(T)) -> [] *Item, bool {\n" + "    x: Map(K, V);\n" + "    y := cast(T) .Type;\n" + "}\n",
+            {{"T,", "types"}, {"N]", ""}, {"Vec", "types"}, {"Item", "types"}, {"bool", "types"}, {"Map", "types"}, {"K,", "types"}, {"Type;", ""}},
+            {0, 3},
+        },
     }
 
     for c in cases {
