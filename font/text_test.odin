@@ -87,6 +87,7 @@ test_async_font_load :: proc(t: ^testing.T) {
     check_user_manifest(t)
     check_manifest_error_logged(t)
     check_style_faces(t)
+    check_broken_manifest(t)
 }
 
 // A family's own bold and italic faces are drawn through it; a style it has no
@@ -713,4 +714,34 @@ check_selective_preload :: proc(t: ^testing.T) {
     // Everything cached: a repeat spawns nothing and publishes nothing.
     testing.expect_value(t, prebake_async(prebake_names[:], extra_sizes[:]), 0)
     testing.expect_value(t, pump_async(), 0)
+}
+
+// A default whose file is missing gives way to a family that loads, a repeated
+// size bakes once, and an icon of a family that does not register has no name.
+@(private = "file")
+check_broken_manifest :: proc(t: ^testing.T) {
+    DIR :: "thor_broken_fonts.tmp"
+    testing.expect_value(t, os.make_directory_all(DIR), nil)
+    defer os.remove_all(DIR)
+    fonts := `{"default": "Gone", "fonts": {"Gone": {"path": "gone.ttf"}, "Kept": {"path": "../assets/fonts/Hack/Hack-Regular.ttf", "preload_sizes": [14, 14, 0]}}}`
+    icons := `{"preload_sizes": [14], "fonts": {"lost": {"font": "gone.ttf", "icons": {"thor-lost": "x"}}}}`
+    testing.expect_value(t, os.write_entire_file(DIR + "/fonts.json", fonts), nil)
+    testing.expect_value(t, os.write_entire_file(DIR + "/icons.json", icons), nil)
+
+    // The loader reports the broken files; only its log is silenced.
+    {
+        context.logger = log.nil_logger()
+        begin_async_load(DIR + "/fonts.json", DIR + "/icons.json")
+        finish_async_load()
+    }
+    defer shutdown()
+
+    testing.expect_value(t, default_family_name, "Kept")
+    if kept, ok := families["Kept"]; testing.expect(t, ok, "the good family is missing") {
+        testing.expect_value(t, len(kept.preload_sizes), 1)
+        testing.expect_value(t, len(kept.cache), 1)
+    }
+    testing.expect(t, measure("abc", 14) > 0, "the default does not measure")
+    _, mapped := icon_codepoint("thor-lost")
+    testing.expect(t, !mapped, "an icon points at a family that did not register")
 }

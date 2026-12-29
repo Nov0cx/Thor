@@ -112,6 +112,9 @@ register_family :: proc(name, ttf_path: string, codepoints: []rune, preload_size
             return nil
         }
         data = loaded
+    } else if !os.exists(ttf_path) {
+        log.warnf("Font family %q: %q does not exist", name, ttf_path)
+        return nil
     }
 
     family := new(Font_Family)
@@ -220,8 +223,15 @@ manifest_parse :: proc(path: string) -> (json.Object, bool) {
     return obj, true
 }
 
+// The pixel sizes of a manifest list, each once.
 @(private = "file")
 manifest_sizes :: proc(entry: json.Object, key: string) -> [dynamic]i32 {
+    // A second bake of one size would replace the first and leak its texture.
+    add :: proc(sizes: ^[dynamic]i32, size: i32) {
+        if size > 0 && !slice.contains(sizes[:], size) {
+            append(sizes, size)
+        }
+    }
     sizes     := make([dynamic]i32, context.temp_allocator)
     array, ok := entry[key].(json.Array)
     if !ok {
@@ -230,9 +240,9 @@ manifest_sizes :: proc(entry: json.Object, key: string) -> [dynamic]i32 {
     for value in array {
         #partial switch v in value {
         case json.Integer:
-            append(&sizes, cast(i32)v)
+            add(&sizes, cast(i32)v)
         case json.Float:
-            append(&sizes, cast(i32)v)
+            add(&sizes, cast(i32)v)
         }
     }
     return sizes
@@ -258,7 +268,8 @@ family_ensure_loaded :: proc(family: ^Font_Family) -> bool {
 // Safe before InitWindow; nothing here touches GL. A family outside `wanted`
 // (nil or empty: all) registers with its TTF unread, deferred to first use;
 // the manifest default is always read. An `optional` manifest that does not
-// exist is not reported. A later manifest wins a family name and the default.
+// exist is not reported. A later manifest wins a family name and the default,
+// but a default that does not register falls back (default_fallback).
 load_font_manifest :: proc(manifest_path: string, wanted: []string = nil, optional := false) -> bool {
     if optional && !os.exists(manifest_path) {
         return false
@@ -269,6 +280,7 @@ load_font_manifest :: proc(manifest_path: string, wanted: []string = nil, option
     }
     dir := manifest_dir(manifest_path)
 
+    previous_default := default_family_name
     if value, has_default := root["default"]; has_default {
         if name, ok := value.(json.String); ok {
             default_family_name = strings.clone(string(name))
@@ -309,20 +321,35 @@ load_font_manifest :: proc(manifest_path: string, wanted: []string = nil, option
         register_variants(family, entry, dir, text_codepoints[:])
     }
 
-    // No explicit default: fall back to any registered family.
-    if default_family_name == "" {
-        for name in fonts {
-            default_family_name = strings.clone(name)
-            break
+    if default_family_name not_in families {
+        fallback := default_fallback(previous_default)
+        if default_family_name != "" {
+            log.warnf("Font manifest %q: the default %q is not available, using %q", manifest_path, default_family_name, fallback)
         }
+        default_family_name = fallback
     }
     return registered > 0
+}
+
+// The default when a manifest names none that registered: `previous`, else the
+// first text family by name whose file can be read, else "".
+@(private = "file")
+default_fallback :: proc(previous: string) -> string {
+    if previous in families {
+        return previous
+    }
+    for name in family_names() {
+        if family_ensure_loaded(families[name]) {
+            return families[name].name
+        }
+    }
+    return ""
 }
 
 // Registers one icon family per "fonts" entry plus the icon name ->
 // (family, codepoint) map. Only "preload" icons are baked into startup atlases.
 // A family outside `wanted` (nil or empty: all) defers its TTF to first use;
-// the icon name map always covers every family.
+// the icon name map covers every family that registers.
 load_icon_manifest :: proc(manifest_path: string, wanted: []string = nil) -> bool {
     root, root_ok := manifest_parse(manifest_path)
     if !root_ok {
@@ -371,10 +398,7 @@ load_icon_manifest :: proc(manifest_path: string, wanted: []string = nil) -> boo
                 log.warnf("Icon manifest %q: icon %q has an invalid glyph", manifest_path, name)
                 continue
             }
-            // One clone backs both maps; neither frees entries individually.
-            name_key := strings.clone(name)
-            icon_map[name_key] = Icon_Glyph{family = family_key, codepoint = codepoint}
-            own_icons[name_key] = codepoint
+            own_icons[strings.clone(name)] = codepoint
         }
 
         codepoints := make([dynamic]rune, context.temp_allocator)
@@ -384,8 +408,8 @@ load_icon_manifest :: proc(manifest_path: string, wanted: []string = nil) -> boo
                 if !name_ok {
                     continue
                 }
-                if glyph, found := icon_map[string(name)]; found && glyph.family == family_key {
-                    append(&codepoints, glyph.codepoint)
+                if codepoint, found := own_icons[string(name)]; found {
+                    append(&codepoints, codepoint)
                 } else {
                     log.warnf("Icon manifest %q: preload icon %q not in icon map", manifest_path, name)
                 }
@@ -397,6 +421,11 @@ load_icon_manifest :: proc(manifest_path: string, wanted: []string = nil) -> boo
         if family := register_family(family_key, full_path, codepoints[:], sizes[:], read_data); family != nil {
             family.icon_font = true
             family.own_icons = own_icons
+            // Mapped only now: a name must not point at a family that did not register.
+            // One key backs both maps; neither frees entries individually.
+            for name, codepoint in own_icons {
+                icon_map[name] = Icon_Glyph{family = family.name, codepoint = codepoint}
+            }
             if label, ok := entry["label"].(json.String); ok {
                 family.label = strings.clone(string(label))
             } else {
