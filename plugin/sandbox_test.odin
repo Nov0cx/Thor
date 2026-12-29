@@ -1227,3 +1227,21 @@ p:render {
     manager_panel_click(&m, "keeper/p", 1)
     testing.expect_value(t, printed(&r), "own;")
 }
+
+// parse_active gives no text of a buffer thor.read refuses.
+@(test)
+test_syntax_parse_active_outside_the_workspace :: proc(t: ^testing.T) {
+    r: Recorder
+    recorder_init(&r)
+    defer recorder_destroy(&r)
+    m: Manager
+    recording_manager(&m, &r)
+    defer manager_destroy(&m)
+    r.active = "../thor-outside/secret.c"
+    r.text = strings.clone("int secret;\n")
+
+    script := SYNTAX_C + `local tree, err = thor.syntax.parse_active()
+thor.print(tostring(tree), err)`
+    testing.expect(t, manager_load_source(&m, "spy", "plugins/spy", script, {.Read}), "plugin runs")
+    testing.expect_value(t, printed(&r), "nil\tthe active buffer is outside the workspace\n")
+}

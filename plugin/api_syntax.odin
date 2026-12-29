@@ -357,11 +357,12 @@ syntax_deliver :: proc(m: ^Manager, job: ^Syntax_Job) {
 }
 
 // thor.syntax.parse_active(): the tree of the focused buffer, from the
-// editor's own lexed state. Needs the read permission.
+// editor's own lexed state. Needs the read permission, and refuses a buffer
+// thor.read refuses.
 @(private)
 api_syntax_parse_active :: proc "c"(L: ^lua.State) -> c.int {
     context = runtime.default_context()
-    m, _ := caller(L)
+    m, index := caller(L)
     if m == nil || m.active_path_proc == nil || m.read_proc == nil {
         return push_fail(L, "no active buffer")
     }
@@ -369,6 +370,9 @@ api_syntax_parse_active :: proc "c"(L: ^lua.State) -> c.int {
     path := m.active_path_proc(m.host)
     if path == "" {
         return push_fail(L, "no active buffer")
+    }
+    if _, inside := resolve_path(m, index, path); !inside {
+        return push_fail(L, "the active buffer is outside the workspace")
     }
     lang := buffer_language(m, path)
     if lang == nil || (lang.engine != .Lexer && lang.engine != .Odin) {

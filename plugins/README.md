@@ -457,7 +457,8 @@ end)
   A grammar with a Lua hook lexes on the main thread in 4 ms slices per frame.
   A callback still pending when the plugins reload is dropped.
 - `thor.syntax.parse_active()` (permission `read`) — the tree of the buffer in
-  the focused pane, from the tokens the editor already holds.
+  the focused pane, from the tokens the editor already holds. `nil, message`
+  for a buffer outside the folders `thor.read` can reach.
 - `tree:root()`, `tree:language()`, `tree:source()`, `tree:tokens(first, last)`
   (the tokens that start on rows `first` to `last`, 0-based).
 - `tree:find(filter)` — every node that matches, in source order, or
