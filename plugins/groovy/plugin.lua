@@ -83,7 +83,14 @@ local function lex(src)
             end
             -- /* block comment (may run onto later lines)
             if two == "/*" then
-                in_comment = true
+                e = line:find("*/", p + 2, true)
+                if not e then
+                    push(base + p - 1, base + len, t.comments)
+                    in_comment = true
+                    return
+                end
+                push(base + p - 1, base + e + 1, t.comments)
+                p = e + 2
                 goto continue
             end
             -- triple-quoted string: consumed to the closing """/''' on this line,

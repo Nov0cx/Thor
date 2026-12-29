@@ -1295,3 +1295,37 @@ spans_free :: proc(spans: []Span) {
     }
     delete(spans)
 }
+
+// The opener of a block comment does not close it: `/*/` runs on.
+@(test)
+test_comment_opener_is_no_closer :: proc(t: ^testing.T) {
+    m: Manager
+    manager_init(&m)
+    defer manager_destroy(&m)
+    manager_load(&m)
+
+    Case :: struct {
+        key: string,
+        src: string,
+    }
+    cases := []Case{
+        {".css", "/*/ open\nstill */\n"},
+        {".slang", "/*/ open\nstill */\n"},
+        {".groovy", "/*/ open\nstill */\n"},
+        {".ps1", "<#> open\nstill #>\n"},
+        {".css", "/**/ .foo { }\n/* a\nstill */\n"},
+    }
+    for c in cases {
+        spans := highlight(&m, "", c.src, c.key, context.allocator)
+        defer {
+            for s in spans {
+                delete(s.role)
+            }
+            delete(spans)
+        }
+        testing.expectf(t, role_covering(spans, c.src, "still") == "comments", "%s %q: the comment ended early", c.key, c.src)
+        if at := strings.index(c.src, "open"); at >= 0 {
+            testing.expectf(t, role_covering(spans, c.src, "open") == "comments", "%s %q: the comment ended at its opener", c.key, c.src)
+        }
+    }
+}

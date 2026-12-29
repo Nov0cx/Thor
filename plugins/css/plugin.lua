@@ -37,7 +37,14 @@ local function lex(src)
 
             -- /* block comment (may run onto later lines)
             if line:sub(p, p + 1) == "/*" then
-                in_comment = true
+                e = line:find("*/", p + 2, true)
+                if not e then
+                    push(base + p - 1, base + len, t.comments)
+                    in_comment = true
+                    return
+                end
+                push(base + p - 1, base + e + 1, t.comments)
+                p = e + 2
                 goto continue
             end
             -- string
