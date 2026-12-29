@@ -54,13 +54,7 @@ test_register_and_run_lexer :: proc(t: ^testing.T) {
     testing.expect(t, manager_load_source(&m, "ini", "plugins/ini", script, {}), "plugin script runs")
     testing.expect(t, supports(&m, ".ini"), "extension registered")
 
-    spans := highlight(&m, "", "abc defgh", ".ini", context.allocator)
-    defer {
-        for s in spans {
-            delete(s.role)
-        }
-        delete(spans)
-    }
+    spans := highlight(&m, "", "abc defgh", ".ini", context.temp_allocator)
     testing.expect(t, len(spans) == 2, "two spans")
     testing.expect(t, spans[0].role == "keywords", "first role")
     testing.expect(t, spans[1].role == "strings", "second role")
@@ -144,8 +138,7 @@ main :: proc() {
 	context.allocator = mem.panic_allocator()
 }
 `
-    spans := highlight(&m, "", src, ".odin", context.allocator)
-    defer spans_free(spans)
+    spans := highlight(&m, "", src, ".odin", context.temp_allocator)
     testing.expect(t, len(spans) > 0, "odin spans produced")
 
     expect :: proc(t: ^testing.T, spans: []Span, src, needle, want: string) {
@@ -170,8 +163,7 @@ test_lua_plugin_highlights :: proc(t: ^testing.T) {
     testing.expect(t, supports(&m, ".lua"), "lua language registered")
 
     src   := "local function add(a, b)\n    return a + b  -- sum\nend\nprint(\"hi\")\n"
-    spans := highlight(&m, "", src, ".lua", context.allocator)
-    defer delete(spans)
+    spans := highlight(&m, "", src, ".lua", context.temp_allocator)
     testing.expect(t, len(spans) > 0, "lua spans produced")
 
     expect :: proc(t: ^testing.T, spans: []Span, src, needle, want: string) {
@@ -196,8 +188,7 @@ test_go_plugin_highlights :: proc(t: ^testing.T) {
     testing.expect(t, supports(&m, ".go"), "go language registered")
 
     src   := "package main\n\nfunc main() {\n\ts := \"hi\" // note\n}\n"
-    spans := highlight(&m, "", src, ".go", context.allocator)
-    defer delete(spans)
+    spans := highlight(&m, "", src, ".go", context.temp_allocator)
     testing.expect(t, len(spans) > 0, "go spans produced")
 
     expect :: proc(t: ^testing.T, spans: []Span, src, needle, want: string) {
@@ -219,8 +210,7 @@ test_typescript_plugin_highlights :: proc(t: ^testing.T) {
     testing.expect(t, supports(&m, ".ts"), "typescript language registered")
 
     src   := "const n: number = 1 // note\n"
-    spans := highlight(&m, "", src, ".ts", context.allocator)
-    defer delete(spans)
+    spans := highlight(&m, "", src, ".ts", context.temp_allocator)
     testing.expect(t, len(spans) > 0, "typescript spans produced")
 
     expect :: proc(t: ^testing.T, spans: []Span, src, needle, want: string) {
@@ -276,8 +266,7 @@ test_new_grammar_plugins_highlight :: proc(t: ^testing.T) {
 
     for c in cases {
         testing.expectf(t, supports(&m, c.key), "%s registered", c.key)
-        spans := highlight(&m, "", c.src, c.key, context.allocator)
-        defer delete(spans)
+        spans := highlight(&m, "", c.src, c.key, context.temp_allocator)
         testing.expectf(t, len(spans) > 0, "%s spans produced", c.key)
         for chk in c.checks {
             got := role_covering(spans, c.src, chk.needle)
@@ -299,13 +288,7 @@ test_markdown_plugin_highlights :: proc(t: ^testing.T) {
     testing.expect(t, supports(&m, ".md"), "markdown language registered")
 
     src   := "# Title\n\nSome **bold** and *slant* and `code`.\n\n- item one\n> quote\n\n```\nfenced\n```\n"
-    spans := highlight(&m, "", src, ".md", context.allocator)
-    defer {
-        for s in spans {
-            delete(s.role)
-        }
-        delete(spans)
-    }
+    spans := highlight(&m, "", src, ".md", context.temp_allocator)
     testing.expect(t, len(spans) > 0, "markdown spans produced")
 
     expect :: proc(t: ^testing.T, spans: []Span, src, needle, want: string) {
@@ -352,13 +335,7 @@ See \ref{fig:one} and $a^2 + \alpha$ inline.
 \verb|a % b $c| and \verb*+x+
 \end{document}
 `
-    spans := highlight(&m, "", src, ".tex", context.allocator)
-    defer {
-        for s in spans {
-            delete(s.role)
-        }
-        delete(spans)
-    }
+    spans := highlight(&m, "", src, ".tex", context.temp_allocator)
 
     expect :: proc(t: ^testing.T, spans: []Span, src, needle, want: string) {
         got := role_covering(spans, src, needle)
@@ -384,13 +361,7 @@ See \ref{fig:one} and $a^2 + \alpha$ inline.
     }
 
     bib   := "% refs\n@article{knuth84,\n  title = {Literate {P}rogramming},\n  year = 1984,\n}\n"
-    bspan := highlight(&m, "", bib, ".bib", context.allocator)
-    defer {
-        for s in bspan {
-            delete(s.role)
-        }
-        delete(bspan)
-    }
+    bspan := highlight(&m, "", bib, ".bib", context.temp_allocator)
     expect(t, bspan, bib, "% refs", "comments")
     expect(t, bspan, bib, "@article", "keywords")
     expect(t, bspan, bib, "knuth84", "attributes")
@@ -414,13 +385,7 @@ test_markdown_emphasis_spans_soft_breaks :: proc(t: ^testing.T) {
     manager_load(&m)
 
     src   := "- **`one.odin:1` frees `path` while a job\n  borrows it.** Both pending_jobs and use_after count.\n"
-    spans := highlight(&m, "", src, ".md", context.allocator)
-    defer {
-        for s in spans {
-            delete(s.role)
-        }
-        delete(spans)
-    }
+    spans := highlight(&m, "", src, ".md", context.temp_allocator)
 
     expect :: proc(t: ^testing.T, spans: []Span, src, needle, want: string) {
         got := role_covering(spans, src, needle)
@@ -450,13 +415,7 @@ test_batch_plugin_highlights :: proc(t: ^testing.T) {
     testing.expect(t, supports(&m, ".bat"), "batch language registered")
 
     src   := "@echo off\nREM build script\nset NAME=thor\necho Building %NAME%\nif not exist bin goto :end\n:end\nexit /b 0\n"
-    spans := highlight(&m, "", src, ".bat", context.allocator)
-    defer {
-        for s in spans {
-            delete(s.role)
-        }
-        delete(spans)
-    }
+    spans := highlight(&m, "", src, ".bat", context.temp_allocator)
     testing.expect(t, len(spans) > 0, "batch spans produced")
 
     expect :: proc(t: ^testing.T, spans: []Span, src, needle, want: string) {
@@ -505,13 +464,7 @@ expect_asm_roles :: proc(t: ^testing.T, ext, src: string, rows: []struct {
     manager_load(&m)
     testing.expectf(t, supports(&m, ext), "%s registered", ext)
 
-    spans := highlight(&m, "", src, ext, context.allocator)
-    defer {
-        for s in spans {
-            delete(s.role)
-        }
-        delete(spans)
-    }
+    spans := highlight(&m, "", src, ext, context.temp_allocator)
     testing.expect(t, len(spans) > 0, "assembly spans produced")
     for row in rows {
         got := role_inside(spans, src, row.needle, row.skip)
@@ -649,13 +602,7 @@ test_shell_plugin_highlights :: proc(t: ^testing.T) {
     testing.expect(t, supports(&m, ".sh"), "shell language registered")
 
     src   := "#!/bin/bash\n# build\nNAME=thor\ncd $NAME\ngreet() {\n    echo hello\n}\nif [ -f bin ]; then\n    greet\nfi\n"
-    spans := highlight(&m, "", src, ".sh", context.allocator)
-    defer {
-        for s in spans {
-            delete(s.role)
-        }
-        delete(spans)
-    }
+    spans := highlight(&m, "", src, ".sh", context.temp_allocator)
     testing.expect(t, len(spans) > 0, "shell spans produced")
 
     expect :: proc(t: ^testing.T, spans: []Span, src, needle, want: string) {
@@ -683,13 +630,7 @@ test_shell_plugin_heredoc :: proc(t: ^testing.T) {
     manager_load(&m)
 
     src   := "cat <<'EOF'\n# not comment $x\nEOF\necho $y\ncat <<-END\n\t$z\n\tEND\n"
-    spans := highlight(&m, "", src, ".sh", context.allocator)
-    defer {
-        for s in spans {
-            delete(s.role)
-        }
-        delete(spans)
-    }
+    spans := highlight(&m, "", src, ".sh", context.temp_allocator)
 
     testing.expect(t, role_covering(spans, src, "# not comment") == "strings", "quoted body is a string")
     testing.expect(t, role_covering(spans, src, "$x") == "strings", "quoted body keeps $x plain")
@@ -715,13 +656,7 @@ test_line_lexer_edge_cases :: proc(t: ^testing.T) {
         want:   string,
     }
     check :: proc(t: ^testing.T, m: ^Manager, ext, src: string, cases: []Case) {
-        spans := highlight(m, "", src, ext, context.allocator)
-        defer {
-            for s in spans {
-                delete(s.role)
-            }
-            delete(spans)
-        }
+        spans := highlight(m, "", src, ext, context.temp_allocator)
         for c in cases {
             got := role_covering(spans, src, c.needle)
             testing.expectf(t, got == c.want, "%s %q: role %q, want %q", ext, c.needle, got, c.want)
@@ -775,13 +710,7 @@ test_json_plugin_highlights :: proc(t: ^testing.T) {
     testing.expect(t, supports(&m, ".json"), "json language registered")
 
     src   := "{\n  \"name\": \"thor\",\n  \"version\": 2,\n  \"debug\": true,\n  \"nested\": null\n}\n"
-    spans := highlight(&m, "", src, ".json", context.allocator)
-    defer {
-        for s in spans {
-            delete(s.role)
-        }
-        delete(spans)
-    }
+    spans := highlight(&m, "", src, ".json", context.temp_allocator)
     testing.expect(t, len(spans) > 0, "json spans produced")
 
     expect :: proc(t: ^testing.T, spans: []Span, src, needle, want: string) {
@@ -834,8 +763,7 @@ test_added_grammar_plugins_highlight :: proc(t: ^testing.T) {
 
     for c in cases {
         testing.expectf(t, supports(&m, c.ext), "%s registered", c.ext)
-        spans := highlight(&m, "", c.src, c.ext, context.allocator)
-        defer delete(spans)
+        spans := highlight(&m, "", c.src, c.ext, context.temp_allocator)
         testing.expectf(t, len(spans) > 0, "%s spans produced", c.ext)
         if c.keyword != "" {
             expect(t, spans, c.src, c.keyword, "keywords")
@@ -965,13 +893,7 @@ test_added_lexer_plugins_highlight :: proc(t: ^testing.T) {
 
     for c in cases {
         testing.expectf(t, supports(&m, c.key), "%s registered", c.key)
-        spans := highlight(&m, "", c.src, c.key, context.allocator)
-        defer {
-            for s in spans {
-                delete(s.role)
-            }
-            delete(spans)
-        }
+        spans := highlight(&m, "", c.src, c.key, context.temp_allocator)
         testing.expectf(t, len(spans) > 0, "%s spans produced", c.key)
         for chk in c.checks {
             got := role_covering(spans, c.src, chk.needle)
@@ -1191,8 +1113,7 @@ test_large_source_highlights_one_window :: proc(t: ^testing.T) {
     source := strings.to_string(b)
 
     mid           := len(source) / 2
-    spans, lo, hi := highlight_range(&m, "big.odin", source, ".odin", mid, mid + 2000, context.allocator)
-    defer spans_free(spans)
+    spans, lo, hi := highlight_range(&m, "big.odin", source, ".odin", mid, mid + 2000, context.temp_allocator)
     testing.expect(t, len(spans) > 0, "the window has spans")
     testing.expect(t, lo <= mid && hi >= mid + 2000 && hi - lo <= LARGE_WINDOW_BYTES + 100, "covered range holds the window")
     for s in spans {
@@ -1207,8 +1128,7 @@ test_large_source_highlights_one_window :: proc(t: ^testing.T) {
         highlight = function(src) return { { 0, 3, thor.theme.keywords } } end,
     }`
     testing.expect(t, manager_load_source(&m, "whole", "plugins/whole", script, {}), "plugin script runs")
-    none, _, _ := highlight_range(&m, "", source, ".whole", 0, 100, context.allocator)
-    defer delete(none)
+    none, _, _ := highlight_range(&m, "", source, ".whole", 0, 100, context.temp_allocator)
     testing.expect_value(t, len(none), 0)
 }
 
@@ -1228,9 +1148,8 @@ test_one_long_line_stays_windowed :: proc(t: ^testing.T) {
     }
     source := strings.to_string(b)
 
-    mid           := len(source) / 2
-    spans, lo, hi := highlight_range(&m, "big.odin", source, ".odin", mid, mid + 2000, context.allocator)
-    defer spans_free(spans)
+    mid       := len(source) / 2
+    _, lo, hi := highlight_range(&m, "big.odin", source, ".odin", mid, mid + 2000, context.temp_allocator)
     testing.expectf(t, lo <= mid && hi >= mid + 2000 && hi - lo <= LARGE_WINDOW_BYTES, "window %d..%d", lo, hi)
 
     script := `thor.register_language {
@@ -1288,13 +1207,6 @@ end)`
     testing.expect(t, !manager_has_linters(&m, ".c"), "a permission-free plugin registered a linter")
 }
 
-// Frees spans and the roles a native engine allocates with them.
-spans_free :: proc(spans: []Span) {
-    for s in spans {
-        delete(s.role)
-    }
-    delete(spans)
-}
 
 // The opener of a block comment does not close it: `/*/` runs on.
 @(test)
@@ -1316,13 +1228,7 @@ test_comment_opener_is_no_closer :: proc(t: ^testing.T) {
         {".css", "/**/ .foo { }\n/* a\nstill */\n"},
     }
     for c in cases {
-        spans := highlight(&m, "", c.src, c.key, context.allocator)
-        defer {
-            for s in spans {
-                delete(s.role)
-            }
-            delete(spans)
-        }
+        spans := highlight(&m, "", c.src, c.key, context.temp_allocator)
         testing.expectf(t, role_covering(spans, c.src, "still") == "comments", "%s %q: the comment ended early", c.key, c.src)
         if at := strings.index(c.src, "open"); at >= 0 {
             testing.expectf(t, role_covering(spans, c.src, "open") == "comments", "%s %q: the comment ended at its opener", c.key, c.src)

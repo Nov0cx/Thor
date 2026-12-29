@@ -901,8 +901,7 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
 
     for c in cases {
         testing.expectf(t, supports(&m, c.key), "%s registered", c.key)
-        spans := highlight(&m, "", c.src, c.key, context.allocator)
-        defer spans_free(spans)
+        spans := highlight(&m, "", c.src, c.key, context.temp_allocator)
         testing.expectf(t, len(spans) > 0, "%s spans produced", c.key)
         for chk in c.checks {
             got := role_covering(spans, c.src, chk.needle)
