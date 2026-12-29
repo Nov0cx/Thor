@@ -509,6 +509,7 @@ api_lexer :: proc "c"(L: ^lua.State) -> c.int {
         return 2
     }
     context.allocator = m.allocator
+    context.logger = m.logger
 
     r   := Lexer_Reader{m = m, index = index, L = L}
     def := lexer.Grammar_Def{name = plugin_id(m, index)}

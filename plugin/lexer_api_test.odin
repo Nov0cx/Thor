@@ -1,5 +1,7 @@
 package plugin
 
+import "base:runtime"
+import "core:log"
 import "core:testing"
 
 // thor.lexer gives nil and a message for an unknown scope and for a pattern the engine cannot run.
@@ -151,4 +153,23 @@ test_lexer_reads_the_context_options :: proc(t: ^testing.T) {
         found ||= f.start_line == 5 && f.end_line == 9
     }
     testing.expect(t, found, "the first branch folds to the close after `@end`")
+}
+
+@(private = "file")
+count_logs :: proc(data: rawptr, level: runtime.Logger_Level, text: string, options: runtime.Logger_Options, location := #caller_location) {
+    (^int)(data)^ += 1
+}
+
+// A message of a Lua callback goes to the logger the manager was made with.
+@(test)
+test_callback_messages_reach_the_logger :: proc(t: ^testing.T) {
+    count := 0
+    m: Manager
+    {
+        context.logger = log.Logger{count_logs, &count, .Debug, nil}
+        manager_init(&m)
+    }
+    defer manager_destroy(&m)
+    testing.expect(t, manager_load_source(&m, "bad", "plugins/bad", `thor.lexer { patterns = { { match = "(" , scope = "keyword" } } }`, {}), "the script runs")
+    testing.expect(t, count > 0, "the grammar error was logged")
 }

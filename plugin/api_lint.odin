@@ -68,6 +68,7 @@ api_lint_register :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     key := lint_key(string(lua.tostring(L, 1)))
     lua.pushvalue(L, 2) // ref pops the top, so copy the argument up
     ref := int(lua.L_ref(L, lua.REGISTRYINDEX))
@@ -95,6 +96,7 @@ api_lint_symbols :: proc "c"(L: ^lua.State) -> c.int {
         return 1
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     path, inside := resolve_path(m, index, string(lua.tostring(L, 1)))
     if !inside {
         lua.pushnil(L)
@@ -126,6 +128,7 @@ api_lint_type_at :: proc "c"(L: ^lua.State) -> c.int {
         return 1
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     path, inside := resolve_path(m, index, string(lua.tostring(L, 1)))
     if !inside {
         lua.pushnil(L)

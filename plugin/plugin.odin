@@ -699,6 +699,7 @@ api_on_tick :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     unref(m, m.plugins[index].tick_ref)
     lua.pushvalue(L, 1) // ref pops the top, so copy the argument up
     m.plugins[index].tick_ref = int(lua.L_ref(L, lua.REGISTRYINDEX))
@@ -744,6 +745,7 @@ api_on_key :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     lua.pushvalue(L, 1) // ref pops the top, so copy the argument up
     set_handler(m, &m.key, Callback{index, int(lua.L_ref(L, lua.REGISTRYINDEX))})
     return 0
@@ -759,6 +761,7 @@ api_on_key_up :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     lua.pushvalue(L, 1) // ref pops the top, so copy the argument up
     set_handler(m, &m.key_up, Callback{index, int(lua.L_ref(L, lua.REGISTRYINDEX))})
     return 0
@@ -795,6 +798,7 @@ api_doc :: proc "c"(L: ^lua.State) -> c.int {
     // Host edits app-owned buffers, so run under the app's allocator rather than
     // the C callback's default context, or the main loop later bad-frees them.
     context.allocator = m.allocator
+    context.logger = m.logger
     path, ok := resolve_path(m, index, string(lua.tostring(L, 1)))
     if !ok {
         return 0
@@ -817,6 +821,7 @@ api_exec :: proc "c"(L: ^lua.State) -> c.int {
         return 1
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     if lua.isfunction(L, 2) {
         if m.exec_async_proc == nil {
             return 0
@@ -868,6 +873,7 @@ api_button :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     m.button_proc(m.host, string(lua.tostring(L, 1)), string(lua.tostring(L, 2)))
     return 0
 }
@@ -882,6 +888,7 @@ api_workspace :: proc "c"(L: ^lua.State) -> c.int {
         return 1
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     dir := m.workspace_proc(m.host)
     lua.pushstring(L, strings.clone_to_cstring(dir, context.temp_allocator))
     return 1
@@ -899,6 +906,7 @@ api_data_path :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     dir, ok := plugin_data_dir(m, index)
     if !ok {
         return 0
@@ -922,6 +930,7 @@ api_active_path :: proc "c"(L: ^lua.State) -> c.int {
         return 1
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     path := m.active_path_proc(m.host)
     if path == "" {
         lua.pushnil(L)
@@ -943,6 +952,7 @@ api_read :: proc "c"(L: ^lua.State) -> c.int {
         return push_failure(L, "thor.read takes a path")
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     path, ok := resolve_path(m, index, string(lua.tostring(L, 1)))
     if !ok {
         return push_failure(L, "the path is outside the workspace and the plugin folder")
@@ -967,6 +977,7 @@ api_exists :: proc "c"(L: ^lua.State) -> c.int {
         return 1
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     path, ok := resolve_path(m, index, string(lua.tostring(L, 1)))
     found    := false
     if ok {
@@ -987,6 +998,7 @@ api_list :: proc "c"(L: ^lua.State) -> c.int {
         return push_failure(L, "thor.list takes a path")
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     path, ok := resolve_path(m, index, string(lua.tostring(L, 1)))
     if !ok {
         return push_failure(L, "the path is outside the workspace and the plugin folder")
@@ -1028,6 +1040,7 @@ api_write :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     path, ok := resolve_path(m, index, string(lua.tostring(L, 1)))
     if !ok {
         return 0
@@ -1045,6 +1058,7 @@ api_refresh_git :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     m.refresh_git_proc(m.host)
     return 0
 }
@@ -1059,6 +1073,7 @@ api_menu :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
 
     entries := make([dynamic]Menu_Entry, context.temp_allocator)
     n       := list_len(L, 2)
@@ -1110,6 +1125,7 @@ api_prompt :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     set_dialog(m, L, index, 2)
     m.prompt_proc(m.host, string(lua.tostring(L, 1)))
     return 0
@@ -1125,6 +1141,7 @@ api_pick :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     set_dialog(m, L, index, 3)
 
     items := make([dynamic]string, context.temp_allocator)
@@ -1154,6 +1171,7 @@ api_confirm :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     set_dialog(m, L, index, 2)
     m.confirm_proc(m.host, string(lua.tostring(L, 1)))
     return 0
@@ -1205,6 +1223,7 @@ api_keybind :: proc "c"(L: ^lua.State) -> c.int {
         return 1
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     chord, ok := m.keybind_proc(m.host, string(lua.tostring(L, 1)))
     if !ok {
         lua.pushnil(L)
@@ -1224,6 +1243,7 @@ api_on_command :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     name := string(lua.tostring(L, 1))
     lua.pushvalue(L, 2)
     cb := Callback{index, int(lua.L_ref(L, lua.REGISTRYINDEX))}
@@ -1351,6 +1371,7 @@ api_register_language :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
 
     lang: Language
     lang.lexer = Callback{index, NOREF}

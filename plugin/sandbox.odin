@@ -497,6 +497,7 @@ api_print :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     line := strings.builder_make(context.temp_allocator)
     for i in 1 ..= lua.gettop(L) {
         if i > 1 {
@@ -523,6 +524,7 @@ api_require :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
 
     name := string(lua.tostring(L, 1))
     if !is_module_name(name) {

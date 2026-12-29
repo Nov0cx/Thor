@@ -173,6 +173,7 @@ api_syntax_parse :: proc "c"(L: ^lua.State) -> c.int {
         return push_fail(L, "syntax.parse expects (source, language[, fn])")
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     source := string(lua.tostring(L, 1))
     name   := string(lua.tostring(L, 2))
     lang   := syntax_language(m, name)
@@ -367,6 +368,7 @@ api_syntax_parse_active :: proc "c"(L: ^lua.State) -> c.int {
         return push_fail(L, "no active buffer")
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     path := m.active_path_proc(m.host)
     if path == "" {
         return push_fail(L, "no active buffer")

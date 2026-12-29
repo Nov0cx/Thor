@@ -74,6 +74,7 @@ api_panel :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
 
     name := tbl_string(L, 1, "id")
     if name == "" {
@@ -123,6 +124,7 @@ api_panel_render :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
 
     clear_panel_refs(m, id)
     parse := View_Parse{left = MAX_VIEW_NODES}
@@ -146,6 +148,7 @@ api_panel_show :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     m.panel_show_proc(m.host, id)
     return 0
 }
@@ -160,6 +163,7 @@ api_panel_close :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     clear_panel_refs(m, id)
     if m.panel_close_proc != nil {
         m.panel_close_proc(m.host, id)
@@ -457,6 +461,7 @@ canvas_rect :: proc "c"(L: ^lua.State, fill: bool) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     x := m.canvas.x + arg_number(L, 2)
     y := m.canvas.y + arg_number(L, 3)
     m.draw_rect_proc(m.host, x, y, arg_number(L, 4), arg_number(L, 5), arg_string(L, 6), fill)
@@ -472,6 +477,7 @@ api_canvas_text :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     x := m.canvas.x + arg_number(L, 2)
     y := m.canvas.y + arg_number(L, 3)
     m.draw_text_proc(m.host, x, y, arg_string(L, 4), arg_string(L, 5))
@@ -487,6 +493,7 @@ api_canvas_line :: proc "c"(L: ^lua.State) -> c.int {
         return 0
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     thickness := arg_number(L, 7)
     if thickness <= 0 {
         thickness = 1
@@ -514,6 +521,7 @@ api_canvas_measure :: proc "c"(L: ^lua.State) -> c.int {
         return 2
     }
     context.allocator = m.allocator
+    context.logger = m.logger
     w, h := m.measure_text_proc(m.host, arg_string(L, 2))
     lua.pushnumber(L, lua.Number(w))
     lua.pushnumber(L, lua.Number(h))
