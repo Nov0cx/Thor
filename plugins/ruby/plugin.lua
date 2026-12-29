@@ -14,7 +14,7 @@ local STRINGS = {
 for _, kind in ipairs({ "r", "q", "Q", "w", "W", "i", "I", "" }) do
     local interp = (kind == "q" or kind == "w" or kind == "i") and nil or INTERP
     for _, pair in ipairs({ { "{", "}" }, { "(", ")" }, { "[", "]" }, { "<", ">" } }) do
-        STRINGS[#STRINGS + 1] = { "%" .. kind .. pair[1], close = pair[2], escape = "\\", multiline = true, interpolate = interp }
+        STRINGS[#STRINGS + 1] = { "%" .. kind .. pair[1], close = pair[2], escape = "\\", multiline = true, nested = true, interpolate = interp }
     end
 end
 STRINGS[#STRINGS + 1] = { "%r!", close = "!", escape = "\\", multiline = true, interpolate = INTERP }
@@ -66,6 +66,8 @@ thor.register_language {
             declares      = { def = "function", class = "type", module = "namespace" },
             line_start    = {
                 { match = [=[=begin.*]=], scope = "comment", push = "block_comment" },
+                { match = [=[(__END__)$]=], captures = { "constant" }, push = "data" },
+                { match = [=[(while|until|for)(?:\s|\()]=], captures = { "keyword" }, relex = true, open = true, push = "loop_head" },
                 { match = "(" .. REGEX .. ")", captures = { "string" } },
             },
             patterns      = {
@@ -79,11 +81,20 @@ thor.register_language {
                 { match = [=[:"[^"]*"]=], scope = "constant" },
                 { match = [=[([A-Za-z_]\w*:)\s]=], captures = { "constant" }, lookahead = true },
                 { match = [=[@@?[A-Za-z_]\w*]=], scope = "variable" },
-                { match = [=[\$[A-Za-z_]\w*]=], scope = "variable" },
+                { match = [=[\$(?:[A-Za-z_]\w*|\d+|-\w|[!@&`'+~=/\\,;.<>*$?:"])]=], scope = "variable" },
+                { match = [=[[A-Z][A-Z0-9_]+\b]=], scope = "constant" },
                 { match = [=[[A-Z][A-Za-z0-9_]*\b]=], scope = "type" },
             },
         },
         states = {
+            -- The `do` on the line of a loop is no block of its own.
+            loop_head = {
+                inherit  = true,
+                eol      = true,
+                patterns = { { match = [=[do\b]=], scope = "keyword", force = true, pop = true } },
+            },
+            -- The text after `__END__` is no code.
+            data = { patterns = { { match = [=[(.+)]=], captures = { "" } } } },
             block_comment = {
                 line_start = { { match = [=[=end.*]=], scope = "comment", pop = true } },
                 patterns   = { { match = ".+", scope = "comment" } },

@@ -942,6 +942,34 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {-1, -1},
         },
         {
+            ".rb",
+            "def f(a)\n" +
+                "  return a || /.*/ unless a && b\n" +
+                "  x = $'.lines + $1\n" +
+                "  g({ for: 1 })\n" +
+                "  while x\n" +
+                "    y\n" +
+                "  end\n" +
+                "end\n" +
+                "M = %r{/\\.{0,2}$}\n" +
+                "MAX = Foo::BAR\n" +
+                "__END__\n" +
+                "- a = b do\n",
+            {
+                {"/.*/", "strings"},
+                {"$'", "variables"},
+                {"lines", ""},
+                {"$1", "variables"},
+                {"for:", "constants"},
+                {"while", "keywords"},
+                {"{0,2}$}", "strings"},
+                {"Foo", "types"},
+                {"BAR", "constants"},
+                {"do\n", ""},
+            },
+            {0, 7},
+        },
+        {
             ".sh",
             "f() {\n" +
                 "  xargs -r --no-run-if-empty a\n" +
