@@ -112,7 +112,6 @@ piecetable_split_at :: proc(pt: ^Piece_Table, pos: int) -> int {
     return len(pt.pieces)
 }
 
-// Records where the next split_at may resume scanning from.
 @(private)
 piecetable_set_hint :: proc(pt: ^Piece_Table, index, offset: int) {
     pt.hint_index = index

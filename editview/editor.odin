@@ -2552,14 +2552,12 @@ editor_flush_jump :: proc(editor: ^Editor) -> bool {
     return true
 }
 
-// Drops the count without moving.
 editor_cancel_jump :: proc(editor: ^Editor) {
     editor.jump_active = false
     editor.jump_count = 0
     editor.jump_up = false
 }
 
-// The jump count being typed, for the status bar.
 editor_pending_jump :: proc(editor: ^Editor) -> (count: int, up: bool, active: bool) {
     return editor.jump_count, editor.jump_up, editor.jump_active
 }

@@ -149,7 +149,6 @@ g_keymap_lead: [Action]Chord
 @(private = "file", thread_local)
 g_keymap_ready: bool
 
-// The keybinds.json name of an action.
 action_name :: proc(action: Action) -> string {
     return ACTIONS[action].name
 }

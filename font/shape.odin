@@ -331,7 +331,7 @@ shape_shutdown :: proc() {
     shape_cache_shutdown()
 }
 
-// Draws the font's ligatures, or the plain glyphs. Main thread only.
+// Main thread only.
 set_ligatures :: proc(enabled: bool) {
     ligatures_enabled = enabled
 }

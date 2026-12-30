@@ -18,7 +18,6 @@ Span :: struct {
     role:  string, // allocated with the span allocator; spans of one call share it
 }
 
-// True when some registered language handles the given file extension.
 supports :: proc(m: ^Manager, ext: string) -> bool {
     return ext in m.by_ext
 }

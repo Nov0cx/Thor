@@ -149,7 +149,7 @@ LEGACY_ROLES := [?][2]string{
 
 // The built-in fallback theme: used as the base every loaded theme overlays, and
 // returned whole when a theme file is missing or malformed. Mirrors
-// assets/themes/mjolnir.lua.
+// assets/themes/mjolnir.lua. Its name is not owned: `clone` it before `destroy`.
 mjolnir :: proc() -> Theme {
     return Theme{
         name = "Mjolnir",
@@ -304,7 +304,6 @@ role_color :: proc(theme: Theme, role: string) -> ui.Color {
     return theme.foreground
 }
 
-// Frees a theme's owned allocations. Pairs with load.
 destroy :: proc(theme: ^Theme) {
     delete(theme.name)
     theme.name = ""
@@ -361,7 +360,6 @@ color_ptr :: proc(theme: ^Theme, key: string) -> ^ui.Color {
     return theme_color_field(theme, COLORS[i].offset)
 }
 
-// The color field of COLORS[index].
 color_at :: proc(theme: ^Theme, index: int) -> ^ui.Color {
     return theme_color_field(theme, COLORS[index].offset)
 }

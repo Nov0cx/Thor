@@ -53,12 +53,10 @@ window_close :: proc() {
     rl.CloseWindow()
 }
 
-// True once the window and its GL context exist.
 window_ready :: proc() -> bool {
     return rl.IsWindowReady()
 }
 
-// True when the user asked the window to close.
 window_should_close :: proc() -> bool {
     return rl.WindowShouldClose()
 }

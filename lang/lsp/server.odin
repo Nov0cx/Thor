@@ -484,7 +484,6 @@ server_pump :: proc(s: ^Server) {
     }
 }
 
-// How many times the server has been started again after dying.
 @(private)
 server_restarts :: proc(s: ^Server) -> int {
     sync.guard(&s.status_mutex)

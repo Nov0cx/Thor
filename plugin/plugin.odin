@@ -1284,7 +1284,6 @@ manager_commands :: proc(m: ^Manager, allocator := context.temp_allocator) -> []
     return out[:]
 }
 
-// How many commands are registered.
 manager_command_count :: proc(m: ^Manager) -> int {
     return len(m.commands)
 }

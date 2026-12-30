@@ -510,32 +510,26 @@ default_shell :: proc(s: ^Settings) -> string {
     return s.general.default_shell
 }
 
-// Whether text draws the font's ligatures.
 ligatures :: proc(s: ^Settings) -> bool {
     return s.general.ligatures
 }
 
-// Whether the editor draws a guide at each indentation stop.
 indent_guides :: proc(s: ^Settings) -> bool {
     return s.general.indent_guides
 }
 
-// Whether a new indent level is spaces and not a tab.
 insert_spaces :: proc(s: ^Settings) -> bool {
     return s.general.insert_spaces
 }
 
-// Whether a file's own indentation overrides insert_spaces and tab_width.
 detect_indentation :: proc(s: ^Settings) -> bool {
     return s.general.detect_indentation
 }
 
-// Whether the gutter counts from the caret line instead of from 1.
 relative_line_numbers :: proc(s: ^Settings) -> bool {
     return s.general.relative_lines
 }
 
-// Whether an explicit save formats the buffer first.
 format_on_save :: proc(s: ^Settings) -> bool {
     return s.general.format_on_save
 }
@@ -552,22 +546,18 @@ latex_pdf_renderer :: proc(s: ^Settings) -> string {
     return s.general.latex_pdf_renderer
 }
 
-// Whether typing a trigger character dispatches on-type formatting.
 format_on_type :: proc(s: ^Settings) -> bool {
     return s.general.format_on_type
 }
 
-// Whether Thor asks GitHub for a newer release in the background.
 check_for_updates :: proc(s: ^Settings) -> bool {
     return s.general.check_for_updates
 }
 
-// Whether plugins and themes are checked for updates in the background.
 check_for_plugin_updates :: proc(s: ^Settings) -> bool {
     return s.general.check_for_plugin_updates
 }
 
-// Whether a control explains itself when the cursor rests on it.
 tooltips :: proc(s: ^Settings) -> bool {
     return s.general.tooltips
 }

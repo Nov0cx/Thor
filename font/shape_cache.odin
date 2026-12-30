@@ -114,7 +114,6 @@ shape_cache_evict_oldest :: proc(cache: ^Shape_Cache) {
     free(oldest)
 }
 
-// Resident entry count; test introspection.
 shape_cache_len :: proc(cache: ^Shape_Cache) -> int {
     return len(cache.entries)
 }

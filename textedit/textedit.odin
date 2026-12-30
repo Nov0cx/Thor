@@ -29,7 +29,7 @@ Edit_Op :: struct {
 
 State :: struct {
     table:          piecetable.Piece_Table, // owned
-    cursors:        [dynamic]Cursor,        // owned
+    cursors:        [dynamic]Cursor,        // owned; never empty after init
     // Index in cursors of the cursor that was there before extra cursors were added; Escape keeps it.
     origin:         int,
     history:        Undo_Tree, // owned
@@ -194,7 +194,6 @@ replace_text :: proc(state: ^State, new_text: string) -> bool {
     return true
 }
 
-// The id of the current content. See State.content_id.
 content_id :: proc(state: ^State) -> u64 {
     return state.content_id
 }
