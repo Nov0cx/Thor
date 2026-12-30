@@ -1,7 +1,10 @@
-# 2026.12.3
+# 2026.12.4
 
-- **Seam.** Thor now highlights and folds [Seam](https://github.com/Nov0cx/Seam) (`.sm`, `.smi`) and shows its file icons in the explorer, the tabs and quick open. Seam type names are colored where they are used.
-- **Better highlighting.** C, C++, C#, Go, Java, Pascal, Rust, Python, Ruby, JavaScript, TypeScript, PHP, shell, Kotlin, Nix, Nim and Haskell color more kinds of token correctly. Grammar highlighting is also faster on large files.
-- **More theme colors.** The theme has a Syntax color for `types`, `constants`, `escapes`, `preprocessor`, `namespaces`, `properties` and `punctuation`. A theme that does not set them keeps its old colors.
-- **Block folds.** Lua, Ruby, shell and Pascal fold by their block keywords (`function … end`, `if … fi`) instead of by indentation.
-- **Plugin grammars.** `colors` takes a kind with a detail (`type.builtin`), and `thor.lexer` marks block keywords for folds with `statement`, `open` and `close`.
+- **Color emoji.** Emoji draw in color on Windows.
+- **More accurate highlighting.** PHP, Ruby, shell, OCaml, Seam, JavaScript, TypeScript, Python, Pascal, Nim, Jai and Haskell color more names, strings and operators correctly. Blocks that open in both branches of `#if` / `#else` fold correctly.
+- **Large workspaces.** Go to symbol in workspace, find references and rename tell you when a workspace has more than 4000 Odin files and only a part was searched.
+- **Undo of a refactor.** Ctrl+Z takes back a refactor that creates, edits and renames the same file.
+- **Terminal.** Closing a tab that is not the active one keeps the active tab. On macOS a terminal starts with the size of its panel.
+- **Right Alt on Linux.** With `right_alt = "auto"`, Right Alt is a shortcut modifier on a layout that types no characters with it, such as US.
+- **Plugin grammars.** `thor.lexer` takes more options for patterns, strings, interpolations, comments and states; `plugins/README.md` lists them. `print` and `thor.print` take any number of values.
+- **Plugin file access.** `thor.syntax.parse_active` refuses a file outside the workspace.
