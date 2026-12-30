@@ -83,14 +83,11 @@ pty_start :: proc(profile: Profile, cwd: string, cols, rows: int) -> (^Pty, bool
         posix.close(master)
         return nil, false
     }
-    slave_name := posix.ptsname(master)
-    if slave_name == nil {
+    slave_path := slave_path_of(master)
+    if slave_path == nil {
         posix.close(master)
         return nil, false
     }
-    // Cloned before the fork: ptsname returns a static buffer another thread
-    // may overwrite.
-    slave_path := strings.clone_to_cstring(string(slave_name), context.temp_allocator)
 
     wake: [2]posix.FD
     if !pipe_cloexec(&wake) {
@@ -175,6 +172,21 @@ pty_start :: proc(profile: Profile, cwd: string, cols, rows: int) -> (^Pty, bool
     pty.wake_r = wake[0]
     pty.wake_w = wake[1]
     return pty, true
+}
+
+// ptsname returns a static buffer, so one thread at a time reads it.
+@(private = "file")
+ptsname_mutex: sync.Mutex
+
+// The path of the slave side of `master` in the temp allocator, nil on failure.
+@(private = "file")
+slave_path_of :: proc(master: posix.FD) -> cstring {
+    sync.guard(&ptsname_mutex)
+    name := posix.ptsname(master)
+    if name == nil {
+        return nil
+    }
+    return strings.clone_to_cstring(string(name), context.temp_allocator)
 }
 
 // The environment the shell starts in: this process's, with the two variables
