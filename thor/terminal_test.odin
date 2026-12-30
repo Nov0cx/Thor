@@ -122,3 +122,28 @@ test_shell_profiles_dropped_after_shutdown :: proc(t: ^testing.T) {
     testing.expect_value(t, len(thor.shell_choices), 0)
     testing.expect_value(t, thor.inflight_jobs, 0)
 }
+
+// Closing a tab keeps the active one, wherever it stands; closing the active one
+// takes the tab that moves into its place.
+@(test)
+test_terminal_close_keeps_the_active_tab :: proc(t: ^testing.T) {
+    thor: Thor
+    thor.terminals = make([dynamic]^Terminal)
+    defer delete(thor.terminals)
+    terms: [4]^Terminal
+    for &term in terms {
+        term = new(Terminal)
+        append(&thor.terminals, term)
+    }
+    thor.active_terminal = 2
+
+    thor_terminal_close(&thor, 0)
+    testing.expect(t, thor_active_terminal(&thor) == terms[2], "a tab before the active one moved it")
+    thor_terminal_close(&thor, 2)
+    testing.expect(t, thor_active_terminal(&thor) == terms[2], "a tab after the active one moved it")
+    testing.expect_value(t, thor.focus_request, "")
+    thor_terminal_close(&thor, 1)
+    testing.expect(t, thor_active_terminal(&thor) == terms[1], "closing the active tab did not take its neighbour")
+    thor_terminal_close(&thor, 0)
+    testing.expect_value(t, thor.active_terminal, -1)
+}

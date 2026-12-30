@@ -558,7 +558,8 @@ thor_active_console :: proc(thor: ^Thor) -> ^Console {
     return nil
 }
 
-// Ends the terminal at `index` and drops its tab.
+// Ends the terminal at `index` and drops its tab. The active tab stays active
+// unless it is the one that closes.
 thor_terminal_close :: proc(thor: ^Thor, index: int) {
     if index < 0 || index >= len(thor.terminals) {
         return
@@ -568,7 +569,12 @@ thor_terminal_close :: proc(thor: ^Thor, index: int) {
 
     thor_terminal_release(term)
 
-    thor_terminal_select(thor, min(index, len(thor.terminals) - 1))
+    switch {
+    case index < thor.active_terminal:
+        thor_terminal_select(thor, thor.active_terminal - 1, focus = false)
+    case index == thor.active_terminal:
+        thor_terminal_select(thor, min(index, len(thor.terminals) - 1))
+    }
 }
 
 // The terminal the user is typing in, or nil when the last tab is closed.
