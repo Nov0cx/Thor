@@ -488,6 +488,11 @@ thor_restore_session :: proc(thor: ^Thor) {
             remap[i] = -1
             continue
         }
+        if !os.exists(p) {
+            log.infof("Dropping deleted file %q from the restored session", p)
+            remap[i] = -1
+            continue
+        }
         remap[i] = len(kept)
         append(&kept, p)
     }

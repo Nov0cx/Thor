@@ -104,7 +104,7 @@ test_recent_workspaces :: proc(t: ^testing.T) {
 // restore, and the saved tab positions move with it. Writes and removes its own
 // session file. Run from the repository root: odin test thor
 @(test)
-test_restore_drops_a_directory :: proc(t: ^testing.T) {
+test_restore_drops_a_directory_and_a_deleted_file :: proc(t: ^testing.T) {
     // Heap paths: thor_drain_io frees the temp allocator before the deferred removes run.
     workspace := strings.clone(test_fixture_name("thor_session_dir_test"))
     defer delete(workspace)
@@ -124,8 +124,9 @@ test_restore_drops_a_directory :: proc(t: ^testing.T) {
         testing.expect(t, os.make_directory("sessions") == nil, "could not create sessions dir")
     }
     // Written by hand: the on-disk Session shape is file-private to session.odin.
-    // The folder comes first, so the saved active tab is position 1.
-    data := fmt.tprintf(`{{"workspace":%q,"open_files":[%q,%q],"active_file":1,"split_second_file":-1}}`, workspace, sub, note)
+    // The folder and a file deleted since come first, so the saved active tab is position 2.
+    gone := fmt.tprintf("%s/gone.txt", workspace)
+    data := fmt.tprintf(`{{"workspace":%q,"open_files":[%q,%q,%q],"active_file":2,"split_second_file":-1}}`, workspace, sub, gone, note)
     path := strings.concatenate({"sessions/", thor_path_key(workspace), ".json"}, context.temp_allocator)
     testing.expect(t, os.write_entire_file(path, transmute([]u8)data) == nil, "could not write the test session")
     defer os.remove(path)
@@ -149,7 +150,7 @@ test_restore_drops_a_directory :: proc(t: ^testing.T) {
     thor_restore_session(thor)
     testing.expect_value(t, len(thor.open_files), 1)
     testing.expect_value(t, thor.open_files[0].name, "note.txt")
-    // Position 1 in the saved list is position 0 in the restored one.
+    // Position 2 in the saved list is position 0 in the restored one.
     testing.expect_value(t, signal_get(&thor.active_file), 0)
 
     thor_drain_io(thor)
