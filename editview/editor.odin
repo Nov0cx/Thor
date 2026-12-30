@@ -3150,9 +3150,7 @@ editor_pos_at :: proc(editor: ^Editor, position: ui.Vec2) -> (int, bool) {
     return editor_clamp_to_row(editor, text, target, boundaries[lo]), true
 }
 
-// Byte range of the word under `mouse` while ctrl is held: the go-to-definition
-// affordance the view underlines. Recomputed every frame, not gated on the hover
-// dwell or on an async result. ok=false when ctrl is up or there is no word.
+// Byte range of the word under `mouse` while ctrl is held. ok=false when ctrl is up or no word.
 editor_link_range :: proc(editor: ^Editor, mouse: ui.Vec2, mods: ui.Mod_Set) -> (start, end: int, ok: bool) {
     if editor == nil || editor.state == nil || !(.Ctrl in mods) {
         return 0, 0, false
@@ -3335,12 +3333,8 @@ editor_sync :: proc(editor: ^Editor) {
     }
 }
 
-// Drops a card the frame can no longer stand behind. An edit moves the bytes a
-// hover or a signature was anchored to, and for a diagnostic it invalidates the
-// message as well; the completion list and the signature card belong to the pane
-// that holds the keyboard. Called once a frame by the view, after it writes
-// `focused`. The hover card survives a focus change, since a dwell peeks without
-// focusing; `editor_leave` drops that one.
+// Dismisses hover/signature overlays invalidated by an edit or focus loss.
+// Called once per frame after `focused` is updated.
 editor_overlay_tick :: proc(editor: ^Editor) {
     if editor == nil {
         return

@@ -241,10 +241,8 @@ LARGE_SOURCE_BYTES :: 8 << 20
 // The most of a large source one highlight call parses.
 LARGE_WINDOW_BYTES :: 32 << 10
 
-// Widens [start, end) to whole lines, by at most `limit` bytes on each side. The
-// caller's range comes from visual rows, which under soft wrap begin mid-line.
-// `whole` is false when a line runs past the limit; that side then stays where it
-// was, moved back to a rune start.
+// Widens [start, end) to whole lines by at most `limit` bytes per side.
+// `whole` is false when a line exceeds `limit`; that edge stays at a rune boundary.
 @(private)
 line_window :: proc(source: string, start, end, limit: int) -> (lo, hi: int, whole: bool) {
     whole = true

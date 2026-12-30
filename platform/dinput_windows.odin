@@ -1,9 +1,7 @@
 #+build windows
 package platform
 
-// Windows half of the DirectInput block around window creation. GLFW's controller scan reads every
-// HID device and a silent one costs seconds (docs/troubleshooting.md), so its LoadLibraryA("dinput8.dll")
-// is refused until the window stands. XInput pads still work.
+// Refuses GLFW's LoadLibraryA("dinput8.dll") during window creation to skip slow HID scans.
 
 import "core:log"
 import win32 "core:sys/windows"

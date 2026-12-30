@@ -1,13 +1,8 @@
-// One language server: its process, its handshake, its documents and its death.
-//
-// Three threads meet here: the main thread only queues document events; a worker in `resolve` waits
-// for a start, then sends its request; one pump thread per server spawns, handshakes, drains the
-// outbox and restarts. `state` and `caps` are published with `sync.atomic_store`; `caps` is written
-// once before .Ready, so `supports` reads it with no lock.
-//
-// Lock order: `conn_lock` (shared for a whole round trip, exclusive when the pump replaces a dead
-// connection), then `docs_mutex`. A send under either only queues. `push_mutex` is never held with
-// either; `status_mutex` is a leaf.
+// One language server: process lifecycle, handshake, document mirror, and restart.
+// Threads: main queues events; workers resolve; pump spawns, handshakes, drains outbox, restarts.
+// `state` and `caps` use atomics; `caps` is written once before .Ready so `supports` needs no lock.
+// Lock order: `conn_lock` (shared per round trip, exclusive on reconnect), then `docs_mutex`.
+// `push_mutex` is never held with either; `status_mutex` is a leaf.
 package lsp
 
 import "base:runtime"

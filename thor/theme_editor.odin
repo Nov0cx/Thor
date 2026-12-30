@@ -937,8 +937,8 @@ theme_preview :: proc(thor: ^Thor, p: ^theme.Theme) {
                 },
             },
         )
-        preview_part(thor, "tab-active", "main.odin", p.foreground, p.background, "background", pad = 12, top_radius = true)
-        preview_part(thor, "tab-other", "util.odin", p.muted_color, p.buttons, "buttons", pad = 12, top_radius = true)
+        preview_part(thor, "tab-active", "main.odin", p.foreground, p.background, "background", pad = tk_sp(.L), top_radius = true)
+        preview_part(thor, "tab-other", "util.odin", p.muted_color, p.buttons, "buttons", pad = tk_sp(.L), top_radius = true)
         ui.end()
         if strip.clicked {
             theme_editor_reveal(thor, theme.color_index("contrast"))
@@ -958,7 +958,7 @@ theme_preview :: proc(thor: ^Thor, p: ^theme.Theme) {
                     props = {w = ui.Grow(1), h = ui.FIT, dir = .Row, pad = {r = tk_sp(.M)}, bg = current ? p.highlight : {}},
                 },
             )
-            preview_part(thor, "number", fmt.tprintf("%d", n + 1), p.disabled, {}, "disabled", w = 34, align_end = true)
+            preview_part(thor, "number", fmt.tprintf("%d", n + 1), p.disabled, {}, "disabled", w = tk(34), align_end = true)
             ui.spacer(ui.Px(tk_sp(.L)), {key = "gutter", props = {h = ui.Px(1)}})
             for token, k in line {
                 ui.push_id_int(i64(k))
@@ -1001,7 +1001,7 @@ theme_preview :: proc(thor: ^Thor, p: ^theme.Theme) {
         preview_part(thor, "folder", "src", p.foreground, {}, "foreground")
         {
             ui.scope({key = "files", props = {w = ui.Grow(1), h = ui.FIT, dir = .Row, gap = tk_gap(.M, .None), pad = {l = tk_sp(.S)}}})
-            preview_part(thor, "guide", "", {}, p.tree, "tree", w = 2, grow_h = true)
+            preview_part(thor, "guide", "", {}, p.tree, "tree", w = tk_sp(.XXS), grow_h = true)
             {
                 ui.scope({key = "names", props = {w = ui.Grow(1), h = ui.FIT, dir = .Column, gap = tk_gap(.None, .XXS)}})
                 preview_part(thor, "file", "main.odin", p.primary_text_color, {}, "primary_text")
@@ -1036,7 +1036,7 @@ theme_preview :: proc(thor: ^Thor, p: ^theme.Theme) {
         preview_part(thor, "link", "docs", p.links_color, {}, "links")
         preview_part(thor, "disabled", "Off", p.disabled, {}, "disabled")
         ui.spacer(ui.Grow(1), {key = "gap"})
-        preview_part(thor, "toast", "Saved", p.foreground, p.notifications, "notifications", pad = 10)
+        preview_part(thor, "toast", "Saved", p.foreground, p.notifications, "notifications", pad = tk(10))
     }
 
     // Buttons.
@@ -1055,9 +1055,9 @@ theme_preview :: proc(thor: ^Thor, p: ^theme.Theme) {
                 },
             },
         )
-        preview_part(thor, "cancel", "Cancel", p.foreground, p.buttons, "buttons", pad = 10)
-        preview_part(thor, "delete", "Delete", theme.color_on(p.danger_color), p.danger_color, "danger", pad = 10)
-        preview_part(thor, "ok", "OK", theme.color_on(p.accent_color), p.accent_color, "accent", pad = 10)
+        preview_part(thor, "cancel", "Cancel", p.foreground, p.buttons, "buttons", pad = tk(10))
+        preview_part(thor, "delete", "Delete", theme.color_on(p.danger_color), p.danger_color, "danger", pad = tk(10))
+        preview_part(thor, "ok", "OK", theme.color_on(p.accent_color), p.accent_color, "accent", pad = tk(10))
         ui.spacer(ui.Grow(1), {key = "gap"})
         preview_part(thor, "mark", "●", p.accent_secondary_color, {}, "accent_secondary")
     }
@@ -1084,7 +1084,7 @@ preview_part :: proc(
         bg = bg,
         text_wrap = .None,
         cursor = .Pointer,
-        pad = ui.xy(pad, pad > 0 ? 4 : 0),
+        pad = ui.xy(pad, pad > 0 ? tk_sp(.XS) : 0),
         radius = top_radius ? {tk_rad_px(.Popup), tk_rad_px(.Popup), 0, 0} : (bg != {} ? tk_rad(.Control) : {}),
         text_align = align_end ? .End : .Start,
     }
@@ -1110,5 +1110,5 @@ preview_part :: proc(
 preview_chip :: proc(thor: ^Thor, key, text: string, color: ui.Color, role: string) {
     fill := color
     fill.a = 40
-    preview_part(thor, key, text, color, fill, role, pad = 8)
+    preview_part(thor, key, text, color, fill, role, pad = tk_sp(.M))
 }

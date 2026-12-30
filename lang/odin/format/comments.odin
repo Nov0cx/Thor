@@ -182,10 +182,8 @@ comment_group_text :: proc(pr: ^Printer, cg: Comment_Group, out: ^[dynamic]Doc) 
     }
 }
 
-// Appends every pending comment group that starts on `line` (the line the
-// just-printed node ended on) and before `next_start` as a trailing comment: one
-// space then the comment text, no line break of its own. Returns the line the printer
-// should now treat as "last printed" (the trailing comment's own last line).
+// Appends pending trailing comment groups on `line` before `next_start`.
+// Returns the last printed line.
 @(private)
 flush_trailing :: proc(pr: ^Printer, out: ^[dynamic]Doc, line: int, next_start := max(int)) -> int {
     last_line := line
@@ -205,9 +203,8 @@ flush_trailing :: proc(pr: ^Printer, out: ^[dynamic]Doc, line: int, next_start :
     return last_line
 }
 
-// Flushes any trailing comment on prev's last line, then every own-line comment before next's line
-// (every comment left when has_next is false), keeping blank-line gaps. Unlike separator it adds no
-// gap up to `next`, for a caller that prints its own newline (a closing brace).
+// Flushes trailing comments on `prev_line` and own-line comments before `next_line`
+// (or all remaining comments when `has_next` is false), without adding the gap to `next`.
 @(private)
 flush_before :: proc(pr: ^Printer, out: ^[dynamic]Doc, prev_line: int, has_prev: bool, next_line: int, has_next: bool, next_start := max(int)) -> (
     last_line: int,
@@ -236,8 +233,7 @@ flush_before :: proc(pr: ^Printer, out: ^[dynamic]Doc, prev_line: int, has_prev:
     return
 }
 
-// flush_before, plus the gap up to `next` itself. Appends everything to
-// `out`; the caller still owns emitting `next`'s own content afterward.
+// Flushes comments between `prev_line` and `next_line` and emits the gap before `next`.
 @(private)
 separator :: proc(pr: ^Printer, out: ^[dynamic]Doc, prev_line: int, has_prev: bool, next_line: int, has_next: bool, next_start := max(int)) {
     last_line, had_content := flush_before(pr, out, prev_line, has_prev, next_line, has_next, next_start)
@@ -248,8 +244,7 @@ separator :: proc(pr: ^Printer, out: ^[dynamic]Doc, prev_line: int, has_prev: bo
     }
 }
 
-// Flushes every comment left in pr.comments (called once, after the last
-// top-level declaration) so trailing free-floating comments are never lost.
+// Flushes all remaining comments after the last top-level declaration.
 @(private)
 flush_remaining :: proc(pr: ^Printer, out: ^[dynamic]Doc, prev_line: int, has_prev: bool) {
     separator(pr, out, prev_line, has_prev, 0, false)

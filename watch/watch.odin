@@ -45,10 +45,7 @@ Watcher :: struct {
     root:        string, // owned, absolute directory watched recursively
     allocator:   runtime.Allocator,
     subscribers: [dynamic]Subscriber,
-    // Worker -> main hand-off. The worker pushes onto `incoming`; each poll moves
-    // it into `pending`, which only the main thread touches. Change paths are
-    // allocator-owned and freed after they are dispatched.
-    incoming:    lockfree.Stack(Change_Node),
+    incoming:    lockfree.Stack(Change_Node), // worker -> main hand-off; paths owned by allocator
     pending:     [dynamic]Change,
     head:        int,      // first undispatched entry of `pending`; entries before it are freed
     platform:    Platform, // what the platform's worker needs

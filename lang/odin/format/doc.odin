@@ -47,9 +47,7 @@ Doc_Hard_Line :: struct {
     blanks: int,
 }
 
-// Rendered flat when its flat width fits in the remaining line, else broken.
-// Any Hard_Line below it forces it broken, nested groups included — measure_flat
-// recurses into a child group, so a forced break propagates to every ancestor.
+// Rendered flat when it fits on the line, else broken. Any nested Hard_Line forces a break.
 Doc_Group :: struct {
     children: []Doc,
 }
@@ -58,13 +56,8 @@ Doc_Indent :: struct {
     children: []Doc,
 }
 
-// One cell of an alignment run: all Doc_Align nodes sharing `id` are padded
-// (in a pre-render measurement pass) to the widest cell's flat width.
-//
-// Two rules the emitter must keep. Every cell sharing an id must start at the
-// same column, since the pad is relative to where the cell started. And a cell
-// must never sit in a group that can render flat: measure_flat reports a cell's
-// unpadded width, so such a group under-measures itself.
+// Alignment cell padded to the widest flat width of its `id`.
+// All cells of an `id` must start at the same column and never sit inside a flat-able group.
 Doc_Align :: struct {
     id:       int,
     children: []Doc,
@@ -74,8 +67,7 @@ Doc_Concat :: struct {
     children: []Doc,
 }
 
-// `flat` inside a flat group, `broken` inside a broken one — the trailing comma
-// Odin's convention wants on a wrapped list and must not have on a hugged one.
+// Emits `flat` in a flat group and `broken` in a broken group.
 Doc_If_Break :: struct {
     flat:   []Doc,
     broken: []Doc,

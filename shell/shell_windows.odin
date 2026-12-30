@@ -162,8 +162,7 @@ run_command_line :: proc(full: string, cwd: string, timeout: time.Duration, canc
                 break
             }
             if avail == 0 {
-                // The pipe is empty, so the wait is the sleep between polls and ends early when the process exits.
-                // poll_wait is never negative, which as a DWORD would be INFINITE.
+                // Wait up to poll_wait (non-negative, so never INFINITE) for exit or next poll.
                 wait_ms := win32.DWORD(time.duration_milliseconds(poll_wait(start, timeout)))
                 if win32.WaitForSingleObject(pi.hProcess, wait_ms) != win32.WAIT_OBJECT_0 {
                     continue

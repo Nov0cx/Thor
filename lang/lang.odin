@@ -345,15 +345,13 @@ Inlay_Hint :: struct {
     pad_right: bool,
 }
 
-// One step of a server's unsolicited work-progress report ($/progress). `done`
-// marks the "end" phase, which carries no message — the editor clears its
-// indicator on it rather than showing a blank one.
 // A message a server asks the editor to show the user.
 Server_Message :: struct {
     text:  string, // owned
     error: bool,
 }
 
+// One step of a server's work-progress report ($/progress). `done` ends it.
 Progress_Info :: struct {
     message: string, // owned; "" once done
     done:    bool,
@@ -599,11 +597,8 @@ File_Change :: struct {
     kind: File_Change_Kind,
 }
 
-// A language backend. Both the in-client engine and the subprocess LSP client
-// implement this. `resolve` runs on a worker thread and may block
-// (parse, disk scan, pipe read); it fills `res` using context.allocator for any
-// owned output. `handles` gates routing by file extension. The last three are
-// optional — nil is what an in-client engine leaves them.
+// A language backend (in-client analyzer or subprocess LSP). `resolve` runs on a worker thread
+// and allocates owned output with context.allocator. The last three procs are optional.
 Backend :: struct {
     data:            rawptr,
     name:            string,
@@ -1193,8 +1188,7 @@ manager_cancel :: proc(m: ^Manager, id: u64) -> bool {
     return true
 }
 
-// Cancels every in-flight and debounced request of `kind`: the "latest wins" primitive for the kinds
-// the editor re-triggers as the user types. Returns how many were cancelled.
+// Cancels every in-flight and debounced request of `kind`. Returns how many were cancelled.
 manager_cancel_kind :: proc(m: ^Manager, kind: Request_Kind) -> int {
     n := 0
     if pending_clear(m, kind) {

@@ -3,13 +3,9 @@ package watch
 import "base:intrinsics"
 import "core:time"
 
-// The polling watcher body, for a platform with no event interface that covers a
-// whole tree: snapshot the tree on an interval and report the difference. Kept
-// platform-free, so the part that can go wrong is testable anywhere.
+// Polling fallback watcher: snapshots the tree on an interval and emits diffs.
 
-// How long between two snapshots, and how long the worker sleeps at a time. The
-// interval keeps a large tree from costing a whole core; the slice keeps
-// shutdown short.
+// Interval between snapshots and sleep slice for shutdown checks.
 @(private)
 SCAN_INTERVAL :: 1 * time.Second
 

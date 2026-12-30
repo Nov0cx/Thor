@@ -236,17 +236,14 @@ clone_table_shallow :: proc(L: ^lua.State) {
     lua.remove(L, src)
 }
 
-// Builds the plugin's `_ENV`: a copy of the trimmed globals, its own `thor`
-// table, `print` routed to the console, and a folder-local `require`. Leaves
-// the table on the stack.
+// Builds and pushes a plugin's `_ENV`: trimmed globals, `thor`, `print`, and local `require`.
 @(private)
 push_sandbox_env :: proc(m: ^Manager, index: int) {
     L := m.state
     lua.createtable(L, 0, 32)
     env := lua.gettop(L)
 
-    // Copy the surviving globals. A table is cloned one level deep, so a plugin cannot mutate
-    // another plugin's or the host's copy; functions and numbers stay shared.
+    // Shallow-clone global tables so plugins cannot mutate shared tables.
     lua.rawgeti(L, lua.REGISTRYINDEX, lua.RIDX_GLOBALS)
     globals := lua.gettop(L)
     lua.pushnil(L)

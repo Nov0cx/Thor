@@ -81,8 +81,7 @@ piecetable_split_at :: proc(pt: ^Piece_Table, pos: int) -> int {
         return 0
     }
     if pos >= pt.length {
-        // pos may be a caller's out-of-range value rather than the true end,
-        // so the resulting index has no offset worth resuming from.
+        // `pos` may be clamped, so clear the hint.
         piecetable_set_hint(pt, -1, 0)
         return len(pt.pieces)
     }
@@ -182,11 +181,9 @@ piecetable_insert :: proc(pt: ^Piece_Table, pos: int, text: string) -> Error {
     // Split before the length grows, or an append misses the end-of-buffer fast path.
     index := piecetable_split_at(pt, pos)
     pt.length += len(text)
-    // The split's own hint is the true offset it landed on (pos itself may be
-    // an out-of-range value split_at only clamped), so extend from that.
+    // Extend from the split's true offset (not the unclamped `pos`).
     at_split := pt.hint_index == index
-    // Sequential typing lands at the end of the piece written by the previous
-    // insert; extend it rather than adding another.
+    // Extend the previous add piece on sequential inserts.
     if index > 0 {
         prev := &pt.pieces[index - 1]
         if prev.source == .Add && prev.start + prev.length == add_start {
@@ -218,9 +215,7 @@ piecetable_delete :: proc(pt: ^Piece_Table, pos: int, delete_length: int) -> Err
     }
 
     start_index    := piecetable_split_at(pt, pos)
-    // The split's own hint is the true offset it landed on (pos itself may be
-    // an out-of-range value split_at only clamped); the second split below
-    // overwrites the hint, so capture it now.
+    // Capture the first split's true offset before the second split overwrites the hint.
     start_at_split := pt.hint_index == start_index
     start_offset   := pt.hint_offset
     end_index      := piecetable_split_at(pt, pos + delete_length)
@@ -241,8 +236,7 @@ piecetable_delete :: proc(pt: ^Piece_Table, pos: int, delete_length: int) -> Err
         // No merge: pieces[start_index] still starts exactly at start_offset.
         piecetable_set_hint(pt, start_index, start_offset)
     } else {
-        // The merge folded the boundary into one piece, or the start itself
-        // was clamped; the next split must rescan from the top.
+        // Merged or clamped start: clear the hint.
         piecetable_set_hint(pt, -1, 0)
     }
     return .None
@@ -294,9 +288,8 @@ piecetable_piece_bytes :: proc(pt: ^Piece_Table, piece: Piece) -> string {
     return ""
 }
 
-// The full contents as one string, borrowed from the table. Valid until the
-// first read that follows an edit — that read patches the snapshot in place.
-// Callers that keep the text across an edit need piecetable_to_string.
+// Borrowed view of the full contents. Valid until the next read after an edit;
+// use piecetable_to_string to keep a copy across edits.
 piecetable_view :: proc(pt: ^Piece_Table) -> string {
     if pt.stale {
         piecetable_rebuild(pt)

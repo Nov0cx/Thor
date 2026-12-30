@@ -30,8 +30,7 @@ BOM :: "\xef\xbb\xbf"
 // and returns its canonical layout under `opts`. ok is false when the source
 // has a syntax error; out is then empty and must not be used.
 format :: proc(source: string, opts: Options, allocator := context.allocator) -> (out: string, ok: bool) {
-    // The tree, the indexes and the Doc tree are scratch: one arena holds them
-    // and drops them together, so only the rendered string reaches the caller.
+    // One scratch arena holds the tree, indexes, and Doc nodes.
     arena: virtual.Arena
     if virtual.arena_init_growing(&arena) != nil {
         return "", false

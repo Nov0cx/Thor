@@ -17,11 +17,7 @@ import stbtt "vendor:stb/truetype"
 import "../platform"
 import "../prof"
 
-// Fonts are rasterized per size: drawing a bitmap atlas at any size other
-// than the one it was baked for gets scaled and turns blurry.
-
-// Rasterizing a glyph atlas is pure CPU work (stb_truetype), done on worker
-// threads; only the texture upload needs GL, on the main thread.
+// Async CPU glyph rasterization job; texture upload runs on the main thread.
 @(private = "file")
 Font_Load_Job :: struct {
     family:  ^Font_Family,
@@ -60,9 +56,8 @@ Glyph_Bitmap :: struct {
     height: i32,
 }
 
-// Row-packs rasterized glyphs into a new grayscale atlas, sized from their total area and grown
-// taller when it runs out of rows. A glyph wider than the atlas gets a zero rect. The atlas is
-// allocated with `allocator`, the rects with context.allocator. nil when an allocation fails.
+// Row-packs rasterized glyphs into a grayscale atlas (`allocator`) and rects (context.allocator).
+// Glyphs wider than the atlas get a zero rect. Returns nil on allocation failure.
 @(private)
 pack_glyph_atlas :: proc(bitmaps: []Glyph_Bitmap, size: i32, family_name: string, allocator := context.allocator) -> (
     atlas: []u8,
@@ -102,8 +97,7 @@ pack_glyph_atlas :: proc(bitmaps: []Glyph_Bitmap, size: i32, family_name: string
 
     offset_x: i32 = PADDING
     offset_y: i32 = PADDING
-    // Tallest glyph placed in the current row: a row advances by that, not by
-    // the nominal size, or a glyph taller than the row overlaps the next one.
+    // Advance rows by the tallest glyph in the row, not the nominal size.
     row_h := size
     for b, k in bitmaps {
         gw, gh := b.width, b.height

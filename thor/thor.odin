@@ -793,8 +793,7 @@ init :: proc() -> ^Thor {
     if !platform.window_set_icon("assets/branding/thor.png") {
         log.warn("Could not load the window icon")
     }
-    // The mark the titlebar and the welcome page draw. A texture needs the GL
-    // context the window just made.
+    // Titlebar and welcome logo texture; requires the GL context from window_open.
     if logo, ok := platform.texture_load("assets/branding/hammer.png"); ok {
         thor.top_logo_texture = logo
         // Drawn far below its size: mipmaps keep the downscale smooth.
@@ -1043,15 +1042,10 @@ run :: proc(thor: ^Thor) {
         lang.manager_dispatch(&thor.lang_manager, thor, thor_on_lang_result)
         thor_poll_lang_busy(thor)
         thor_poll_lsp_health(thor)
-        // Asked here, not during init: the prompt takes focus, and init still
-        // opens files and restores the session after the plugins load. The
-        // rebuild an answer asks for is done here too, not in the dialog
-        // callback, which dispatches from widgets the rebuild destroys.
+        // Run plugin reloads and permission/update prompts before building the UI tree.
         thor_poll_plugin_reload(thor)
         thor_prompt_plugin_permissions(thor)
         thor_prompt_lsp_trust(thor)
-        // Here for the same reason: the update prompt takes focus, and the swap
-        // it can start replaces the files the frame below would draw from.
         thor_poll_update(thor)
         if font.pump_async() > 0 {
             thor.redraw = true

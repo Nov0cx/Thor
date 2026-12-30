@@ -713,9 +713,7 @@ thor_open_file_tab :: proc(thor: ^Thor, path: string, activate: bool) -> ^Open_F
         return open
     }
 
-    // A folder has no buffer. Callers that take a path from a language server,
-    // a console line or a session file reach here unguarded, and the load
-    // worker would leave a blank tab behind.
+    // Directories cannot be opened as editor buffers.
     if os.is_dir(canonical) {
         log.warnf("Refusing to open directory %q", canonical)
         thor_flash_status(thor, "Only files can be opened in the editor", is_error = true)
@@ -728,8 +726,7 @@ thor_open_file_tab :: proc(thor: ^Thor, path: string, activate: bool) -> ^Open_F
     textedit.init(&file.state)
     append(&thor.open_files, file)
 
-    // A model uploads to the GPU on the main thread (platform has no CPU-side model load);
-    // an image and everything else go through the async load worker.
+    // Models load synchronously on the main thread; images and text load async.
     if thor_is_image_path(file.name) {
         file.is_image = true
         thor_start_load(thor, file, image = true, reload = false, force = false)
@@ -1037,8 +1034,7 @@ thor_is_image_path :: proc(name: string) -> bool {
     return false
 }
 
-// Recognized 3D model extensions, matched case-insensitively on the name.
-// These are what platform.model_load reads; an FBX stays a binary file. A .mtl beside an .obj is text.
+// Recognized 3D model extensions supported by platform.model_load.
 @(private = "file")
 thor_is_model_path :: proc(name: string) -> bool {
     dot := strings.last_index_byte(name, '.')
@@ -1056,9 +1052,7 @@ thor_is_model_path :: proc(name: string) -> bool {
 // Largest model file loaded on the main thread.
 MODEL_MAX_BYTES :: 64 * 1024 * 1024
 
-// Uploads a model file to GPU meshes on the main thread. Materials and textures resolve
-// relative to the path, so it must be absolute (the working directory is the executable's).
-// On failure the tab shows the load-failed placeholder, matching a bad image.
+// Uploads a model file to GPU meshes on the main thread. `file.path` must be absolute.
 @(private = "file")
 thor_load_model :: proc(file: ^Open_File) {
     // The upload blocks the frame, so a model past MODEL_MAX_BYTES opens as bytes.

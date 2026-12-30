@@ -1,5 +1,4 @@
-// Minimal line-based diff between a source and its formatted result: ascending, non-overlapping
-// byte spans, the shape textedit.replace_ranges wants, so a cursor outside a changed region stays.
+// Minimal line-based diff as ascending, non-overlapping byte spans for textedit.replace_ranges.
 package lang
 
 // Lines beyond this on either side of an unmatched middle collapse the middle into one span

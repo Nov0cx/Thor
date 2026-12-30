@@ -122,8 +122,7 @@ request_answer :: proc(s: ^Server, req: ^lang.Request, res: ^lang.Result) {
         }
     }
 
-    // A cached resultId turns this into a delta request — cheaper for the
-    // server to answer and for us to decode, on every keystroke's re-fetch.
+    // Use a delta request when a previous resultId is cached.
     if req.kind == .Semantic_Tokens && s.caps.token_delta && !ask.semantic_range {
         if id := server_semantic_result_id(s, req.path, context.temp_allocator); id != "" {
             ask.semantic_previous_result_id = id

@@ -9,7 +9,7 @@ import "core:strings"
 Span :: struct {
     start:   int,
     end:     int,
-    capture: string,
+    capture: string, // borrowed
 }
 
 // A foldable region, in 0-based logical line numbers. `start_line` stays visible;
