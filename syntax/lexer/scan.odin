@@ -256,6 +256,7 @@ scan_embedded :: proc(sc: ^Scan) {
 }
 
 // The offset of the close that ends a format spec; an inner opener of the same kind nests: `{x:{w}}`.
+// A double-quoted run is text: shell `${x#"{"}`.
 @(private)
 format_end :: proc(s: string, rule: ^Interp_Rule) -> int {
     if rule.close == "" {
@@ -267,6 +268,10 @@ format_end :: proc(s: string, rule: ^Interp_Rule) -> int {
         switch {
         case s[i] == '\\':
             i += 1
+        case s[i] == '"':
+            if n := strings.index_byte(s[i + 1:], '"'); n >= 0 {
+                i += n + 1
+            }
         case strings.has_prefix(s[i:], rule.close):
             if depth == 0 {
                 return i
@@ -685,7 +690,7 @@ scan_span :: proc(sc: ^Scan, k: int) {
 scan_open :: proc(sc: ^Scan, o: Opener) -> bool {
     src := sc.lx.src
     if o.span < 0 {
-        if o.word && sc.pos > sc.ls && strings.index_byte(" \t;&|()", src[sc.pos - 1]) < 0 {
+        if o.word && sc.pos > sc.ls && !comment_word_start(sc, len(o.text)) {
             return false
         }
         emit(sc, sc.pos, sc.seg_end, o.scope)
@@ -747,7 +752,8 @@ scan_open :: proc(sc: ^Scan, o: Opener) -> bool {
             return false
         }
         tag := src[tag_start:j]
-        if quote != 0 {
+        // A backslash quotes the tag with no closer: shell `<<\END`.
+        if quote != 0 && quote != '\\' {
             if j >= sc.seg_end || src[j] != quote {
                 return false
             }
@@ -1070,6 +1076,18 @@ gap_string :: proc(sc: ^Scan, st: ^State, b: u8) -> bool {
         return false
     }
     return false
+}
+
+// True when a comment opener of `size` bytes at the position starts a word. After `)` a blank
+// must follow it, since shell `$(x)#y` and zsh `(x)##` are one word.
+@(private)
+comment_word_start :: proc(sc: ^Scan, size: int) -> bool {
+    src := sc.lx.src
+    if src[sc.pos - 1] == ')' {
+        next := sc.pos + size
+        return next >= sc.seg_end || src[next] == ' ' || src[next] == '\t'
+    }
+    return strings.index_byte(" \t;&|(", src[sc.pos - 1]) >= 0
 }
 
 // True when the word at [start, end) is a member or a key, not a bracket: after `.` (`range.end`), or

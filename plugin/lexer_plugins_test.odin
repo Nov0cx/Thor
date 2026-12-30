@@ -1087,6 +1087,42 @@ test_ported_lexer_plugins_highlight :: proc(t: ^testing.T) {
             {0, 9},
         },
         {
+            ".zsh",
+            "f() {\n" +
+                "  if (( #name == 1 )) && [[ $a == (#b)(*[[:space:]]##)* ]] {\n" +
+                "    echo a # note\n" +
+                "  }\n" +
+                "  if { ! g; } {\n" +
+                "    b=$h[$c[$d]]\n" +
+                "  }\n" +
+                "  (( x = 8 | #key ))\n" +
+                "  if [[ $a =~ '^[[:space:]]{0,3}-' ]]; then c; fi\n" +
+                "  echo last\n" +
+                "}\n",
+            {{"if ((", "keywords"}, {"#name", ""}, {"#b)", ""}, {"##)", ""}, {"# note", "comments"}, {"#key", ""}, {"echo last", "keywords"}},
+            {0, 10},
+        },
+        {
+            ".sh",
+            "f() {\n" +
+                "  case \"$a\" in\n" +
+                "    \\(\\)) b ;;\n" +
+                "    {) c ;&\n" +
+                "    \\'*) d ;;\n" +
+                "  esac\n" +
+                "  x=${y//\\}/\\\\\\}} z=${y#\"}\"}\n" +
+                "  w=$(g)#h l=\"${o#\"={\"}\"\n" +
+                "  (g)# tail\n" +
+                "  cat <<\\END\n" +
+                "  { $v (\n" +
+                "END\n" +
+                "}\n",
+            {{"esac", "keywords"}, {"${y//", "variables"}, {"#h", ""}, {"# tail", "comments"}, {"\\END", "tags"}, {"$v", "strings"}, {"END\n}", "tags"}},
+            {0, 12},
+        },
+        {".pas", "type\n  T = (&Record, &Class);\nprocedure P;\nbegin\n  x\nend;\n", {{"&Record", ""}, {"procedure", "keywords"}}, {3, 5}},
+        {".js", "function f(e) {\n  return/^[^)(]*$/u.test(e)\n}\n", {{"return", "keywords"}, {"/^[", "strings"}, {"test", "functions"}}, {0, 2}},
+        {
             ".sm",
             "f :: (a: *T, b: [N] Vec(T)) -> [] *Item, bool {\n" + "    x: Map(K, V);\n" + "    y := cast(T) .Type;\n" + "}\n",
             {{"T,", "types"}, {"N]", ""}, {"Vec", "types"}, {"Item", "types"}, {"bool", "types"}, {"Map", "types"}, {"K,", "types"}, {"Type;", ""}},

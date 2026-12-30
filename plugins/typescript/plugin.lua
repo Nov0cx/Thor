@@ -60,7 +60,8 @@ thor.register_language {
         },
         patterns  = {
             { match = BEFORE .. "(" .. REGEX .. ")", captures = { "string" }, relex = true },
-            { match = [=[(return|typeof|case|in|of|yield|await|delete|void)\s+(]=] .. REGEX .. ")", captures = { "keyword", "string" }, relex = true },
+            { match = [=[(return|typeof|case|delete|void)\s*(]=] .. REGEX .. ")", captures = { "keyword", "string" }, relex = true },
+            { match = [=[(in|of|yield|await)\s+(]=] .. REGEX .. ")", captures = { "keyword", "string" }, relex = true },
             -- A keyword in the place of a name: a key inside a line, a member access, an assignment, a call.
             { match = "[{,(]\\s*(" .. KEYS .. [=[)\??\s*:]=], captures = { "" }, relex = true, force = true, lookahead = true },
             { match = "\\b(" .. NAMES .. [=[)(?:\s*[;,)\]}]|\??\.|\s*=[^>])]=], captures = { "" }, relex = true, force = true, lookahead = true },

@@ -54,6 +54,8 @@ thor.register_language {
             destructor = "function", program = "namespace", unit = "namespace",
         },
         patterns         = {
+            -- `&Record` is a name, not a keyword.
+            { match = [=[(&[A-Za-z_]\w*)]=], captures = { "" }, force = true },
             { match = [=[=\s*]=] .. KIND .. [=[\s*(?:\(\s*([A-Za-z_][\w.]*)[^)]*\))?\s*;]=], captures = { "keyword", "type" }, relex = true },
             { match = [=[=\s*]=] .. KIND .. [=[\s+]=] .. ci("of") .. [=[\b]=], captures = { "keyword" }, relex = true },
             { match = [=[=\s*]=] .. KIND .. [=[\b]=], captures = { "keyword" }, relex = true, open = true },
