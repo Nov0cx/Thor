@@ -1300,8 +1300,8 @@ thor_undo_last_edits :: proc(thor: ^Thor) -> bool {
         thor_clear_edit_redo(thor)
         thor.edit_redo = record
         thor_stamp_open_files(thor)
+        thor_flash_status(thor, fmt.tprintf("Undid the edits in %d files", files))
     }
-    thor_flash_status(thor, fmt.tprintf("Undid the edits in %d files", files))
     return true
 }
 
@@ -1356,24 +1356,100 @@ thor_redo_last_edits :: proc(thor: ^Thor) -> bool {
         thor_clear_edit_undo(thor)
         thor.edit_undo = record
         thor_stamp_open_files(thor)
+        thor_flash_status(thor, fmt.tprintf("Redid the edits in %d files", files))
     }
-    thor_flash_status(thor, fmt.tprintf("Redid the edits in %d files", files))
     return true
+}
+
+// What the steps of a record checked so far leave at a path.
+@(private = "file")
+Sim_Kind :: enum {
+    Absent,
+    Content, // the file holds `text`
+    Buffer,  // the open buffer moved with the set
+    Moved,   // what stood at `text` stands here
+}
+
+@(private = "file")
+Sim_Step :: struct {
+    kind: Sim_Kind,
+    path: string,
+    text: string,
+}
+
+// One path after the simulated steps.
+@(private = "file")
+Sim_File :: struct {
+    absent: bool,
+    known:  bool, // the set wrote `text` there
+    text:   string,
+    disk:   string, // where the bytes are now, when neither absent nor known
+    buffer: bool,   // the set already moved the open buffer
+}
+
+// What `path` is after `steps`, newest first. A path no step names is on disk as it is.
+@(private = "file")
+thor_sim_file :: proc(steps: []Sim_Step, path: string) -> Sim_File {
+    path   := path
+    buffer := false
+    #reverse for step in steps {
+        switch step.kind {
+        case .Content:
+            if thor_same_path(path, step.path) {
+                return {known = true, text = step.text, buffer = buffer}
+            }
+        case .Buffer:
+            buffer ||= thor_same_path(path, step.path)
+        case .Absent:
+            if thor_path_within(path, step.path) {
+                return {absent = true}
+            }
+        case .Moved:
+            if thor_path_within(path, step.path) {
+                tail := thor_canon_path(path)[len(thor_canon_path(step.path)):]
+                path = strings.concatenate({step.text, tail}, context.temp_allocator)
+            }
+        }
+    }
+    return {absent = !os.exists(path), disk = path, buffer = buffer}
+}
+
+@(private = "file")
+thor_sim_holds :: proc(file: Sim_File, content: string) -> bool {
+    if file.absent {
+        return false
+    }
+    return file.known ? file.text == content : thor_file_holds(file.disk, content)
 }
 
 // True when every file in `record` still holds what the move expects, so the
 // whole set can be applied. Checked before any of it is touched: a half-reversed
 // rename is worse than one that was left alone. `forward` picks the side each
 // closed file must currently hold — `after` to undo from, `before` to redo from.
+// The entries are walked in the order the move runs them, each against what the
+// ones before it leave, since one set can create, edit and rename the same file.
 @(private = "file")
 thor_edits_still_apply :: proc(thor: ^Thor, record: []Edit_Undo_File, forward: bool) -> bool {
     if len(record) == 0 {
         return false
     }
-    for entry in record {
-        file := thor_open_file_at(thor, entry.path)
+    steps := make([dynamic]Sim_Step, context.temp_allocator)
+    for i in 0 ..< len(record) {
+        entry := record[forward ? len(record) - 1 - i : i]
+        if entry.kind == .Renamed {
+            from := forward ? entry.new_path : entry.path
+            to   := forward ? entry.path : entry.new_path
+            if thor_sim_file(steps[:], from).absent || !thor_sim_file(steps[:], to).absent {
+                return false
+            }
+            append(&steps, Sim_Step{.Moved, to, from}, Sim_Step{.Absent, from, ""})
+            continue
+        }
+
+        now  := thor_sim_file(steps[:], entry.path)
+        file := now.disk != "" ? thor_open_file_at(thor, now.disk) : nil
         // Undo and redo rewrite or delete the file; unsaved work in its buffer would go.
-        if (entry.kind == .Created || entry.kind == .Deleted) && file != nil && thor_file_dirty(file) {
+        if (entry.kind == .Created || entry.kind == .Deleted) && file != nil && !now.buffer && thor_file_dirty(file) {
             return false
         }
         switch entry.kind {
@@ -1381,50 +1457,49 @@ thor_edits_still_apply :: proc(thor: ^Thor, record: []Edit_Undo_File, forward: b
             // Forward the file holds what the create wrote; backward it holds
             // what it had before, or is not there at all.
             if !forward && !entry.existed {
-                if os.exists(entry.path) {
+                if !now.absent {
                     return false
                 }
-                continue
-            }
-            if !thor_file_holds(entry.path, forward ? entry.after : entry.before) {
+            } else if !thor_sim_holds(now, forward ? entry.after : entry.before) {
                 return false
             }
-            continue
-        case .Renamed:
-            from := forward ? entry.new_path : entry.path
-            to   := forward ? entry.path : entry.new_path
-            if !os.exists(from) || os.exists(to) {
-                return false
+            if forward && !entry.existed {
+                append(&steps, Sim_Step{.Absent, entry.path, ""})
+            } else {
+                append(&steps, Sim_Step{.Content, entry.path, forward ? entry.before : entry.after})
             }
-            continue
         case .Deleted:
             if forward {
-                if os.exists(entry.path) {
+                if !now.absent {
                     return false
                 }
+                append(&steps, Sim_Step{.Content, entry.path, entry.before})
+            } else {
+                if !thor_sim_holds(now, entry.before) {
+                    return false
+                }
+                append(&steps, Sim_Step{.Absent, entry.path, ""})
+            }
+        case .Text:
+            if entry.open {
+                // The revision proves the buffer entry is still on top: textedit
+                // bumps it on every edit, undo and redo alike.
+                if file == nil || (!now.buffer && file.state.revision != entry.revision) {
+                    return false
+                }
+                append(&steps, Sim_Step{.Buffer, entry.path, ""})
                 continue
             }
-            if !thor_file_holds(entry.path, entry.before) {
+            if !thor_sim_holds(now, forward ? entry.after : entry.before) {
                 return false
             }
-            continue
-        case .Text:
-        }
-        if entry.open {
-            // The revision proves the buffer entry is still on top: textedit
-            // bumps it on every edit, undo and redo alike.
-            if file == nil || file.state.revision != entry.revision {
+            // Opened since it was rewritten: the reload that the write triggers must
+            // not be able to drop unsaved work.
+            if file != nil && (!file.loaded || file.state.revision != file.saved_revision) {
                 return false
             }
-            continue
-        }
-        if !thor_file_holds(entry.path, forward ? entry.after : entry.before) {
-            return false
-        }
-        // Opened since it was rewritten: the reload that the write triggers must
-        // not be able to drop unsaved work.
-        if file != nil && (!file.loaded || file.state.revision != file.saved_revision) {
-            return false
+            append(&steps, Sim_Step{.Content, entry.path, forward ? entry.before : entry.after})
+        case .Renamed: // handled above
         }
     }
     return true

@@ -797,3 +797,128 @@ test_md_image_path_safe :: proc(t: ^testing.T) {
     testing.expect(t, !thor_md_image_path_safe("/dev/zero"), "device")
     testing.expect(t, thor_md_image_path_safe("docs/a.png"), "plain relative path")
 }
+
+// A set that creates, edits and renames the same file is checked against what its
+// own steps leave, so it undoes and redoes whole; a file changed since is refused.
+@(test)
+test_undo_and_redo_create_edit_rename_of_one_file :: proc(t: ^testing.T) {
+    MADE  :: "thor_chain_made.tmp"
+    MOVED :: "thor_chain_moved.tmp"
+    OLD   :: "thor_chain_old.tmp"
+    NEW   :: "thor_chain_new.tmp"
+
+    testing.expect(t, os.write_entire_file(OLD, "one two") == nil, "could not create test file")
+    defer thor_remove_settled(MADE)
+    defer thor_remove_settled(MOVED)
+    defer thor_remove_settled(OLD)
+    defer thor_remove_settled(NEW)
+
+    thor := new(Thor)
+    defer free(thor)
+    thor.open_files = make([dynamic]^Open_File)
+    defer delete(thor.open_files)
+    defer thor_clear_edit_undo(thor)
+    defer thor_clear_edit_redo(thor)
+    defer delete(thor.status_message)
+
+    ops              := []lang.Resource_Op{
+        {seq = 0, kind = .Create, path = MADE},
+        {seq = 2, kind = .Rename, path = MADE, new_path = MOVED},
+        {seq = 4, kind = .Rename, path = OLD, new_path = NEW},
+    }
+    edits            := []lang.Text_Edit{{seq = 1, path = MADE, new_text = "made"}, {seq = 3, path = OLD, end = 3, old_text = "one", new_text = "1"}}
+    _, _, ok, reason := thor_apply_edits(thor, edits, "", 0, ops)
+    testing.expectf(t, ok, "apply refused the set: %s", reason)
+    thor_expect_file(t, MOVED, "made")
+    thor_expect_file(t, NEW, "1 two")
+
+    testing.expect(t, thor_undo_last_edits(thor), "undo refused the set it had just applied")
+    testing.expect(t, !os.exists(MADE) && !os.exists(MOVED), "undo left the created file behind")
+    testing.expect(t, !os.exists(NEW), "undo left the renamed file behind")
+    thor_expect_file(t, OLD, "one two")
+
+    testing.expect(t, thor_redo_last_edits(thor), "redo refused the set it had just reversed")
+    thor_expect_file(t, MOVED, "made")
+    thor_expect_file(t, NEW, "1 two")
+
+    testing.expect(t, os.write_entire_file(NEW, "changed") == nil, "could not change test file")
+    testing.expect(t, !thor_undo_last_edits(thor), "undo clobbered a renamed file that changed since")
+    thor_expect_file(t, NEW, "changed")
+    thor_expect_file(t, MOVED, "made")
+}
+
+// An open buffer that the set edits and then renames undoes and redoes, and
+// an edit after the set refuses the undo.
+@(test)
+test_undo_and_redo_edit_and_rename_of_an_open_file :: proc(t: ^testing.T) {
+    OLD :: "thor_chain_open_old.tmp"
+    NEW :: "thor_chain_open_new.tmp"
+    testing.expect(t, os.write_entire_file(OLD, "one two") == nil, "could not create test file")
+    defer thor_remove_settled(OLD)
+    defer thor_remove_settled(NEW)
+
+    thor := new(Thor)
+    defer free(thor)
+    thor.open_files = make([dynamic]^Open_File)
+    defer delete(thor.open_files)
+    defer thor_clear_edit_undo(thor)
+    defer thor_clear_edit_redo(thor)
+    defer delete(thor.status_message)
+
+    file := new(Open_File)
+    file.path = strings.clone(OLD)
+    file.name = OLD
+    file.loaded = true
+    textedit.init(&file.state)
+    textedit.set_text(&file.state, "one two")
+    file.saved_revision = file.state.revision
+    defer {
+        textedit.destroy(&file.state)
+        delete(file.path)
+        delete(file.tab_label)
+        free(file)
+    }
+    append(&thor.open_files, file)
+
+    ops              := []lang.Resource_Op{{seq = 2, kind = .Rename, path = OLD, new_path = NEW}}
+    edits            := []lang.Text_Edit{{seq = 1, path = OLD, end = 3, old_text = "one", new_text = "1"}}
+    _, _, ok, reason := thor_apply_edits(thor, edits, "", 0, ops)
+    testing.expectf(t, ok, "apply refused the set: %s", reason)
+    testing.expect_value(t, textedit.text(&file.state), "1 two")
+
+    testing.expect(t, thor_undo_last_edits(thor), "undo refused the set it had just applied")
+    testing.expect_value(t, textedit.text(&file.state), "one two")
+    testing.expect(t, thor_same_path(file.path, OLD), "the tab did not follow the undo")
+
+    testing.expect(t, thor_redo_last_edits(thor), "redo refused the set it had just reversed")
+    testing.expect_value(t, textedit.text(&file.state), "1 two")
+    testing.expect(t, thor_same_path(file.path, NEW), "the tab did not follow the redo")
+
+    textedit.insert_text(&file.state, "x")
+    testing.expect(t, !thor_undo_last_edits(thor), "the set undid over a buffer that moved on")
+}
+
+@(private = "file")
+thor_expect_file :: proc(t: ^testing.T, path, want: string, loc := #caller_location) {
+    data, err := os.read_entire_file(path, context.temp_allocator)
+    testing.expectf(t, err == nil, "%s is missing", path, loc = loc)
+    testing.expect_value(t, string(data), want, loc = loc)
+}
+
+// An undo that a write stops keeps its error on the status bar and leaves no redo.
+@(test)
+test_incomplete_undo_keeps_its_message :: proc(t: ^testing.T) {
+    thor := new(Thor)
+    defer free(thor)
+    thor.open_files = make([dynamic]^Open_File)
+    defer delete(thor.open_files)
+    defer thor_clear_edit_undo(thor)
+    defer thor_clear_edit_redo(thor)
+    defer delete(thor.status_message)
+
+    // The parent folder of the deleted file is gone, so it cannot be written back.
+    append(&thor.edit_undo, Edit_Undo_File{kind = .Deleted, path = strings.clone("thor_undo_no_such_dir/a.tmp"), before = strings.clone("x")})
+    testing.expect(t, thor_undo_last_edits(thor), "undo refused the set")
+    testing.expect(t, strings.has_prefix(thor.status_message, "Undo incomplete"), thor.status_message)
+    testing.expect_value(t, len(thor.edit_redo), 0)
+}
