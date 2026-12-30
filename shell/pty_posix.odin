@@ -120,6 +120,13 @@ pty_start :: proc(profile: Profile, cwd: string, cols, rows: int) -> (^Pty, bool
         return nil, false
     }
 
+    // Opened before the fork: macOS refuses a size (ENOTTY) until the slave is open.
+    slave := posix.open(slave_path, {.RDWR, .NOCTTY})
+    if slave < 0 || posix.fcntl(slave, .SETFD, posix.FD_CLOEXEC) < 0 {
+        close_fds(slave, master, wake[0], wake[1])
+        return nil, false
+    }
+
     size := Winsize{ws_row = u16(rows), ws_col = u16(cols)}
     if ioctl(master, TIOCSWINSZ, &size) < 0 {
         log.warnf("shell: could not set the terminal size: %v", posix.errno())
@@ -127,6 +134,7 @@ pty_start :: proc(profile: Profile, cwd: string, cols, rows: int) -> (^Pty, bool
 
     pid := posix.fork()
     if pid < 0 {
+        posix.close(slave)
         posix.close(master)
         posix.close(wake[0])
         posix.close(wake[1])
@@ -136,10 +144,6 @@ pty_start :: proc(profile: Profile, cwd: string, cols, rows: int) -> (^Pty, bool
         // A new session, then the slave as its controlling terminal: without
         // both, no signal from a keystroke reaches the command.
         posix.setsid()
-        slave := posix.open(slave_path, {.RDWR})
-        if slave < 0 {
-            posix._exit(1)
-        }
         ioctl(slave, TIOCSCTTY, 0)
         posix.dup2(slave, posix.STDIN_FILENO)
         posix.dup2(slave, posix.STDOUT_FILENO)
@@ -159,6 +163,9 @@ pty_start :: proc(profile: Profile, cwd: string, cols, rows: int) -> (^Pty, bool
         posix.execve(argv[0], raw_data(argv[:]), raw_data(envp))
         posix._exit(1) // execve only returns when it failed
     }
+
+    // The shell holds its own copy; one here would hide the end of the stream.
+    posix.close(slave)
 
     pty := new(Pty)
     pty.pid = pid

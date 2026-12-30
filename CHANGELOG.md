@@ -21,6 +21,7 @@
 - Blocks that open in both branches of `#if` / `#else` or `{$IFDEF}` fold correctly in C, C++, C# and Pascal.
 - Plugins: `thor.lexer` patterns take `back`, `force`, `branch` and up to 16 captures, strings take `continues` and `nested`, interpolations take `double` and `before`, comments take `word`, and states take `eol`.
 - Closing a terminal tab that is not the active one keeps the active tab.
+- macOS: a terminal starts with the size of its panel. Before, the shell had no size until the first resize.
 - Ctrl+Z takes back a refactor that creates, edits and renames the same file, and an incomplete undo keeps its error message.
 - A file that was deleted since the last session no longer comes back as an error tab.
 - Shell: zsh `if … {` blocks, glob flags such as `(#b)` and `(( #name ))`, `<<\END` here-documents, `\{)` in `case`, and quoted or escaped braces in `${…}`.

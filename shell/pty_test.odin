@@ -135,3 +135,27 @@ test_pty_runs_a_typed_command :: proc(t: ^testing.T) {
     thread.destroy(reader)
     pty_destroy(pty)
 }
+
+// The shell starts with the size pty_start was given, before any resize.
+@(test)
+test_pty_starts_with_its_size :: proc(t: ^testing.T) {
+    when ODIN_OS != .Windows {
+        pty, ok := pty_start(Profile{name = "test", exe = "/bin/sh", args = {"-c", "stty size; sleep 2"}}, "", 93, 31)
+        if !testing.expect(t, ok, "the shell did not start") {
+            return
+        }
+        out := strings.builder_make()
+        defer strings.builder_destroy(&out)
+        buf: [256]u8
+        for !strings.contains(strings.to_string(out), "31 93") {
+            n := pty_read(pty, buf[:])
+            if n <= 0 {
+                break
+            }
+            strings.write_bytes(&out, buf[:n])
+        }
+        testing.expectf(t, strings.contains(strings.to_string(out), "31 93"), "stty size answered %q", strings.to_string(out))
+        pty_terminate(pty)
+        pty_destroy(pty)
+    }
+}
