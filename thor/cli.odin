@@ -13,7 +13,7 @@ CONSOLE_SHIM :: #config(THOR_CONSOLE_SHIM, false)
 
 // Release version, year.month.patch. The same value the top CHANGELOG.md
 // heading carries.
-VERSION :: "2026.12.4"
+VERSION :: "2026.12.5"
 
 USAGE :: `Usage: thor [path...]
        thor [option]

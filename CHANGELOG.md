@@ -1,4 +1,4 @@
-# 2026.12.4
+# 2026.12.5
 
 - Emoji draw in color on Windows.
 - Go to symbol in workspace, find references and rename say when a workspace has more than 4000 Odin files and only a part was searched.
